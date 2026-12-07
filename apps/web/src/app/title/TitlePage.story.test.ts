@@ -21,7 +21,7 @@ import {
 } from './commands.ts'
 import { TitleMessage } from './messages.ts'
 import { MenuDriver, TitlePage } from './TitlePage.ts'
-import { TreeCamera } from './camera.ts'
+import { SheetDeck } from './deck.ts'
 import { FocusFirst } from './pages.ts'
 import { WallClock } from './Splash.ts'
 import type { CurrentCompany } from './model.ts'
@@ -169,7 +169,7 @@ it('shows why an import failed on the main menu, once', async () => {
           .resolve(LoadPrefs, TitleMessage.PrefsLoaded({ prefs: emptyPrefs() }))
           .resolve(LoadPassed, TitleMessage.SandboxLoaded({ passed: [] }))
           .expectMount(MenuDriver({}))
-          .expectMount(TreeCamera({}))
+          .expectMount(SheetDeck({}))
           .expectMount(FocusFirst({}))
           .expectMount(WallClock({ locale: 'en' }))
           .click('Import a company')

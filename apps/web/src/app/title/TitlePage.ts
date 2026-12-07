@@ -61,15 +61,18 @@ import { MenuChoice, TitleMessage } from './messages.ts'
 import { initialTitle, currentOf, TitleModel } from './model.ts'
 import {
   FocusFirst,
+  backOf,
   fromOf,
   mainPage,
   memoryOf,
+  pageFigure,
   pageOf,
+  pageTitle,
   subPage,
   trailOf,
   type Page,
 } from './pages.ts'
-import { TreeCamera } from './camera.ts'
+import { SheetDeck } from './deck.ts'
 import { WallClock } from './Splash.ts'
 
 const STAGE = css({
@@ -215,36 +218,34 @@ const dock = (
   )
 }
 
-const column = (
+/* A parent page on the deck, folded to a tab. Clicking it goes back to that
+   page; the nearest tab is also what Escape presses. */
+const peek = (
   h: H<TitleMessage>,
   model: TitleModel,
   t: ReturnType<typeof copyIn>,
-  menu: MenuChoice,
-  page: Page,
+  trail: ReadonlyArray<Page>,
   depth: number,
-  last: number,
 ): View.Content<TitleMessage> => {
-  const from = fromOf(model, page)
-  return h.div
-    .key(depth === 0 ? 'root' : memoryOf(model, page))
-    .class(
-      cx(
-        S.PAGE,
-        page === 'main' ? 'is-main' : 'is-sub',
-        (page === 'settings' || page === 'companies') && 'is-list',
-        depth === last && 'is-active',
-      ),
-    )
-    .style({ '--d': `${depth}` })
-    .attr('data-page', page)
-    .attr('data-memory', memoryOf(model, page))
-    .attr('data-depth', `${depth}`)
-    .attr('data-from', from === null ? undefined : from)
-    .onMount(FocusFirst({}))
+  const page = trail[depth]!
+  const open = trail[trail.length - 1]!
+  const nearest = depth === trail.length - 2
+  const message =
+    nearest && open !== 'main' ? backOf(open) : TitleMessage.MenuChosen({ menu: 'main' })
+  const title = page === 'main' ? 'quorum' : pageTitle(t, page, model)
+  const figure = page === 'main' ? undefined : pageFigure(model, page, t)
+  return h.button
+    .key(`peek-${memoryOf(model, page)}`)
+    .class(S.PEEK)
+    .attr('type', 'button')
+    .attr('data-back', nearest ? '' : undefined)
+    .attr('aria-keyshortcuts', nearest ? 'Escape' : undefined)
+    .attr('aria-label', `${t.title.back}: ${page === 'main' ? t.title.mainMenu : title}`)
+    .style({ '--k': `${trail.length - 1 - depth}` })
+    .on('click', () => message)
     .children(
-      page === 'main'
-        ? mainPage(h, model, menu, t, depth === last)
-        : subPage(h, model, page, t, depth === last),
+      h.span.class(page === 'main' ? 'qm-peek-brand' : undefined).children(title),
+      figure === undefined ? null : h.span.class('qm-peek-figure').children(figure),
     )
 }
 
@@ -256,30 +257,47 @@ const screen = (
 ): View.Content<TitleMessage> => {
   const page = pageOf(model, menu)
   const trail = trailOf(page)
+  const depth = trail.length - 1
+  const from = fromOf(model, page)
   return h.div
     .class(S.STAGE)
-    .onMount(TreeCamera({}))
+    .onMount(SheetDeck({}))
     .children(
       h.div
-        .class(S.WORLD)
-        .attr('data-depth', `${trail.length - 1}`)
+        .key('deck')
+        .class(S.DECK)
+        .attr('data-depth', `${depth}`)
         .children(
-          h.svg.key('wires').class(S.WIRES).attr('aria-hidden', 'true').children(),
-          h.div
-            .key('ghosts')
-            .class(S.GHOSTS)
-            .attr('aria-hidden', 'true')
-            .attr('inert', '')
-            .children(),
-          ...trail.map((entry, depth) => column(h, model, t, menu, entry, depth, trail.length - 1)),
+          ...(page === 'main'
+            ? [
+                h.div
+                  .key('root')
+                  .class(cx(S.PAGE, 'is-main', 'is-active'))
+                  .attr('data-page', 'main')
+                  .attr('data-depth', '0')
+                  .onMount(FocusFirst({}))
+                  .children(mainPage(h, model, menu, t, true)),
+              ]
+            : [
+                ...trail.slice(0, -1).map((_, at) => peek(h, model, t, trail, at)),
+                h.div
+                  .key(`sheet-${memoryOf(model, page)}`)
+                  .class(cx(S.PAGE, S.SHEET, 'is-active'))
+                  .attr('data-page', page)
+                  .attr('data-depth', `${depth}`)
+                  .attr('data-from', from === null ? undefined : from)
+                  .onMount(FocusFirst({}))
+                  .children(subPage(h, model, page, t, true)),
+              ]),
         ),
+      h.div.key('ghosts').class(S.GHOSTS).attr('aria-hidden', 'true').attr('inert', '').children(),
     )
 }
 
 /* The keyboard the dock advertises: arrows walk the open column, Enter and
    Space press the line that holds the focus, Escape goes back, and a digit
    jumps to the line carrying it. A grid moves by where its cells sit. */
-const NAV = '[data-nav], .qm-setting :is([role="switch"], [role="slider"], button)'
+const NAV = '[data-nav], .qm-panel :is([role="switch"], [role="slider"], [role="radio"], button)'
 const ACTIVE = '.qm-page.is-active'
 
 /* A folded section keeps its boxes but hides its content, so only its summary is a stop. */
@@ -295,8 +313,10 @@ const stopsOf = (root: ParentNode, from: Element | null): ReadonlyArray<HTMLElem
   [...root.querySelectorAll<HTMLElement>(`${ACTIVE} :is(${NAV})`)].filter(
     (element) =>
       shown(element) &&
-      (element.getAttribute('role') !== 'tab' ||
+      /* A tab row or a bank of preset keys is one stop: the chosen one. */
+      (!['tab', 'radio'].includes(element.getAttribute('role') ?? '') ||
         element.getAttribute('aria-selected') === 'true' ||
+        element.getAttribute('aria-checked') === 'true' ||
         element === from),
   )
 
@@ -345,6 +365,7 @@ const pitchOf = (line: Element): number => {
 const move = (to: HTMLElement | undefined) => {
   if (!to) return
   to.focus({ preventScroll: true })
+  to.scrollIntoView({ block: 'nearest' })
   play('hover', pitchOf(to))
 }
 
@@ -393,10 +414,12 @@ export const MenuDriver = Mount.make('TitleMenuDriver', {}, (element: HTMLElemen
               return
             }
 
-            if (active?.getAttribute('role') === 'tab' && !vertical && arrow) {
+            /* Left and right walk a tab row or turn a rotary selector. */
+            const role = active?.getAttribute('role')
+            if (active && (role === 'tab' || role === 'radio') && !vertical && arrow) {
               event.preventDefault()
               const tabs = [
-                ...(active.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []),
+                ...(active.parentElement?.querySelectorAll<HTMLElement>(`[role="${role}"]`) ?? []),
               ]
               const next =
                 tabs[
@@ -407,6 +430,18 @@ export const MenuDriver = Mount.make('TitleMenuDriver', {}, (element: HTMLElemen
                 next.focus({ preventScroll: true })
                 next.click()
               }
+              return
+            }
+
+            /* Up and down leave the tab row instead of walking it. */
+            if (active?.getAttribute('role') === 'tab' && vertical) {
+              event.preventDefault()
+              const tabs = stops.filter((stop) => stop.parentElement === active.parentElement)
+              const out =
+                key === 'ArrowDown'
+                  ? stops[stops.indexOf(tabs.at(-1)!) + 1]
+                  : stops[stops.indexOf(tabs[0]!) - 1]
+              if (out) move(out)
               return
             }
 
@@ -457,7 +492,7 @@ export const MenuDriver = Mount.make('TitleMenuDriver', {}, (element: HTMLElemen
             }
 
             if (key === 'Escape' || key === 'Backspace' || key === 'ArrowLeft') {
-              const back = element.querySelector<HTMLElement>(`${ACTIVE} [data-back]`)
+              const back = element.querySelector<HTMLElement>('[data-back]')
               if (back) {
                 event.preventDefault()
                 event.stopPropagation()
@@ -789,10 +824,7 @@ export const TitlePage = Html.component({
         ),
       ),
 
-    SettingsSectionChosen: ($, { section }) =>
-      $.evolve({ settingsOpen: true, settingsSection: section }),
-
-    SettingsSectionClosed: ($) => $.evolve({ settingsOpen: false }),
+    SandboxThemeChosen: ($, { theme }) => $.evolve({ sandboxTheme: theme }),
 
     LocaleChosen: ($, { locale }) => {
       const prefs = { ...$.model.prefs, locale }

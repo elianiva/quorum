@@ -9,6 +9,15 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Sunday, 6 December 2026
+
+### Changed
+
+- File a CVE only when no patch for it waits ([1fdba2e](https://github.com/elianiva/quorum/commit/1fdba2e5763de85c1f612fee3caab348c6bb7522))
+- Hold deploys while any incident runs ([e7fdd04](https://github.com/elianiva/quorum/commit/e7fdd046bf7f8ab3af9ddd0af9700429d1a7886a))
+- Stop reporting errors from Dark Reader and browser-injected scripts ([48b3c5e](https://github.com/elianiva/quorum/commit/48b3c5e174ae5e0a7ea2e7842cc45318589d3c0d))
+- Add the changelog entry for 2026-12-05 ([fa27f01](https://github.com/elianiva/quorum/commit/fa27f011f1debfcd56791130614c73c705f2a145))
+
 ## Saturday, 5 December 2026
 
 ### Changed
@@ -90,21 +99,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 - Switch the game to a language picked in its settings ([b953f46](https://github.com/elianiva/quorum/commit/b953f461c0d12d3c14c1aa653298fbafbde0f63b))
 - Load the saved founder, sandbox store and companies on every game route ([2e620ec](https://github.com/elianiva/quorum/commit/2e620ecc06be9605e76dde2c210d80823f005845))
 - Apply the saved language after a reload ([37ec32e](https://github.com/elianiva/quorum/commit/37ec32e7bf8042d76d19e8652ec43071bdb3ad4e))
-
-## Saturday, 28 November 2026
-
-### Changed
-
-- Preview a Service rewrite from a language roster on its card ([b5542c2](https://github.com/elianiva/quorum/commit/b5542c2c785eeb556bffa4a0905ed1f37324ba3e))
-- Describe setting up Services in the wiki ([81c361c](https://github.com/elianiva/quorum/commit/81c361c30a65895fd11095fff4a9365fbdf2dbcc))
-- Let the player set up a Service and deploy it to App Servers ([5d6c09b](https://github.com/elianiva/quorum/commit/5d6c09b43a0437b511c5f2e95371e9a4babc125c))
-- Keep the Study meter clear of the item name ([778b9ab](https://github.com/elianiva/quorum/commit/778b9ab8e73f7eafaab48fbb6a9cdcb64bb2e3fe))
-- Describe the Research view by track in the player wiki ([67e52e6](https://github.com/elianiva/quorum/commit/67e52e6b9eca15bdd142b1801c0e6dabeb5d461e))
-- Keep Research item names whole in a narrow window ([88026bb](https://github.com/elianiva/quorum/commit/88026bb5054d20747c5102973a4559eca4addd70))
-- Describe the Research view by track in the design ([12dc7e2](https://github.com/elianiva/quorum/commit/12dc7e24827a9c760a30d3aeb03f45e368d8f6a0))
-- Show a grab cursor on the Research tree and drag the track row ([3df0613](https://github.com/elianiva/quorum/commit/3df0613a53c0041a7050039541d7a634695478db))
-- Show Research as one track at a time with a track list ([6bf3660](https://github.com/elianiva/quorum/commit/6bf3660bcc21081389f22cc861c92b3135a9c28c))
-- Show a migration card for every migrating Service ([505074e](https://github.com/elianiva/quorum/commit/505074ed2feea9b687fd116a1532a8dd50fea083))
-- Describe per-Service Stacks and carve-outs in the wiki ([c02a4e4](https://github.com/elianiva/quorum/commit/c02a4e448f9173a74756a8ba4b3740efcb6b5058))
-- Let each Service carve out kinds onto its own Stack ([dee2be9](https://github.com/elianiva/quorum/commit/dee2be9c10d97c9e7e9c4661857c5665366ed61f))
-- Give each Service its own Stack in the design ([bc75e3a](https://github.com/elianiva/quorum/commit/bc75e3af1148f66ff1d07aa5f3dabfd58554623d))

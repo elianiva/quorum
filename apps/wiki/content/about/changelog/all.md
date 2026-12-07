@@ -9,6 +9,15 @@ toc: top
 
 Every day that changed Quorum, newest first. The [changelog](/about/changelog) shows only the latest days.
 
+## Sunday, 6 December 2026
+
+### Changed
+
+- File a CVE only when no patch for it waits ([1fdba2e](https://github.com/elianiva/quorum/commit/1fdba2e5763de85c1f612fee3caab348c6bb7522))
+- Hold deploys while any incident runs ([e7fdd04](https://github.com/elianiva/quorum/commit/e7fdd046bf7f8ab3af9ddd0af9700429d1a7886a))
+- Stop reporting errors from Dark Reader and browser-injected scripts ([48b3c5e](https://github.com/elianiva/quorum/commit/48b3c5e174ae5e0a7ea2e7842cc45318589d3c0d))
+- Add the changelog entry for 2026-12-05 ([fa27f01](https://github.com/elianiva/quorum/commit/fa27f011f1debfcd56791130614c73c705f2a145))
+
 ## Saturday, 5 December 2026
 
 ### Changed

@@ -1192,7 +1192,9 @@ pub fn check(catalog: &Catalog) -> Sink {
             }
         }
         let mut node_seen: BTreeMap<&str, Span> = BTreeMap::new();
+        let mut board_components: BTreeSet<&str> = BTreeSet::from(["users"]);
         for node in &sandbox.nodes {
+            board_components.insert(node.component.text.as_str());
             if let Some(first) = node_seen.insert(&node.id, node.span) {
                 sink.push(
                     fail(
@@ -1301,6 +1303,22 @@ pub fn check(catalog: &Catalog) -> Sink {
                             "Component",
                             components.iter().copied(),
                         ));
+                    } else if !board_components.contains(only.text.as_str()) {
+                        sink.push(
+                            fail(
+                                "incident-not-on-board",
+                                only.span,
+                                format!(
+                                    "the Incident hits `{}`, but this Board has no Node of that Component",
+                                    only.text
+                                ),
+                            )
+                            .label("the Incident would do nothing")
+                            .help(format!(
+                                "place a `{}` Node on this Board, or drop `:only`",
+                                only.text
+                            )),
+                        );
                     }
                 }
             }
@@ -1319,6 +1337,39 @@ pub fn check(catalog: &Catalog) -> Sink {
                         ));
                     }
                 }
+            }
+        }
+    }
+
+    // A content set with no Sandboxes does not claim the mode, so only a set that has them
+    // promises that every Incident is taught. The game's own content has one per Incident.
+    if !catalog.sandboxes.is_empty() {
+        let mut covered: BTreeSet<&str> = BTreeSet::new();
+        for sandbox in &catalog.sandboxes {
+            covered.insert(sandbox.id.text.as_str());
+            for objective in &sandbox.objectives {
+                if let Some(incident) = &objective.incident {
+                    covered.insert(incident.kind.text.as_str());
+                }
+            }
+        }
+        for incident in &catalog.incidents {
+            if !covered.contains(incident.id.text.as_str()) {
+                sink.push(
+                    fail(
+                        "incident-without-sandbox",
+                        incident.id.span,
+                        format!(
+                            "the Incident `{}` has no guided Sandbox that fires it or is named for it",
+                            incident.id.text
+                        ),
+                    )
+                    .label("every Incident needs a guided Sandbox")
+                    .help(format!(
+                        "add a `(sandbox {} …)` form that forces `{}`",
+                        incident.id.text, incident.id.text
+                    )),
+                );
             }
         }
     }
@@ -1638,7 +1689,16 @@ mod tests {
         (sandbox-themes basics) \
         (sandbox-research early balancing)\n";
 
+    const COVER: &str = "(sandbox instance :name \"Instance\" :theme basics :era garage :users 1 \
+        :node (:id server :component server :x 0 :y 0) \
+        :link (users -> server) \
+        :objective (objective :goal \"g\" :hold 1 :condition (fresh)))\n";
+
     fn compile(body: &str) -> crate::Compiled {
+        crate::compile(vec![("t.qm".into(), format!("{PRELUDE}{body}{COVER}"))])
+    }
+
+    fn compile_without_cover(body: &str) -> crate::Compiled {
         crate::compile(vec![("t.qm".into(), format!("{PRELUDE}{body}"))])
     }
 
@@ -1754,6 +1814,30 @@ mod tests {
             .unwrap();
         assert_eq!(incident.kind.text, "instance");
         assert_eq!(incident.only.as_ref().unwrap().text, "server");
+    }
+
+    #[test]
+    fn a_forced_incident_hits_a_component_on_the_board() {
+        assert_eq!(
+            codes("(sandbox s :name \"S\" :theme basics :era garage :users 1 :node (:id server :component server :x 0 :y 0) :link (users -> server) :objective (objective :goal \"g\" :hold 1 :incident (:kind instance :only database) :condition (fresh)))\n"),
+            ["incident-not-on-board"]
+        );
+    }
+
+    #[test]
+    fn every_incident_has_a_guided_sandbox() {
+        let missing = compile_without_cover(BOARD);
+        assert_eq!(
+            missing
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code)
+                .collect::<Vec<_>>(),
+            ["incident-without-sandbox"]
+        );
+
+        let named = compile_without_cover("(sandbox instance :name \"Instance\" :theme basics :era garage :users 1 :node (:id server :component server :x 0 :y 0) :link (users -> server) :objective (objective :goal \"g\" :hold 1 :condition (fresh)))\n");
+        assert!(named.diagnostics.is_empty(), "{:?}", named.diagnostics);
     }
 
     #[test]

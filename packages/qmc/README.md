@@ -429,6 +429,8 @@ qmc refuses content that contradicts itself and reports every problem in one run
   its axis, or writes a Rust name another clause or scalar already writes
 - a Sandbox id or theme declared twice, a theme no `(sandbox-themes …)` lists, or a Sandbox that
   names an unknown Era, Component, Research, Incident, mix, or request kind
+- an Incident that no guided Sandbox fires or is named for, or a forced Incident whose `:only`
+  Component has no Node on the Board
 - a Link path with no `->` or an empty side, a Node placed twice, a Link drawn twice, or a Link
   endpoint that is not a Node on the Board
 - an inline mix over 100%, an objective with no goal, hold, or condition, or an unknown condition

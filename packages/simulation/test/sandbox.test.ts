@@ -560,6 +560,26 @@ describe('the guided Sandboxes', () => {
     )
     expect(INCIDENT_IDS.filter((kind) => !covered.has(kind))).toEqual([])
   })
+
+  test('every Sandbox stalls without its fix', { timeout: 60_000 }, () => {
+    for (const id of SANDBOX_IDS) {
+      const sandbox = GUIDED[id]
+      let game = sandbox.start()
+      let progress = START
+      const limit = sandbox.objectives.reduce((sum, objective) => sum + objective.hold, 0) + 60
+      for (
+        let elapsed = 0;
+        elapsed < limit && !passedAll(sandbox, progress);
+        elapsed += COARSE_STEP_SECONDS
+      ) {
+        game = step(game, COARSE_STEP_SECONDS).game
+        const next = advanceSandbox(sandbox, progress, game, solveFlow(game), COARSE_STEP_SECONDS)
+        game = next.game
+        progress = next.progress
+      }
+      expect(passedAll(sandbox, progress), `${id} passed without its fix`).toBe(false)
+    }
+  })
 })
 
 describe('the free Sandbox', () => {

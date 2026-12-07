@@ -17,12 +17,12 @@ index has no cap.
    Venture, Mutators, timestamps, and the Era, Users, and time the title screen lists.
 3. The Company file holds the Game, the disclosure, the Dashboard history, and the Inbox, under the
    Company's id in the `companies` store of the `quorum` database
-   ([ADR 0027](0027-company-files-live-in-indexeddb.md)). An autosave writes that Company and the
-   index, never another Company.
+   ([Storage](../storage.md#company-files)). An autosave writes that Company and the index, never
+   another Company.
 4. `apps/web` owns the index, the logos, and the founding draft. `packages/simulation` keeps the
    Game, the Founding, and the Venture and Mutator rules; a Company's name reaches the history row
    at Exit, because that row records the Company ([Exit and Legacy](https://wiki.playquorum.dev/design/13-prestige#company-history)).
-5. A Company file carries its own `format` ([ADR 0023](0023-a-company-save-has-a-format.md)).
+5. A Company file carries its own `format` ([Storage](../storage.md#save-format)).
 6. Exiting a Company deletes its file: an exited Company cannot be continued. Its history row and
    Legacy stay with the Founder.
 

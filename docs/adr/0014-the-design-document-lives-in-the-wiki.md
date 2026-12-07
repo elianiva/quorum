@@ -26,8 +26,9 @@ targets, roadmap, and rules.
   of each entry.
 - The design section is public. It is written for developers, so it names simplifications, open
   questions, and unbuilt mechanics; the hub says so at the top.
-- A design page is a wiki page: it needs frontmatter, and its links must resolve or the wiki build
+- A design page is a wiki page: it needs frontmatter, and its links must resolve or the wiki test
   fails.
+- A test fails when a design page links to a relative path, or to an internal target with no page.
 - Live tuning and what the checks cover are part of `16. Balancing`, and the measurements live on
   their own page, stamped with the `SIM_VERSION` they were taken at.
 - What would change it: if players should not see a document, it moves back out of the wiki and the

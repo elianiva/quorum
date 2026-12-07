@@ -82,9 +82,8 @@ stored schema with a `decodeTo` transform.
 
 A Company file carries `format`, the save format version, beside the Game. This build reads format 3
 and upgrades formats 1 and 2 before decoding it. A file from another format is kept aside, the board
-says the Company could not be read, and the Company leaves the list. The format changes only with one
-migration, and the build's git hash is not the format
-([ADR 0023](../adr/0023-a-company-save-has-a-format.md)).
+says the Company could not be read, and the Company leaves the list. Each format change adds one
+migration, and the build's git hash is not the format.
 
 The format 1 upgrade replaces the old null phases with their explicit idle states: `drill`, `quarter`,
 `service.migration`, `reshard`, and `engineChange`. The format 2 upgrade wraps the old incident: a
@@ -104,9 +103,8 @@ place a caller can read it, so a phase that does not have the field cannot answe
    `step`; do not write the phase from anywhere else.
 5. Read through selectors, never through a payload that another phase may not have.
 6. If the encoded save changes, bump `SAVE_FORMAT` and add one function in
-   `apps/web/src/game/save-file.ts` that turns the previous format into the new one
-   ([ADR 0023](../adr/0023-a-company-save-has-a-format.md)). Do not add a stored schema and a
-   `decodeTo` transform.
+   `apps/web/src/game/save-file.ts` that turns the previous format into the new one. Do not add a
+   stored schema and a `decodeTo` transform.
 7. Cover the behaviour through the integration tests that use the flow. A test that only steps the
    machine duplicates the table and does not protect a caller. The board gesture machine is the
    exception: its caller is DOM-bound, so its legal and illegal transitions are tested directly.

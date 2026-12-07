@@ -15,7 +15,8 @@ Content comes from two places:
 
 - **Numbers, unlocks, and lists** come from `@quorum/simulation`'s catalog at build time, as the
   Path of Exile wiki exports its data from the game files. A writer never types a stat, so the wiki
-  cannot disagree with the game. Each page shows the `SIM_VERSION` it matches.
+  cannot disagree with the game. The measurements page names the `SIM_VERSION` its figures were
+  taken at.
 - **Prose** is Markdown in `apps/wiki/content`, compiled by `@effect/ui/html/MarkdownVite`.
   Directives such as `::TradeoffCard{component="lb"}` place real game views in the text. An unknown
   island or attribute fails the build.
@@ -39,8 +40,7 @@ Considered options:
 - The wiki serves English, Spanish, and Japanese, and each non-default locale has a route prefix.
 - Community edits arrive as pull requests on `apps/wiki/content`.
 - The mini-board replays a guided Sandbox and cannot be edited.
-- Tests in `apps/wiki` fail when a catalog id has no page, an internal link has no target, or the
-  version history has no entry for the current `SIM_VERSION`.
+- Tests in `apps/wiki` fail when a catalog id has no page or an internal link has no target.
 - The wiki depends on `@quorum/simulation` and `@quorum/ui` ([ADR 0010](./0010-ui-package.md)),
   never on `apps/web` or `packages/rpc`.
 - What would change it: a need for reader accounts or comments, which would need an API.

@@ -37,9 +37,8 @@ The keys above are the only localStorage keys Quorum writes. `quorum.save.v1` an
 A Company file is the Game, disclosure, Dashboard, and Inbox of one Company as one JSON text. It
 lives in the IndexedDB database `quorum`, in the object store `companies`, under the Company's id.
 A mature Company's file runs past a million characters, which is why it is not in `localStorage`:
-a few of them fill that quota, and every write there blocks the page
-([ADR 0027](adr/0027-company-files-live-in-indexeddb.md)). The Company list and every other key
-stay in `localStorage`, so the page still boots without waiting for a database.
+a few of them fill that quota, and every write there blocks the page. The Company list and every
+other key stay in `localStorage`, so the page still boots without waiting for a database.
 
 `quorum.save.v3.<id>` held the same text before the move, and it still holds it in three cases:
 
@@ -68,7 +67,7 @@ open Company and decode the player's text, and an import is stored by the save t
   on the write that put it there.
 - A database that refuses a read is not a missing file. With no copy under the key, the Company
   keeps its row and its file, and the player is told to try again.
-- A Company file must carry `format`. `SAVE_FORMAT` is 1, and a file with another format is kept
+- A Company file must carry `format`. `SAVE_FORMAT` is 3, and a file with another format is kept
   aside with a warning. The format is not the build's git hash.
 - A Company that cannot open leaves the list, and its file is removed. An unreadable file is copied
   to `quorum.save.broken.v1` first, so the warning shows once instead of on every load.
@@ -88,8 +87,9 @@ Company file as it is, so a player can move one by hand. It checks the format be
 Game; a mismatch leaves the open Company untouched, and a successful import clears the copy under
 `quorum.save.broken.v1`. With no Company open, an import adds one to the list and opens its Board.
 
-A later format change bumps `SAVE_FORMAT` and adds one migration from the previous format. No other
-module learns about an old shape ([ADR 0023](adr/0023-a-company-save-has-a-format.md)).
+This build reads formats 1, 2, and 3. Format 1 upgrades the old null phases, and format 2 upgrades
+the incident. Both migrations live in `save-file.ts`. A later format change bumps `SAVE_FORMAT` and
+adds one migration from the previous format. No other module learns about an old shape.
 
 ## Server storage
 

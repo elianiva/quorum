@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { beforeAll, expect, test } from 'vitest'
 import {
   COMPONENT_IDS,
@@ -11,7 +13,7 @@ import {
 import { SANDBOX_IDS, SANDBOX_THEMES } from '@quorum/simulation/sandbox-ids'
 import { GUIDED_SUMMARY } from '@quorum/simulation/sandbox-summary'
 import { buildIndex, loadIndex, indexJson, search } from './search.ts'
-import { loadAllProse, proseAt } from './site/content.ts'
+import { CONTENT, linksFrom, loadAllProse, proseAt } from './site/content.ts'
 import { markdownFiles, markdownPath } from './site/markdown.ts'
 import { pageAt, pagesFor } from './site/pages.ts'
 import { prosePaths } from './site/content.ts'
@@ -42,6 +44,66 @@ test('every catalog entry has its own page', () => {
 
 test('every prose file belongs to a page', () => {
   expect(prosePaths.filter((path) => pageAt(path) === null)).toEqual([])
+})
+
+test('every internal link has a page', () => {
+  const known = new Set(pagesFor('en').map((page) => page.path))
+  const missing = Object.keys(CONTENT.en).flatMap((from) =>
+    [...linksFrom(from).paths]
+      .filter((to) => to !== '' && !known.has(to.replace(/\/$/, '')))
+      .map((to) => `${from} -> ${to}`),
+  )
+  expect(missing).toEqual([])
+})
+
+test('design links stay in the wiki or point at the repository', () => {
+  const dir = join(import.meta.dirname, '../content/design')
+  const repository = 'https://github.com/elianiva/quorum/'
+  const material = /(^|\/)(CONTEXT\.md|docs\/)/
+  const bad = readdirSync(dir)
+    .filter((file) => file.endsWith('.md'))
+    .flatMap((file) =>
+      [...readFileSync(join(dir, file), 'utf8').matchAll(/(?<!!)\[[^\]]*\]\(([^)\s]+)\)/g)]
+        .map((match) => match[1] ?? '')
+        .flatMap((target) => {
+          if (target.startsWith('#') || target.startsWith('/')) return []
+          if (target.startsWith('http://') || target.startsWith('https://'))
+            return material.test(target) && !target.startsWith(repository)
+              ? [`${file}: ${target}`]
+              : []
+          return [`${file}: ${target}`]
+        }),
+    )
+  expect(bad).toEqual([])
+})
+
+test('every case study has a stopping point and three sources', () => {
+  const cases = Object.entries(CONTENT.en).filter(
+    ([, entry]) =>
+      entry.frontmatter?.group === 'Ran in production' ||
+      entry.frontmatter?.group === 'When it broke',
+  )
+  const bad: Array<string> = []
+  for (const [path, entry] of cases) {
+    const prose = proseAt('en', path, true)
+    if (prose === null) {
+      bad.push(`${path}: no prose`)
+      continue
+    }
+    const headings = new Set(prose.headings.map((heading) => heading.text))
+    if (!headings.has('Where the game stops')) bad.push(`${path}: no Where the game stops`)
+    if (!headings.has('Sources')) bad.push(`${path}: no Sources`)
+    if (entry.frontmatter?.group === 'When it broke') {
+      if (!headings.has('What broke')) bad.push(`${path}: no What broke`)
+      if (!headings.has('What changed')) bad.push(`${path}: no What changed`)
+    }
+    const source = readFileSync(resolve(import.meta.dirname, '../../..', entry.source), 'utf8')
+    const list = source.split(/^## Sources$/m)[1] ?? ''
+    const count = [...list.matchAll(/^- \[[^\]]+\]\([^)]+\)/gm)].length
+    if (count < 3) bad.push(`${path}: ${count} sources`)
+  }
+  expect(cases.length).toBeGreaterThan(0)
+  expect(bad).toEqual([])
 })
 
 test('search ranks a title match first and survives a typo', () => {

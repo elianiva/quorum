@@ -76,7 +76,7 @@ import { buttonClass } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
 import { badge } from '../ui/badge.ts'
 import { progress } from '../ui/progress.ts'
-import { EYEBROW, FIGURE, NESTED, PANEL, SCROLL, WELL } from '@quorum/ui/game/bits'
+import { EYEBROW, FIGURE, NESTED, PANEL, WELL } from '@quorum/ui/game/bits'
 import {
   button,
   callout,
@@ -2021,15 +2021,15 @@ export const inspector = (h: H<Message>, model: Model, ledger: Ledger): View.Con
           display: 'flex',
           width: '348px',
           flexDirection: 'column',
-          overflow: 'hidden',
+          /* One scroll region for the whole panel; the footer stays pinned inside it. */
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
+          scrollbarWidth: 'thin',
           _compact: {
             inset: 'auto 0 0 0',
             height: '72dvh',
             maxHeight: 'none',
             width: 'auto',
-            /* One scroll region for the whole sheet; the footer stays pinned inside it. */
-            overflowY: 'auto',
-            overscrollBehavior: 'contain',
             borderBottomRadius: '0',
             paddingBottom: 'env(safe-area-inset-bottom)',
           },
@@ -2140,21 +2140,17 @@ export const inspector = (h: H<Message>, model: Model, ledger: Ledger): View.Con
       ...warnings(game, node, ledger, localized),
       h.div
         .class(
-          cx(
-            css({
-              display: 'flex',
-              minHeight: '0',
-              flex: '1 1 0%',
-              flexDirection: 'column',
-              _compact: { flex: 'none', overflow: 'visible' },
-              '& > :not(:last-child)': {
-                borderBottomWidth: '1px',
-                borderBottomStyle: 'solid',
-                borderColor: 'hairline',
-              },
-            }),
-            SCROLL,
-          ),
+          css({
+            display: 'flex',
+            flex: 'none',
+            flexDirection: 'column',
+            overflow: 'visible',
+            '& > :not(:last-child)': {
+              borderBottomWidth: '1px',
+              borderBottomStyle: 'solid',
+              borderColor: 'hairline',
+            },
+          }),
         )
         .children(
           h.div
@@ -2220,7 +2216,10 @@ export const inspector = (h: H<Message>, model: Model, ledger: Ledger): View.Con
             borderColor: 'hairline',
             backgroundColor: 'nested',
             padding: '3',
-            _compact: { position: 'sticky', bottom: '0', zIndex: '5', marginTop: 'auto' },
+            position: 'sticky',
+            bottom: '0',
+            zIndex: '5',
+            marginTop: 'auto',
           }),
         )
         .children(

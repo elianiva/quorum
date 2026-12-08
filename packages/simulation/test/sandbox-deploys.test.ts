@@ -4,7 +4,7 @@ import * as Actions from '../src/actions.ts'
 import { activeIncident } from '../src/state.ts'
 import type { Game } from '../src/state.ts'
 import { rollback } from '../src/work.ts'
-import { idle, LONG, ok, passesInTime, play, type React } from './sandbox-kit.ts'
+import { idle, LONG, ok, passesInTime, play, playLive, type React } from './sandbox-kit.ts'
 
 const answer =
   (kind: string, act: (game: Game, nodeId: string | null) => Actions.Action): React =>
@@ -59,11 +59,38 @@ describe('deploys, code and runtimes', () => {
       expect(play(id, idle, LONG, restartOther(id)).objective).toBe(1)
     }, 120_000)
 
-  test('Stale OPcache: restarting the only server is an outage', () => {
-    const single: typeof idle = (game) => Actions.disconnect(game, 'lb', 'server2')
-    const run = play('stale-opcache', single, LONG, restartTarget('stale-opcache'))
-    expect(run.objective).toBe(1)
-  }, 120_000)
+  describe('answered 5 s in, between browser ticks', () => {
+    const late =
+      (react: React): React =>
+      (game) => {
+        const incident = activeIncident(game)
+        return incident && game.time - incident.startedAt >= 5 ? react(game) : game
+      }
+    const cases = [
+      ['stale-opcache', restartTarget('stale-opcache')],
+      ['bun-compat', restartTarget('bun-compat')],
+      ['gevent-compat', restartTarget('gevent-compat')],
+      ['config', answer('config', (game) => Actions.rollBackConfig(game))],
+      ['supply-chain', answer('supply-chain', (game) => Actions.pinAndRedeploy(game))],
+    ] as const
+    for (const [id, react] of cases)
+      test(`${id}: the incident does not come back`, () => {
+        passesInTime(playLive(id, late(react), LONG), 2)
+      }, 120_000)
+
+    test('Stale OPcache: restarting the only server is an outage', () => {
+      const lone: React = (game) =>
+        game.links.some((link) => link.to === 'server2')
+          ? Actions.disconnect(game, 'lb', 'server2')
+          : game
+      const run = playLive(
+        'stale-opcache',
+        (game) => late(restartTarget('stale-opcache'))(lone(game)),
+        LONG,
+      )
+      expect(run.objective).toBe(1)
+    }, 120_000)
+  })
 
   test('Bad Config Push: roll the config back', () => {
     const back = answer('config', (game) => Actions.rollBackConfig(game))

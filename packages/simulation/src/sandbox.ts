@@ -104,6 +104,7 @@ export type Advance = Readonly<{
 export const advanceSandbox = (
   sandbox: GuidedSandbox,
   progress: Progress,
+  from: Game,
   game: Game,
   ledger: Ledger,
   seconds: number,
@@ -111,12 +112,13 @@ export const advanceSandbox = (
   const objective = sandbox.objectives[progress.objective]
   if (!objective) return { game, progress, advanced: false }
   const held = objective.met(game, ledger) ? progress.held + seconds : 0
+  const answered = (activeIncident(from)?.remaining ?? 1) <= 0
   let fired =
     progress.fired &&
     !(
       objective.incident?.survive &&
       activeIncident(game) === null &&
-      (held === 0 || progress.held === 0)
+      (held === 0 || (progress.held === 0 && !answered))
     )
   let next = game
   if (objective.incident && !fired && held >= INCIDENT_AFTER_SIM_SECONDS) {

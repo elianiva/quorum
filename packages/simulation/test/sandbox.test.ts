@@ -52,11 +52,12 @@ const play = (
   let progress = START
   let elapsed = 0
   for (; elapsed < seconds && !passedAll(sandbox, progress); elapsed += COARSE_STEP_SECONDS) {
+    const from = game
     game = step(game, COARSE_STEP_SECONDS).game
     const incident = activeIncident(game)
     if (index && incident?.kind === 'slow-query' && game.time - incident.startedAt > 15)
       game = ok(addIndex(game, 'database'))
-    const next = advanceSandbox(sandbox, progress, game, solveFlow(game), COARSE_STEP_SECONDS)
+    const next = advanceSandbox(sandbox, progress, from, game, solveFlow(game), COARSE_STEP_SECONDS)
     game = next.game
     progress = next.progress
     if (next.advanced) game = plan(game, progress.objective)
@@ -572,8 +573,16 @@ describe('the guided Sandboxes', () => {
         elapsed < limit && !passedAll(sandbox, progress);
         elapsed += COARSE_STEP_SECONDS
       ) {
+        const from = game
         game = step(game, COARSE_STEP_SECONDS).game
-        const next = advanceSandbox(sandbox, progress, game, solveFlow(game), COARSE_STEP_SECONDS)
+        const next = advanceSandbox(
+          sandbox,
+          progress,
+          from,
+          game,
+          solveFlow(game),
+          COARSE_STEP_SECONDS,
+        )
         game = next.game
         progress = next.progress
       }

@@ -413,6 +413,7 @@ const tick = (model: Model, elapsedMs: number): UpdateResult => {
     const advance = advanceSandbox(
       guided,
       run.progress,
+      model.board.game,
       game,
       solveFlow(game),
       steps * STEP_SECONDS,

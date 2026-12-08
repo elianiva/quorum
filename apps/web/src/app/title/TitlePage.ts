@@ -276,7 +276,7 @@ const screen = (
                   .attr('data-page', 'main')
                   .attr('data-depth', '0')
                   .onMount(FocusFirst({}))
-                  .children(mainPage(h, model, menu, t, true)),
+                  .children(mainPage(h, model, t, true)),
               ]
             : [
                 ...trail.slice(0, -1).map((_, at) => peek(h, model, t, trail, at)),

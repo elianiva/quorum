@@ -1,8 +1,8 @@
 /* The title screen's styles (src/game/title.ts): the clock-in splash and the menu.
 
-   The menu is a runbook index on the board's canvas. Choices are lines on a
-   bus wire; the focused line fills with ink and lights its node. Everything
-   reads the shared tokens of the Panda preset: no palette of its own.
+   The menu is a device: a console on the canvas, and a sheet per page that
+   slides up over it. What the keyboard holds is a key pushed in, with a
+   signal rim. Everything is one of the device's materials, set on STAGE.
 
    Motion has two jobs and no others: a page's sheet rises over its parent
    and drops away when it closes, and the focused node's stub wire draws in.
@@ -25,6 +25,68 @@ export const ROOT = css({
 })
 
 export const ICON = cx('qm-icon', css({ width: '16px', height: '16px', flexShrink: '0' }))
+
+const RIM = '0 0 0 2px var(--lcd), 0 0 16px color-mix(in oklab, var(--lcd) 35%, transparent)'
+
+/* What lights when the panel powers on: each module a beat after the last. */
+const POWER = {
+  animation: 'qm-power 520ms var(--ease-out) both',
+  animationDelay: 'calc(160ms + var(--i, 0) * 70ms)',
+  '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+  ':root[data-motion="reduce"] &': { animation: 'none' },
+}
+
+/* What drifts while a plate is held: the loose parts of its drawing bob and
+   its glints breathe. Reduced motion holds them still. */
+const HELD = {
+  '& .qm-art-float': { animation: 'qm-bob 2.6s ease-in-out infinite' },
+  '& .qm-art-glint': { animation: 'qm-glint 1.8s ease-in-out infinite' },
+}
+
+/* A drawing carved into a plate's face: one ink, heavy strokes and solid
+   shading, with a highlight under every cut and a shadow over it, so the
+   drawing reads as pressed into the plastic. It sits at its own angle and is
+   cropped by the plate's edge. */
+const ART = {
+  '--art-ink': 'color-mix(in oklab, var(--foreground) 30%, transparent)',
+  '--art-shade': 'color-mix(in oklab, var(--foreground) 9%, transparent)',
+  '--art-solid': 'color-mix(in oklab, var(--foreground) 20%, transparent)',
+  '--carve-lo': 'oklch(1 0 0 / 0.95)',
+  '--carve-hi': 'oklch(0.4 0.02 255 / 0.14)',
+  _dark: {
+    '--art-ink': 'color-mix(in oklab, var(--foreground) 24%, transparent)',
+    '--art-shade': 'color-mix(in oklab, var(--foreground) 6%, transparent)',
+    '--art-solid': 'color-mix(in oklab, var(--foreground) 14%, transparent)',
+    '--carve-lo': 'oklch(1 0 0 / 0.07)',
+    '--carve-hi': 'oklch(0 0 0 / 0.7)',
+  },
+  '& .qm-art': {
+    position: 'absolute',
+    zIndex: '0',
+    pointerEvents: 'none',
+    overflow: 'visible',
+    filter: 'drop-shadow(0 1px 0 var(--carve-lo)) drop-shadow(0 -1px 0 var(--carve-hi))',
+    transform: 'rotate(var(--tilt, 0deg))',
+    transition: 'transform 420ms var(--ease-out)',
+  },
+  '& .qm-art path': {
+    fill: 'none',
+    stroke: 'var(--art-ink)',
+    strokeWidth: '2.4',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    vectorEffect: 'non-scaling-stroke',
+  },
+  '& .qm-art path.qm-art-fill': { fill: 'var(--art-solid)', stroke: 'none' },
+  '& .qm-art path.qm-art-accent': { fill: 'var(--art-shade)', fillRule: 'evenodd', stroke: 'none' },
+  '& .qm-art path.qm-art-glint': {
+    fill: 'var(--art-ink)',
+    stroke: 'none',
+    transformBox: 'fill-box',
+    transformOrigin: 'center',
+  },
+  '& .qm-art circle': { fill: 'var(--art-ink)' },
+} as const
 
 export const MARK = cx(
   'qm-mark',
@@ -223,6 +285,7 @@ export const STAGE = css({
   '--lcd-glow': '0 0 10px oklch(0.7 0.14 238 / 0.3)',
   '--lcd-ok': 'oklch(0.56 0.14 155)',
   '--led-amber': 'oklch(0.72 0.16 65)',
+  '--skirt': 'oklch(0.84 0.006 255)',
   _dark: {
     '--steel': 'linear-gradient(180deg, oklch(0.27 0.006 260), oklch(0.215 0.005 260))',
     '--steel-edge':
@@ -242,6 +305,7 @@ export const STAGE = css({
     '--lcd-glow': '0 0 8px oklch(0.8 0.12 225 / 0.55)',
     '--lcd-ok': 'oklch(0.78 0.15 155)',
     '--led-amber': 'oklch(0.78 0.15 70)',
+    '--skirt': 'oklch(0.17 0.004 260)',
     '--lip': 'oklch(0 0 0 / 0.35)',
     '--sheet': 'var(--card)',
     '--depth-lifted':
@@ -374,29 +438,41 @@ export const GHOSTS = cx(
   }),
 )
 
-/* ---- Root: the control room --------------------------------------------
-   The main menu is one board of cards, every destination at once. The hero
-   card holds the company you play and a small live system: packets run from
-   users through an app to a database, as on the board. Each other card shows
-   what waits behind it, so the menu is also the founder's status page. The
-   board is one arrow grid; a digit still jumps to its card. */
+/* ---- Root: the console -------------------------------------------------
+   The main menu is one device. Its shell carries the wordmark; on its face
+   sit a display pressed into the shell, one coloured key that plays, four
+   module plates, and a bed of function keys. The display shows the Company
+   you play on the raise meter; each plate lights a lamp for everything done
+   behind it, so the menu is also the founder's status page. The face is one
+   arrow grid; a digit still jumps to its plate or key. */
 
 export const CONSOLE = cx(
   'qm-console',
   css({
     display: 'flex',
     flexDirection: 'column',
-    gap: '20px',
+    gap: '10px',
     width: '100%',
-    padding: '8px 0 24px',
+    margin: '8px 0 28px',
+    padding: '12px',
+    borderRadius: '28px',
+    background: 'var(--steel)',
+    boxShadow: 'var(--steel-edge)',
+    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+      gap: '8px',
+      padding: '10px',
+      borderRadius: '22px',
+    },
   }),
 )
 
+/* The wordmark, printed on the shell. */
 export const BRAND = cx(
   'qm-hero-title',
   css({
     margin: '0',
-    '& .qm-mark': { width: 'min(52vw, 168px)', color: 'var(--foreground)' },
+    padding: '4px 8px 0',
+    '& .qm-mark': { width: '84px', color: 'var(--foreground)' },
     '& .qm-mark path': {
       strokeDasharray: '1',
       animation: 'qm-draw 520ms var(--ease-out) both',
@@ -405,291 +481,131 @@ export const BRAND = cx(
   }),
 )
 
+/* The face is uneven on purpose: Sandbox runs tall beside the display,
+   Challenges and Achievements stack, and the Legacy shop lies wide along the
+   foot. */
 export const BENTO = cx(
   'qm-bento',
   css({
     display: 'grid',
-    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+    gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr)',
+    gridTemplateRows: 'minmax(150px, 1fr) minmax(150px, 1fr) auto',
     gridTemplateAreas:
-      '"hero hero sandbox challenges" "hero hero achievements legacy" "row row row row"',
-    gridAutoRows: 'minmax(0, auto)',
-    gap: '12px',
-    padding: '12px',
-    borderRadius: '28px',
-    background: 'var(--steel)',
-    boxShadow: 'var(--steel-edge)',
+      '"hero hero sandbox challenges" "hero hero sandbox achievements" "hero hero legacy legacy"',
+    gap: '10px',
     '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
       gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-      gridTemplateAreas: '"hero hero" "sandbox challenges" "achievements legacy" "row row"',
-      gap: '10px',
+      gridTemplateRows: 'auto',
+      gridTemplateAreas: '"hero hero" "sandbox challenges" "sandbox achievements" "legacy legacy"',
+      gap: '8px',
     },
-    /* The board boots card by card after clocking in. */
+    /* The face boots part by part after clocking in. */
     '& > *': {
-      animation: 'qm-rise 360ms var(--ease-out) both',
-      animationDelay: 'calc(var(--i, 0) * 40ms + 120ms)',
+      animation: 'qm-rise 420ms var(--ease-out) both',
+      animationDelay: 'calc(var(--i, 0) * 55ms + 120ms)',
     },
     '@media (prefers-reduced-motion: reduce)': { '& > *': { animationName: 'qm-fade' } },
     ':root[data-motion="reduce"] &': { '& > *': { animationName: 'qm-fade' } },
   }),
 )
 
-/* The small cards: whatever does not need a stat shares one row. */
-export const CARD_ROW = css({
-  gridArea: 'row',
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-  gap: 'inherit',
-})
-
-/* Four screws, one in each corner of a plate. */
-const SCREWS =
-  'radial-gradient(circle at 9px 9px, var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at calc(100% - 9px) 9px, var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at 9px calc(100% - 9px), var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), var(--screw) 0 2px, transparent 2.6px)'
-
-const surface = {
-  position: 'relative',
-  minWidth: '0',
-  '--screw': 'color-mix(in oklab, var(--foreground) 22%, transparent)',
-  borderRadius: '16px',
-  background: `${SCREWS}, var(--raise)`,
-  boxShadow: 'var(--depth)',
-  color: 'var(--foreground)',
-} as const
-
-export const HERO_CARD = cx(
+/* The display and the key under it. */
+export const TRANSPORT = cx(
   'qm-hero',
   css({
-    ...surface,
     gridArea: 'hero',
     display: 'flex',
     flexDirection: 'column',
-    gap: '16px',
-    minHeight: '320px',
-    padding: '20px',
-    overflow: 'hidden',
-    '& .qm-cta': { width: '100%', marginTop: 'auto' },
-    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { minHeight: '0', padding: '16px' },
+    gap: '8px',
+    minWidth: '0',
   }),
 )
 
-/* The live system: three nodes on one wire, packets running down it. */
-export const TOPO = cx(
-  'qm-topo',
-  css({
-    display: 'flex',
-    alignItems: 'center',
-    minHeight: '64px',
-    padding: '0 4px',
-    '.qm-pitch + &, .is-headline + &': { flex: '1' },
-    color: 'var(--muted-foreground)',
-    '& .qm-node': {
-      display: 'grid',
-      placeItems: 'center',
-      flexShrink: '0',
-      width: '44px',
-      height: '44px',
-      borderRadius: '12px',
-      background: 'var(--raise)',
-      boxShadow: 'var(--depth)',
-      color: 'var(--foreground)',
-    },
-    '& .qm-node:first-child': { borderRadius: '50%' },
-    '& .qm-link': {
-      position: 'relative',
-      flex: '1',
-      height: '2px',
-      margin: '0 6px',
-      background: 'var(--edge-solid)',
-    },
-    '& .qm-link > i': {
-      position: 'absolute',
-      top: '-3px',
-      left: '0',
-      width: '8px',
-      height: '8px',
-      borderRadius: '50%',
-      background: 'var(--signal)',
-      animation: 'qm-packet 1.6s linear infinite',
-      animationDelay: 'calc(var(--n) * -0.53s)',
-    },
-    '@media (prefers-reduced-motion: reduce)': { '& .qm-link > i': { display: 'none' } },
-    ':root[data-motion="reduce"] &': { '& .qm-link > i': { display: 'none' } },
-  }),
-)
-
-/* A destination. Its head names it, its body shows what waits there. The
-   card the keyboard holds turns to ink, as a line did on the old bus. */
-export const CARD = cx(
-  'qm-card',
-  css({
-    ...surface,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '10px',
-    minHeight: '96px',
-    padding: '14px 16px 16px',
-    border: '0',
-    font: 'inherit',
-    textAlign: 'left',
-    cursor: 'pointer',
-    transition: 'transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out)',
-    '&.is-big': { minHeight: '150px' },
-    '&.is-small': {
-      background: 'var(--raise)',
-      minHeight: '0',
-      flexDirection: 'row',
-      alignItems: 'center',
-      padding: '14px 16px',
-    },
-    '& .qm-card-head': { display: 'flex', alignItems: 'center', gap: '8px', width: '100%' },
-    '& .qm-card-name': {
-      minWidth: '0',
-      overflow: 'hidden',
-      fontSize: 'var(--type-15)',
-      fontWeight: 'var(--quorum-font-weights-medium)',
-      textOverflow: 'ellipsis',
-      whiteSpace: 'nowrap',
-    },
-    '& .qm-card-head > .qm-icon, & .qm-card-key, & .qm-card-head > .qm-card-of': {
-      flexShrink: '0',
-    },
-    '&.is-small .qm-card-name': { fontSize: 'var(--type-14)' },
-    /* A big plate's name is engraved, like the Settings modules. */
-    '&.is-big .qm-card-name': {
-      color: 'var(--muted-foreground)',
-      fontFamily: 'var(--mono)',
-      fontSize: 'var(--type-11-5)',
-      fontWeight: 'var(--quorum-font-weights-medium)',
-      letterSpacing: 'var(--quorum-letter-spacings-stamp)',
-      textTransform: 'uppercase',
-    },
-    '&.is-big .qm-card-head': { paddingInline: '6px' },
-    /* The digit that jumps here, printed on a keycap. */
-    '& .qm-card-key': {
-      display: 'inline-grid',
-      placeItems: 'center',
-      minWidth: '20px',
-      height: '20px',
-      marginLeft: 'auto',
-      borderRadius: '5px',
-      background: 'var(--key)',
-      boxShadow: 'var(--key-edge)',
-      color: 'var(--muted-foreground)',
-      fontFamily: 'var(--mono)',
-      fontSize: 'var(--type-10-5)',
-    },
-    /* The count, lit in a glass readout. */
-    '& .qm-card-figure': {
-      alignSelf: 'flex-start',
-      marginTop: 'auto',
-      padding: '3px 10px',
-      borderRadius: '8px',
-      background: 'var(--glass)',
-      boxShadow: 'var(--glass-edge)',
-      color: 'var(--lcd)',
-      fontFamily: 'var(--mono)',
-      fontSize: 'var(--type-20)',
-      fontVariantNumeric: 'tabular-nums',
-      letterSpacing: '-0.02em',
-      textShadow: 'var(--lcd-glow)',
-    },
-    '& .qm-card-figure .qm-card-of': { color: 'var(--glass-dim)', textShadow: 'none' },
-    '& .qm-card-of': { color: 'var(--muted-foreground)', fontSize: 'var(--type-13)' },
-    '& .qm-card-detail': {
-      color: 'var(--muted-foreground)',
-      fontSize: 'var(--type-13)',
-      lineHeight: '1.35',
-      lineClamp: '2',
-    },
-    /* Sandbox: one bar per theme, filled by its share passed. */
-    /* Sandbox: an LED ladder per theme, lit to its share passed. */
-    '& .qm-bars': {
-      display: 'flex',
-      alignItems: 'stretch',
-      gap: '4px',
-      height: '40px',
-      width: '100%',
-      padding: '5px 6px',
-      borderRadius: '8px',
-      background: 'var(--glass)',
-      boxShadow: 'var(--glass-edge)',
-    },
-    '& .qm-bars > span': {
-      flex: '1',
-      background:
-        'linear-gradient(to top, var(--lcd) calc(var(--p) * 100%), color-mix(in oklab, var(--foreground) 10%, transparent) 0)',
-      maskImage: 'repeating-linear-gradient(to top, #000 0 3px, transparent 3px 5px)',
-    },
-    /* Achievements: one LED row, lit to the share earned. */
-    '& .qm-meter': {
-      width: '100%',
-      height: '16px',
-      padding: '5px 6px',
-      borderRadius: '8px',
-      background: 'var(--glass)',
-      boxShadow: 'var(--glass-edge)',
-    },
-    '& .qm-meter::before': {
-      content: '""',
-      display: 'block',
-      height: '100%',
-      background:
-        'linear-gradient(to right, var(--lcd-ok) calc(var(--p) * 100%), color-mix(in oklab, var(--foreground) 10%, transparent) 0)',
-      maskImage: 'repeating-linear-gradient(to right, #000 0 4px, transparent 4px 6px)',
-    },
-    '@media (hover: hover) and (pointer: fine)': {
-      '&:hover': {
-        transform: 'translateY(-1px)',
-        boxShadow: 'var(--depth-lifted)',
-      },
-    },
-    '&:focus-visible': {
-      outline: 'none',
-      transform: 'translateY(-1px)',
-      background: 'var(--focus-face)',
-      color: 'var(--focus-ink)',
-      boxShadow: 'var(--focus-edge)',
-    },
-    '&:focus-visible :is(.qm-card-key, .qm-card-of, .qm-card-detail)': {
-      color: 'color-mix(in oklab, var(--focus-ink) 70%, transparent)',
-    },
-    '&:active': { transform: 'translateY(0) scale(0.98)', boxShadow: 'var(--depth-well)' },
-    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
-      '&.is-big': { minHeight: '128px' },
-      '& .qm-card-figure': { fontSize: 'var(--type-18)' },
-    },
-  }),
-)
-
-export const READOUT = cx(
-  'qm-readout',
-  css({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '14px',
-  }),
-)
-
-export const PITCH = css({
-  margin: '0',
-  color: 'var(--muted-foreground)',
-  fontSize: 'var(--type-15)',
-  lineHeight: '1.4',
-  textWrap: 'balance',
-  '&.is-headline': {
-    maxWidth: '22ch',
-    color: 'var(--foreground)',
-    fontSize: 'var(--type-22)',
-    fontWeight: 'var(--quorum-font-weights-medium)',
-    letterSpacing: 'var(--quorum-letter-spacings-title)',
-    lineHeight: '1.25',
+/* The display: a well in the shell, lit ink on the same material. */
+export const DISPLAY = css({
+  position: 'relative',
+  overflow: 'hidden',
+  '&.is-idle': { minHeight: '180px', alignItems: 'center' },
+  flex: '1',
+  display: 'flex',
+  flexDirection: 'column',
+  justifyContent: 'center',
+  gap: '16px',
+  padding: '16px 18px',
+  borderRadius: '16px',
+  background: 'var(--glass)',
+  boxShadow: 'var(--glass-edge)',
+  color: 'var(--glass-ink)',
+  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+    gap: '12px',
+    padding: '14px',
   },
 })
 
+/* The wordmark stamped into the display's glass before there is a Company
+   to show. */
+export const EMBLEM = css({
+  display: 'grid',
+  placeItems: 'center',
+  margin: '0',
+  '& .qm-mark': {
+    width: 'min(78%, 560px)',
+    color: 'var(--stamp-ink)',
+    filter: 'drop-shadow(0 2px 0 var(--carve-lo)) drop-shadow(0 -2px 0 var(--carve-hi))',
+  },
+  '& .qm-mark circle': { fill: 'var(--lcd)', filter: 'drop-shadow(0 0 6px var(--lcd))' },
+  '--stamp-ink': 'oklch(0.88 0.005 255)',
+  '--carve-lo': 'oklch(1 0 0 / 0.9)',
+  '--carve-hi': 'oklch(0.4 0.02 255 / 0.22)',
+  _dark: {
+    '--stamp-ink': 'oklch(0.235 0.005 260)',
+    '--carve-lo': 'oklch(1 0 0 / 0.06)',
+    '--carve-hi': 'oklch(0 0 0 / 0.85)',
+  },
+})
+
+/* The raise bar: the Era on the left, the users toward its raise on the
+   right, one lit bar under both. */
+export const RAISE = cx(
+  'qm-raise',
+  css({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: '6px 12px',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-11)',
+    '& .qm-raise-era': {
+      color: 'var(--glass-ink)',
+      letterSpacing: 'var(--quorum-letter-spacings-stamp)',
+      textTransform: 'uppercase',
+    },
+    '& .qm-raise-of': { color: 'var(--glass-dim)', fontVariantNumeric: 'tabular-nums' },
+    '& .qm-raise-track': {
+      flexBasis: '100%',
+      height: '6px',
+      borderRadius: '3px',
+      background: 'color-mix(in oklab, var(--foreground) 9%, transparent)',
+      boxShadow: 'inset 0 1px 1px oklch(0 0 0 / 0.12)',
+      overflow: 'hidden',
+    },
+    '& .qm-raise-track > span': {
+      display: 'block',
+      height: '100%',
+      borderRadius: 'inherit',
+      background: 'var(--lcd)',
+      boxShadow: 'var(--lcd-glow)',
+      ...POWER,
+    },
+  }),
+)
+
 export const READOUT_HEAD = css({ display: 'flex', alignItems: 'center', gap: '12px' })
 
-export const READOUT_TITLE = css({ display: 'flex', flexDirection: 'column', minWidth: '0' })
-
 export const READOUT_NAME = css({
+  flex: '1',
+  minWidth: '0',
   overflow: 'hidden',
   fontSize: 'var(--type-18)',
   fontWeight: 'var(--quorum-font-weights-semibold)',
@@ -699,11 +615,394 @@ export const READOUT_NAME = css({
 })
 
 export const READOUT_ERA = css({
-  color: 'var(--muted-foreground)',
+  color: 'var(--glass-dim)',
   fontFamily: 'var(--mono)',
-  fontSize: 'var(--type-11-5)',
+  fontSize: 'var(--type-12)',
   fontVariantNumeric: 'tabular-nums',
 })
+
+/* The four figures under the meter, ruled apart like cells on an LCD. */
+export const GAUGES = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+  margin: '0',
+  paddingTop: '12px',
+  borderTop: '1px solid var(--glass-rule)',
+  '& .qm-gauge': { display: 'flex', flexDirection: 'column', gap: '2px', paddingInline: '12px' },
+  '& .qm-gauge:first-child': { paddingLeft: '0' },
+  '& .qm-gauge + .qm-gauge': { borderLeft: '1px solid var(--glass-rule)' },
+  '& dt': {
+    color: 'var(--glass-dim)',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-10-5)',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+  },
+  '& dd': {
+    margin: '0',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-15)',
+    fontWeight: 'var(--quorum-font-weights-medium)',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  '& .is-ok dd': { color: 'var(--lcd-ok)' },
+  '& .is-low dd': { color: 'var(--led-amber)' },
+  '& .qm-gauge-of': { color: 'var(--glass-dim)', fontSize: 'var(--type-11)' },
+  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    rowGap: '10px',
+    '& .qm-gauge:nth-child(odd)': { paddingLeft: '0', borderLeft: '0' },
+  },
+})
+
+/* The one coloured key on the device: a pill that stands proud of the shell
+   on a darker skirt, its play mark pressed into a dimple at the front. A
+   sheen crosses it when the pointer arrives, and it sinks when pressed. */
+export const PLAY = cx(
+  'qm-play',
+  css({
+    '--play': 'linear-gradient(180deg, oklch(0.66 0.135 238), oklch(0.58 0.15 241))',
+    '--play-ink': 'oklch(0.99 0.01 238)',
+    '--play-skirt': 'oklch(0.45 0.13 243)',
+    '--play-cast': 'oklch(0.5 0.14 240 / 0.55)',
+    _dark: {
+      '--play': 'linear-gradient(180deg, oklch(0.82 0.105 226), oklch(0.74 0.12 230))',
+      '--play-ink': 'oklch(0.2 0.04 240)',
+      '--play-skirt': 'oklch(0.5 0.1 236)',
+      '--play-cast': 'oklch(0 0 0 / 0.8)',
+    },
+    position: 'relative',
+    overflow: 'hidden',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '14px',
+    flexShrink: '0',
+    width: '100%',
+    height: '58px',
+    padding: '0 24px 4px 12px',
+    border: '0',
+    borderRadius: '999px',
+    background: 'var(--play)',
+    boxShadow:
+      'inset 0 1px 0 oklch(1 0 0 / 0.4), inset 0 -4px 0 var(--play-skirt), 0 10px 18px -10px var(--play-cast)',
+    color: 'var(--play-ink)',
+    font: 'inherit',
+    fontSize: 'var(--type-18)',
+    fontWeight: 'var(--quorum-font-weights-semibold)',
+    letterSpacing: 'var(--quorum-letter-spacings-title)',
+    cursor: 'pointer',
+    outline: 'none',
+    transition:
+      'transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out), padding 120ms var(--ease-out), filter 120ms ease',
+    '&::after': {
+      content: '""',
+      position: 'absolute',
+      inset: '0',
+      background:
+        'linear-gradient(105deg, transparent 35%, oklch(1 0 0 / 0.28) 50%, transparent 65%)',
+      transform: 'translateX(-100%)',
+      pointerEvents: 'none',
+    },
+    '& .qm-play-go': {
+      order: '-1',
+      display: 'grid',
+      placeItems: 'center',
+      width: '36px',
+      height: '36px',
+      borderRadius: '50%',
+      background: 'oklch(0 0 0 / 0.14)',
+      boxShadow: 'inset 0 1px 3px oklch(0 0 0 / 0.3), 0 1px 0 oklch(1 0 0 / 0.25)',
+      transition: 'transform 200ms var(--ease-out)',
+    },
+    '& .qm-play-go .qm-icon': { fill: 'currentColor', width: '14px', height: '14px' },
+    '@media (hover: hover) and (pointer: fine)': {
+      '&:hover': { filter: 'brightness(1.05)' },
+      '&:hover::after': { animation: 'qm-sweep 900ms var(--ease-out)' },
+      '&:hover .qm-play-go': { transform: 'translateX(3px)' },
+    },
+    '&:focus-visible': {
+      boxShadow: `inset 0 1px 0 oklch(1 0 0 / 0.4), inset 0 -4px 0 var(--play-skirt), 0 0 0 2px var(--canvas), 0 0 0 4px var(--lcd), 0 0 18px color-mix(in oklab, var(--lcd) 45%, transparent)`,
+    },
+    '&:active': {
+      transform: 'translateY(2px)',
+      paddingBottom: '1px',
+      boxShadow:
+        'inset 0 1px 0 oklch(1 0 0 / 0.25), inset 0 -1px 0 var(--play-skirt), 0 2px 4px -2px var(--play-cast)',
+      filter: 'brightness(0.97)',
+    },
+    '@media (prefers-reduced-motion: reduce)': {
+      transition: 'none',
+      '&::after': { display: 'none' },
+    },
+    ':root[data-motion="reduce"] &': { transition: 'none', '&::after': { display: 'none' } },
+  }),
+)
+
+/* Four screws, one in each corner of a section. */
+const SCREWS =
+  'radial-gradient(circle at 9px 9px, var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at calc(100% - 9px) 9px, var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at 9px calc(100% - 9px), var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), var(--screw) 0 2px, transparent 2.6px)'
+
+/* The digit that jumps to a plate, printed on a keycap. A screen with no
+   keyboard does not print it. */
+const KEYCAP = {
+  display: 'inline-grid',
+  placeItems: 'center',
+  flexShrink: '0',
+  minWidth: '22px',
+  height: '22px',
+  paddingBottom: '2px',
+  borderRadius: '6px',
+  background: 'var(--key)',
+  boxShadow: 'inset 0 -2px 0 var(--skirt), var(--key-edge)',
+  color: 'var(--muted-foreground)',
+  fontFamily: 'var(--mono)',
+  fontSize: 'var(--type-10-5)',
+  '@media (pointer: coarse), (max-width: 900px), (max-aspect-ratio: 1 / 1)': { display: 'none' },
+} as const
+
+/* A module plate: one heavy molded key the size of its slot, screwed to the
+   shell, standing on a thick skirt it sinks onto when pressed. Its name is
+   engraved, its count is lit on a small readout, and its drawing is carved
+   large into the face. Held, the drawing straightens and its loose parts
+   drift. */
+export const PLATE = cx(
+  'qm-plate',
+  css({
+    ...ART,
+    position: 'relative',
+    overflow: 'hidden',
+    isolation: 'isolate',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: '4px',
+    minWidth: '0',
+    '--screw': 'color-mix(in oklab, var(--foreground) 24%, transparent)',
+    minHeight: '150px',
+    padding: '18px 22px 24px',
+    border: '0',
+    borderRadius: '20px',
+    background: `${SCREWS}, var(--raise)`,
+    boxShadow: 'inset 0 -5px 0 var(--skirt), var(--depth)',
+    color: 'var(--foreground)',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    outline: 'none',
+    transition: 'transform 200ms var(--ease-out), box-shadow 200ms var(--ease-out)',
+    '& > :not(.qm-art)': { position: 'relative', zIndex: '1' },
+    '& > .qm-art': {
+      right: '-18px',
+      bottom: '-30px',
+      width: '156px',
+      height: '156px',
+      transform:
+        'rotate(calc(var(--tilt) * (1 - var(--held, 0)))) scale(calc(1 + var(--held, 0) * 0.06))',
+    },
+    '--tilt': '-8deg',
+    '&[data-key="sandbox"]': { '--tilt': '-10deg' },
+    '&[data-key="challenges"]': { '--tilt': '12deg' },
+    '&[data-key="achievements"]': { '--tilt': '-6deg' },
+    '&[data-key="legacy"]': { '--tilt': '14deg' },
+    '&[data-key="sandbox"] .qm-art': {
+      right: '-40px',
+      bottom: '-34px',
+      width: '230px',
+      height: '230px',
+    },
+    '&[data-key="challenges"] .qm-art': { right: '-34px', bottom: '-40px' },
+    '&[data-key="achievements"] .qm-art': { bottom: '-44px' },
+    '&[data-key="legacy"] .qm-art': {
+      right: '6%',
+      bottom: '-62px',
+      width: '190px',
+      height: '190px',
+    },
+    '& .qm-plate-top': { display: 'flex', alignItems: 'center', gap: '8px', alignSelf: 'stretch' },
+    '& .qm-plate-name': {
+      flex: '1',
+      minWidth: '0',
+      overflow: 'hidden',
+      color: 'color-mix(in oklab, var(--foreground) 72%, transparent)',
+      fontFamily: 'var(--mono)',
+      fontSize: 'var(--type-12-5)',
+      fontWeight: 'var(--quorum-font-weights-semibold)',
+      letterSpacing: 'var(--quorum-letter-spacings-stamp)',
+      textOverflow: 'ellipsis',
+      textTransform: 'uppercase',
+      textShadow: '0 1px 0 var(--carve-lo)',
+      whiteSpace: 'nowrap',
+    },
+    '& .qm-plate-key': KEYCAP,
+    '& .qm-plate-detail': {
+      maxWidth: '68%',
+      color: 'var(--muted-foreground)',
+      fontSize: 'var(--type-12-5)',
+      lineHeight: '1.35',
+      lineClamp: '2',
+    },
+    /* The count, lit on a readout set into the foot of the face. */
+    '& .qm-plate-figure': {
+      marginTop: 'auto',
+      padding: '6px 11px 5px',
+      borderRadius: '10px',
+      background: 'var(--glass)',
+      boxShadow: 'var(--glass-edge)',
+      fontFamily: 'var(--mono)',
+      fontSize: 'var(--type-22)',
+      fontWeight: 'var(--quorum-font-weights-medium)',
+      lineHeight: '1',
+      fontVariantNumeric: 'tabular-nums',
+      letterSpacing: '-0.02em',
+    },
+    '& .qm-plate-figure .qm-lit': {
+      color: 'var(--lcd)',
+      textShadow: 'var(--lcd-glow)',
+      ...POWER,
+    },
+    '& .qm-plate-of': { color: 'var(--muted-foreground)', fontSize: 'var(--type-15)' },
+    '@media (hover: hover) and (pointer: fine)': {
+      '&:hover': {
+        '--held': '1',
+        transform: 'translateY(-2px)',
+        boxShadow: 'inset 0 -5px 0 var(--skirt), var(--depth-lifted)',
+        ...HELD,
+      },
+    },
+    '&:focus-visible': {
+      transform: 'translateY(3px)',
+      background: `${SCREWS}, var(--focus-face)`,
+      boxShadow: 'inset 0 -2px 0 var(--skirt), var(--focus-edge)',
+      '--held': '1',
+      ...HELD,
+    },
+    '&:active': {
+      transform: 'translateY(4px)',
+      boxShadow: 'inset 0 -1px 0 var(--skirt), var(--depth)',
+    },
+    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+      minHeight: '124px',
+      padding: '16px 16px 20px',
+      borderRadius: '18px',
+      '& .qm-plate-name': { fontSize: 'var(--type-11)', letterSpacing: '0.06em' },
+      '& .qm-plate-detail': { maxWidth: '100%', fontSize: 'var(--type-12)' },
+      '& .qm-plate-figure': { fontSize: 'var(--type-18)' },
+      '& .qm-art': { width: '120px', height: '120px', right: '-22px', bottom: '-30px' },
+      '&[data-key="sandbox"] .qm-art': { width: '170px', height: '170px', right: '-40px' },
+      '&[data-key="legacy"] .qm-art': { width: '150px', height: '150px', bottom: '-52px' },
+    },
+    '@media (prefers-reduced-motion: reduce)': {
+      transition: 'none',
+      transform: 'none !important',
+      '& .qm-art-float, & .qm-art-glint': { animation: 'none !important' },
+    },
+    ':root[data-motion="reduce"] &': {
+      transform: 'none !important',
+      '& .qm-art-float, & .qm-art-glint': { animation: 'none !important' },
+    },
+  }),
+)
+
+/* The round keys under Play: a row of caps with their names printed on the
+   shell beneath. */
+export const ROUND_KEYS = css({
+  display: 'flex',
+  justifyContent: 'space-around',
+  gap: '4px',
+  padding: '6px 4px 2px',
+})
+
+export const ROUND_KEY = cx(
+  'qm-round-key',
+  css({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: '7px',
+    flex: '1',
+    minWidth: '0',
+    padding: '0',
+    border: '0',
+    background: 'transparent',
+    color: 'var(--muted-foreground)',
+    font: 'inherit',
+    cursor: 'pointer',
+    outline: 'none',
+    '& .qm-cap': {
+      position: 'relative',
+      display: 'grid',
+      placeItems: 'center',
+      width: '48px',
+      height: '48px',
+      borderRadius: '50%',
+      paddingBottom: '3px',
+      background: 'var(--key)',
+      boxShadow: 'inset 0 -4px 0 var(--skirt), var(--key-edge)',
+      color: 'var(--foreground)',
+      transition: 'transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out)',
+    },
+    '& .qm-cap .qm-icon': {
+      width: '19px',
+      height: '19px',
+      transition: 'transform 260ms var(--ease-out)',
+    },
+    '& .qm-key-count': {
+      position: 'absolute',
+      top: '-3px',
+      right: '-5px',
+      display: 'grid',
+      placeItems: 'center',
+      minWidth: '18px',
+      height: '18px',
+      padding: '0 5px',
+      borderRadius: '9px',
+      background: 'var(--lcd)',
+      color: 'var(--canvas)',
+      fontFamily: 'var(--mono)',
+      fontSize: 'var(--type-10-5)',
+      fontVariantNumeric: 'tabular-nums',
+    },
+    '& .qm-key-name': {
+      maxWidth: '100%',
+      overflow: 'hidden',
+      fontSize: 'var(--type-12)',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+    },
+    '@media (hover: hover) and (pointer: fine)': {
+      '&:hover': { color: 'var(--foreground)' },
+      '&:hover .qm-cap': {
+        transform: 'translateY(-2px)',
+        boxShadow: 'inset 0 -4px 0 var(--skirt), var(--depth-lifted)',
+      },
+      '&:hover .qm-cap .qm-icon': { transform: 'rotate(-14deg) scale(1.08)' },
+    },
+    '&:focus-visible': { color: 'var(--foreground)' },
+    '&:focus-visible .qm-cap': {
+      transform: 'translateY(2px)',
+      paddingBottom: '0',
+      background: 'var(--key-pressed)',
+      boxShadow: `var(--key-pressed-edge), ${RIM}`,
+    },
+    '&:active .qm-cap': {
+      transform: 'translateY(3px)',
+      paddingBottom: '0',
+      background: 'var(--key-pressed)',
+      boxShadow: 'var(--key-pressed-edge)',
+    },
+    '@media (pointer: coarse)': { '& .qm-cap': { width: '46px', height: '46px' } },
+    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+      '& .qm-key-name': { fontSize: 'var(--type-11)' },
+    },
+    '@media (prefers-reduced-motion: reduce)': {
+      '& .qm-cap, & .qm-cap .qm-icon': { transition: 'none', transform: 'none !important' },
+    },
+    ':root[data-motion="reduce"] &': {
+      '& .qm-cap, & .qm-cap .qm-icon': { transform: 'none !important' },
+    },
+  }),
+)
 
 /* A company mark is a node on the canvas: a hairline ring around the glyph,
    no plate. The glyph keeps its hue, pulled toward the ink so it reads on
@@ -756,8 +1055,6 @@ export const VITAL = css({
     fontVariantNumeric: 'tabular-nums',
   },
 })
-
-export const VITAL_OF = css({ color: 'var(--muted-foreground)', fontSize: 'var(--type-11)' })
 
 /* ---- Sections and their rows ------------------------------------------
    On a sheet, as on the board, every choice is a raised card: lit on top,
@@ -1678,16 +1975,6 @@ export const FILE = css({
 
 /* ---- Settings ---------------------------------------------------------- */
 
-const RIM = '0 0 0 2px var(--lcd), 0 0 16px color-mix(in oklab, var(--lcd) 35%, transparent)'
-
-/* What lights when the panel powers on: each module a beat after the last. */
-const POWER = {
-  animation: 'qm-power 520ms var(--ease-out) both',
-  animationDelay: 'calc(160ms + var(--i, 0) * 70ms)',
-  '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-  ':root[data-motion="reduce"] &': { animation: 'none' },
-}
-
 /* Settings is one device: a rack of module plates that swings open, then
    powers on. */
 export const PANEL = cx(
@@ -2022,7 +2309,7 @@ export const CONNECT_OK = css({
 
 /* A wall badge reader. The badge hangs out of the slot; on a click it slides
    in, the LED turns green, the screen says so, and the reader steps back for
-   the menu. The plastic follows the theme; the screen stays dark glass. */
+   the menu. The plastic and the screen pressed into it follow the theme. */
 export const SPLASH = css({
   position: 'absolute',
   inset: '0',
@@ -2047,6 +2334,13 @@ export const READER = css({
     'inset 1px 0 0 oklch(1 0 0 / 0.9), inset -1px 0 0 oklch(0 0 0 / 0.06), inset 0 -2px 0 oklch(0 0 0 / 0.08), 0 14px 22px -8px oklch(0.3 0.01 260 / 0.35)',
   '--reader-card-ink': 'oklch(0.3 0.006 260)',
   '--reader-card-name': 'oklch(0.52 0.008 260)',
+  '--reader-glass': 'linear-gradient(180deg, oklch(0.9 0.005 255), oklch(0.93 0.004 255))',
+  '--reader-glass-edge':
+    'inset 0 2px 6px oklch(0.4 0.02 255 / 0.2), inset 0 0 0 1px oklch(0.4 0.02 255 / 0.06), 0 1px 0 oklch(1 0 0)',
+  '--reader-ink': 'oklch(0.52 0.14 238)',
+  '--reader-glow': '0 0 10px oklch(0.7 0.14 238 / 0.3)',
+  '--reader-ok': 'oklch(0.52 0.14 155)',
+  '--reader-ok-glow': '0 0 10px oklch(0.6 0.14 155 / 0.3)',
   position: 'relative',
   width: '240px',
   height: '440px',
@@ -2064,26 +2358,19 @@ export const READER = css({
       'inset 1px 0 0 oklch(1 0 0 / 0.08), inset -1px 0 0 oklch(0 0 0 / 0.3), inset 0 -2px 0 oklch(0 0 0 / 0.35), 0 14px 22px -8px oklch(0 0 0 / 0.85)',
     '--reader-card-ink': 'oklch(0.88 0.004 260)',
     '--reader-card-name': 'oklch(0.7 0.006 260)',
+    '--reader-glass':
+      'repeating-linear-gradient(0deg, oklch(1 0 0 / 0.025) 0 1px, transparent 1px 3px), radial-gradient(ellipse at 50% 40%, oklch(0.24 0.04 220), oklch(0.13 0.02 230))',
+    '--reader-glass-edge': 'inset 0 2px 8px oklch(0 0 0 / 0.8), 0 1px 0 oklch(1 0 0 / 0.1)',
+    '--reader-ink': 'var(--signal)',
+    '--reader-glow': '0 0 10px oklch(0.8 0.12 225 / 0.55)',
+    '--reader-ok': 'oklch(0.74 0.15 155)',
+    '--reader-ok-glow': '0 0 10px oklch(0.74 0.15 155 / 0.6)',
   },
   '&.is-in': { animation: 'reader-out 240ms var(--ease-out) 700ms both' },
-  '&.is-in + .reader-hint': { animation: 'reader-out 240ms var(--ease-out) 700ms both' },
   '@media (hover: hover)': {
     '&:not(.is-in) .reader-card:hover': { transform: 'translateY(-24px)' },
   },
 })
-
-export const READER_HINT = cx(
-  'reader-hint',
-  css({
-    margin: '0',
-    color: 'var(--muted-foreground)',
-    fontFamily: 'var(--mono)',
-    fontSize: 'var(--type-11)',
-    letterSpacing: 'var(--quorum-letter-spacings-badge-wide)',
-    textTransform: 'uppercase',
-    animation: 'reader-in 500ms var(--ease-out) 200ms both',
-  }),
-)
 
 export const READER_BODY = css({
   position: 'absolute',
@@ -2118,12 +2405,11 @@ export const READER_SCREEN = css({
   justifyContent: 'center',
   gap: '6px',
   borderRadius: '12px',
-  background:
-    'repeating-linear-gradient(0deg, oklch(1 0 0 / 0.025) 0 1px, transparent 1px 3px), radial-gradient(ellipse at 50% 40%, oklch(0.24 0.04 220), oklch(0.13 0.02 230))',
-  boxShadow: 'inset 0 2px 8px oklch(0 0 0 / 0.8), 0 1px 0 oklch(1 0 0 / 0.1)',
-  color: 'var(--signal)',
+  background: 'var(--reader-glass)',
+  boxShadow: 'var(--reader-glass-edge)',
+  color: 'var(--reader-ink)',
   fontFamily: 'var(--mono)',
-  textShadow: '0 0 10px oklch(0.8 0.12 225 / 0.55)',
+  textShadow: 'var(--reader-glow)',
 })
 
 export const READER_TIME = css({
@@ -2147,8 +2433,8 @@ export const READER_STATUS_OUT = css({
 
 export const READER_STATUS_IN = css({
   visibility: 'hidden',
-  color: 'oklch(0.74 0.15 155)',
-  textShadow: '0 0 10px oklch(0.74 0.15 155 / 0.6)',
+  color: 'var(--reader-ok)',
+  textShadow: 'var(--reader-ok-glow)',
   '.is-in &': { animation: 'reader-show 0s 320ms forwards' },
 })
 

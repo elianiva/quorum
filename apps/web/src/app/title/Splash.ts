@@ -132,7 +132,6 @@ export const splash = <Msg>(h: H<Msg>, props: SplashProps<Msg>) => {
                 ),
             ),
           ),
-          h.p.class(S.READER_HINT).attr('aria-hidden', 'true').children(t.clockInHint),
         ),
     ),
   )

@@ -5,22 +5,16 @@ import { css, cx } from '@quorum/styled-system/css'
 import {
   ArrowUpRight,
   Building2,
-  Database,
-  FlaskConical,
-  Gem,
   History,
   Plus,
-  Server,
   Settings,
-  Target,
-  Trophy,
-  Users,
   Check,
   ChevronRight,
   ClipboardPaste,
   Copy,
   Download,
   Lock,
+  Play,
   Trash2,
   Upload,
   type IconNode,
@@ -56,7 +50,7 @@ import * as S from '../../game/title-styles.ts'
 import { buttonClass } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
 import { TitleMessage, type MenuChoice, type MenuPage } from './messages.ts'
-import type { CurrentCompany, FoundStep, TitleModel } from './model.ts'
+import type { FoundStep, TitleModel } from './model.ts'
 
 export type Page = MenuPage | 'main' | 'save'
 
@@ -290,73 +284,8 @@ const notice = (
     ? null
     : h.p.key(`notice-${model.notice}`).class(S.NOTE).attr('role', 'status').children(model.notice)
 
-const clamp = (value: number): number => Math.min(100, Math.max(0, value))
-
-const progressBar = (
-  h: H<TitleMessage>,
-  value: number,
-  label: string,
-): View.Content<TitleMessage> => {
-  const shown = clamp(value)
-  return h.div
-    .class(cx(css({ display: 'flex', flexWrap: 'wrap', gap: '3' }), S.FULL))
-    .attr('role', 'progressbar')
-    .attr('aria-label', label)
-    .attr('aria-valuemin', '0')
-    .attr('aria-valuemax', '100')
-    .attr('aria-valuenow', `${shown}`)
-    .children(
-      h.span
-        .class(css({ fontSize: 'type.14', lineHeight: 'fine', fontWeight: 'medium' }))
-        .children(label),
-      h.span
-        .class(
-          css({
-            color: 'mutedForeground',
-            marginLeft: 'auto',
-            fontSize: 'type.14',
-            lineHeight: 'fine',
-            fontVariantNumeric: 'tabular-nums',
-          }),
-        )
-        .children(`${shown}%`),
-      h.div
-        .class(
-          css({
-            backgroundColor: 'well',
-            boxShadow: 'well',
-            height: '1.5',
-            borderRadius: 'full',
-            position: 'relative',
-            display: 'flex',
-            width: '100%',
-            alignItems: 'center',
-            overflowX: 'hidden',
-          }),
-        )
-        .children(
-          h.div
-            .class(
-              css({
-                layerStyle: 'primaryFill',
-                borderRadius: 'full',
-                boxShadow: 'highlightTop',
-                height: '100%',
-                width: '100%',
-                transitionProperty: 'all',
-                transitionDuration: 'fast',
-                transitionTimingFunction: 'out',
-              }),
-            )
-            .attr('data-slot', 'progress-indicator')
-            .style({ transform: `translateX(-${100 - shown}%)` })
-            .children(),
-        ),
-    )
-}
-
 /* ==========================================================================
-   Main page
+   Main page: the console
    ========================================================================== */
 
 const lastFile = (model: TitleModel): CompanyFile | null => {
@@ -364,146 +293,238 @@ const lastFile = (model: TitleModel): CompanyFile | null => {
   return fileOf(index, index.lastPlayed)
 }
 
-const vital = (h: H<TitleMessage>, label: string, value: string, extra = '') =>
+/* The raise bar: the Era the Company is in and how near its raise is. */
+const raiseBar = (
+  h: H<TitleMessage>,
+  t: Messages,
+  stage: number,
+  users: number,
+): View.Content<TitleMessage> => {
+  const era = ERAS[Math.min(stage, ERAS.length - 1)]!
+  const name = t.catalog.eras[Math.min(stage, t.catalog.eras.length - 1)]?.name ?? era.name
+  const raise = Number.isFinite(era.raiseAt)
+  return h.div.class(S.RAISE).children(
+    h.span.class('qm-raise-era').children(name),
+    raise
+      ? h.span
+          .class('qm-raise-of')
+          .children(`${compact(users)} / ${compact(era.raiseAt)} ${t.title.users}`)
+      : null,
+    raise
+      ? h.span
+          .class('qm-raise-track')
+          .attr('role', 'progressbar')
+          .attr('aria-label', name)
+          .attr('aria-valuemin', '0')
+          .attr('aria-valuemax', '100')
+          .attr('aria-valuenow', `${Math.round(Math.min(1, users / era.raiseAt) * 100)}`)
+          .children(
+            h.span
+              .class('qm-lit')
+              .style({ width: `${Math.min(1, users / era.raiseAt) * 100}%` })
+              .children(),
+          )
+      : null,
+  )
+}
+
+/* A drawing on a 120 unit square: ink strokes, a soft fill, a lit accent,
+   and the loose parts that drift and glint while the plate is held. */
+type Art = Readonly<{
+  lines: string
+  fills?: string | undefined
+  accent?: string | undefined
+  float?: string | undefined
+  glint?: string | undefined
+  dots?: ReadonlyArray<readonly [number, number, number]> | undefined
+}>
+
+const art = (h: H<TitleMessage>, drawing: Art): View.Content<TitleMessage> =>
+  h.svg
+    .class('qm-art')
+    .attr('viewBox', '0 0 120 120')
+    .attr('aria-hidden', 'true')
+    .children(
+      drawing.fills === undefined
+        ? null
+        : h.path.class('qm-art-fill').attr('d', drawing.fills).children(),
+      drawing.accent === undefined
+        ? null
+        : h.path.class('qm-art-accent').attr('d', drawing.accent).children(),
+      h.path.attr('d', drawing.lines).children(),
+      ...(drawing.dots ?? []).map(([cx, cy, r]) =>
+        h.circle.attr('cx', `${cx}`).attr('cy', `${cy}`).attr('r', `${r}`).children(),
+      ),
+      drawing.float === undefined
+        ? null
+        : h.path.class('qm-art-float').attr('d', drawing.float).children(),
+      drawing.glint === undefined
+        ? null
+        : h.path.class('qm-art-glint').attr('d', drawing.glint).children(),
+    )
+
+/* A four point sparkle centred on x, y. */
+const sparkle = (x: number, y: number, r: number): string =>
+  `M${x} ${y - r}Q${x + r * 0.15} ${y - r * 0.15} ${x + r} ${y}Q${x + r * 0.15} ${y + r * 0.15} ${x} ${y + r}Q${x - r * 0.15} ${y + r * 0.15} ${x - r} ${y}Q${x - r * 0.15} ${y - r * 0.15} ${x} ${y - r}Z`
+
+/* A ring of radius r around x, y, as one path. */
+const ring = (x: number, y: number, r: number): string =>
+  `M${x + r} ${y}A${r} ${r} 0 1 1 ${x - r} ${y}A${r} ${r} 0 1 1 ${x + r} ${y}Z`
+
+/* A flask on the bench with a test tube leaning on it, bubbling over. */
+const FLASK: Art = {
+  lines:
+    'M50 6H70V11H50ZM53 11V42M67 11V42M53 42L26 92Q22 104 34 104H86Q98 104 94 92L67 42M35.4 74Q42.7 70 50 74T64.6 74T79.2 74L84.6 74M44 54H50M41 60H46M38 66H44M80 82L86 94M2 108H118M10 46L21 100Q24 108 30 105Q35 102 33 96L22 43ZM8 46L24 42M104 108V100M100 108V102',
+  fills: 'M50 6H70V11H50Z',
+  accent:
+    'M35.4 74Q42.7 70 50 74T64.6 74T84.6 74L94 92Q98 104 86 104H34Q22 104 26 92ZM15 70L27 67.5L33 96Q35 102 30 105Q24 108 21 100Z',
+  float: `${ring(60, -4, 3)}${ring(67, -13, 2)}${ring(55, -20, 1.5)}${ring(62, -28, 1)}`,
+  glint: `${sparkle(100, 30, 6)}${sparkle(112, 46, 3)}`,
+  dots: [
+    [58, 90, 3],
+    [68, 84, 2.2],
+    [50, 96, 1.6],
+    [74, 96, 1.4],
+    [27, 88, 1.4],
+  ],
+}
+
+/* A target, a dart in the bull and another on its way in. */
+const TARGET: Art = {
+  lines: `${ring(56, 64, 42)}${ring(56, 64, 32)}${ring(56, 64, 22)}${ring(56, 64, 12)}M56 16V24M56 104V112M8 64H16M96 64H104M58 62L96 24M96 24L98 12L104 16M96 24L108 22L104 16M46 108L40 118M66 108L72 118`,
+  accent: `${ring(56, 64, 32)}${ring(56, 64, 22)}${ring(56, 64, 12)}`,
+  glint: `${sparkle(112, 40, 5)}${sparkle(40, 14, 3)}`,
+  dots: [[56, 64, 2.5]],
+}
+
+/* A cup on a plinth between two laurel branches, a star on its face. */
+const TROPHY: Art = {
+  lines:
+    'M40 18H80V40Q80 64 60 68Q40 64 40 40ZM40 18Q60 24 80 18M40 26H32Q26 26 26 34Q26 46 42 50M80 26H88Q94 26 94 34Q94 46 78 50M56 68V80M64 68V80M52 80H68V84H52ZM42 84H78V92H42ZM36 92H84V106H36ZM50 97H70V101H50ZM46 28V44M28 104Q10 82 18 52M92 104Q110 82 102 52M60.0 33.0L62.4 38.8L68.6 39.2L63.8 43.2L65.3 49.3L60.0 46.0L54.7 49.3L56.2 43.2L51.4 39.2L57.6 38.8Z',
+  accent:
+    'M60.0 33.0L62.4 38.8L68.6 39.2L63.8 43.2L65.3 49.3L60.0 46.0L54.7 49.3L56.2 43.2L51.4 39.2L57.6 38.8ZM22 94Q12 93 9 85Q18 85 22 94ZM18 80Q8 78 7 70Q16 71 18 80ZM17 66Q8 62 9 54Q17 57 17 66ZM98 94Q108 93 111 85Q102 85 98 94ZM102 80Q112 78 113 70Q104 71 102 80ZM103 66Q112 62 111 54Q103 57 103 66Z',
+  fills: 'M36 92H84V106H36Z',
+  float: 'M24 8L28 12M30 4L32 10M90 6L86 12M96 10L92 14M60 2V8',
+  glint: `${sparkle(104, 28, 6)}${sparkle(16, 30, 4)}${sparkle(76, 8, 3)}`,
+}
+
+/* A cut stone and its facets, a smaller one fallen beside it, a glint. */
+const GEM: Art = {
+  lines:
+    'M24 44L42 24H78L96 44L60 106ZM24 44H96M42 24L50 44L60 24L70 44L78 24M50 44L60 106L70 44M34 44L60 106M86 44L60 106M100 96L106 90H114L120 96L110 110ZM100 96H120M106 90L110 96L114 90M110 96V110M0 112H120',
+  accent: 'M42 24L50 44H24ZM60 24L70 44H50ZM70 44L60 106L86 44ZM106 90L110 96H100Z',
+  float: 'M60 14V4M44 16L38 8M76 16L82 8',
+  glint: `${sparkle(100, 18, 7)}${sparkle(18, 70, 4)}${sparkle(92, 76, 3)}`,
+}
+
+const gauge = (h: H<TitleMessage>, label: string, value: string, extra = '', state = '') =>
   h.div
-    .class(S.VITAL)
+    .class(cx('qm-gauge', state))
     .children(
       h.dt.children(label),
-      h.dd.children(value, extra === '' ? null : h.span.class(S.VITAL_OF).children(extra)),
+      h.dd.children(value, extra === '' ? null : h.span.class('qm-gauge-of').children(extra)),
     )
 
-const currentOrFile = (
-  model: TitleModel,
-  file: CompanyFile,
-): Readonly<{
-  current: CurrentCompany | null
-  stage: number
-  eraRaiseAt: number
-  apdexTarget: number
-}> => {
-  const current = model.current?.id === file.id ? model.current : null
-  const stage = current?.stage ?? file.stage
-  const era = ERAS[Math.min(stage, ERAS.length - 1)]!
-  return {
-    current,
-    stage,
-    eraRaiseAt: era.raiseAt,
-    apdexTarget: era.apdexTarget,
-  }
-}
-
-/* The live system on the hero card: users, an app, a database, and the
-   packets between them. It is the game in one line. */
-const topology = (h: H<TitleMessage>): View.Content<TitleMessage> => {
-  const node = (glyphNode: IconNode) => h.span.class('qm-node').children(glyph(glyphNode, h))
-  const link = (n: number) =>
-    h.span
-      .class('qm-link')
-      .children(...[0, 1, 2].map((k) => h.i.style({ '--n': `${k + n * 0.5}` }).children()))
-  return h.div
-    .class(S.TOPO)
-    .attr('aria-hidden', 'true')
-    .children(node(Users), link(0), node(Server), link(1), node(Database))
-}
-
-const heroCard = (
-  h: H<TitleMessage>,
-  model: TitleModel,
-  t: Messages,
-  active: boolean,
-): View.Content<TitleMessage> => {
-  const file = lastFile(model)
-  return h.section
-    .key('hero')
-    .class(cx(S.HERO_CARD, S.READOUT))
-    .style({ '--i': '0' })
-    .attr('aria-label', file === null ? t.title.playNow : file.name)
-    .children(
-      ...(file === null ? firstRun(h, t) : [topology(h), ...readout(h, model, file, t)]),
-      notice(h, model, active),
-    )
-}
-
+/* The Company on the display: its mark and name, the raise meter, and the
+   four figures the HUD leads with. */
 const readout = (
   h: H<TitleMessage>,
   model: TitleModel,
   file: CompanyFile,
   t: Messages,
 ): ReadonlyArray<View.Content<TitleMessage> | null> => {
-  const { current, stage, eraRaiseAt, apdexTarget } = currentOrFile(model, file)
-  const eraName = t.catalog.eras[Math.min(stage, t.catalog.eras.length - 1)]?.name ?? ''
-  const time = current?.time ?? file.time
-  const share = current === null ? 0 : Math.round(Math.min(1, current.users / eraRaiseAt) * 100)
+  const current = model.current?.id === file.id ? model.current : null
+  const stage = current?.stage ?? file.stage
+  const users = current?.users ?? file.users
+  const era = ERAS[Math.min(stage, ERAS.length - 1)]!
   return [
     h.div
       .class(S.READOUT_HEAD)
       .children(
         companyMark(file.logo, S.LOGO, h),
-        h.div
-          .class(S.READOUT_TITLE)
-          .children(
-            h.span.class(S.READOUT_NAME).children(file.name),
-            h.span.class(S.READOUT_ERA).children(`${eraName} · ${clock(time)}`),
-          ),
+        h.span.class(S.READOUT_NAME).children(file.name),
+        h.span.class(S.READOUT_ERA).children(clock(current?.time ?? file.time)),
       ),
-    current === null
-      ? null
-      : progressBar(
-          h,
-          share,
-          `${compact(current.users)} / ${compact(eraRaiseAt)} ${t.title.users}`,
-        ),
+    raiseBar(h, t, stage, users),
     current === null
       ? null
       : h.dl
-          .class(S.VITALS)
+          .class(S.GAUGES)
           .children(
-            vital(h, t.hud.cash, money(current.cash)),
-            vital(h, t.hud.users, compact(current.users)),
-            vital(h, 'Apdex', current.apdex.toFixed(2), ` / ${apdexTarget.toFixed(2)}`),
-            vital(h, t.hud.latency, ms(current.latency)),
+            gauge(h, t.hud.cash, money(current.cash)),
+            gauge(h, t.hud.users, compact(current.users)),
+            gauge(
+              h,
+              'Apdex',
+              current.apdex.toFixed(2),
+              ` / ${era.apdexTarget.toFixed(2)}`,
+              current.apdex >= era.apdexTarget ? 'is-ok' : 'is-low',
+            ),
+            gauge(h, t.hud.latency, ms(current.latency)),
           ),
-    h.button
-      .class(CTA)
-      .attr('type', 'button')
-      .attr('data-nav', '')
-      .attr('data-key', 'continue')
-      .attr('data-first', '')
-      .on('click', () => TitleMessage.Continued())
-      .children(h.span.children(t.title.continueText), glyph(ChevronRight, h)),
   ]
 }
 
-const firstRun = (h: H<TitleMessage>, t: Messages): ReadonlyArray<View.Content<TitleMessage>> => [
-  h.p.class(cx(S.PITCH, 'is-headline')).children(t.title.pitch),
-  topology(h),
-  h.button
-    .class(CTA)
-    .attr('type', 'button')
-    .attr('data-nav', '')
-    .attr('data-key', 'start')
-    .attr('data-first', '')
-    .on('click', () => TitleMessage.CompanyFounded())
-    .children(h.span.children(t.title.playNow), glyph(ChevronRight, h)),
-]
+/* The console's display and the one coloured key under it. With no Company
+   the display shows the raises ahead and the key founds one. */
+const transport = (
+  h: H<TitleMessage>,
+  model: TitleModel,
+  t: Messages,
+  active: boolean,
+  keys: View.Content<TitleMessage>,
+): View.Content<TitleMessage> => {
+  const file = lastFile(model)
+  return h.section
+    .key('hero')
+    .class(S.TRANSPORT)
+    .style({ '--i': '0' })
+    .attr('aria-label', file === null ? t.title.playNow : file.name)
+    .children(
+      h.div
+        .class(S.DISPLAY)
+        .class(file === null ? 'is-idle' : undefined)
+        .children(
+          ...(file === null
+            ? [h.h1.class(S.EMBLEM).children(wordmark(h))]
+            : readout(h, model, file, t)),
+        ),
+      notice(h, model, active),
+      h.button
+        .class(S.PLAY)
+        .attr('type', 'button')
+        .attr('data-nav', '')
+        .attr('data-key', file === null ? 'start' : 'continue')
+        .attr('data-first', '')
+        .on('click', () =>
+          file === null ? TitleMessage.CompanyFounded() : TitleMessage.Continued(),
+        )
+        .children(
+          h.span.children(file === null ? t.title.playNow : t.title.continueText),
+          h.span.class('qm-play-go').children(glyph(Play, h)),
+        ),
+      keys,
+    )
+}
 
-type Card = Readonly<{
+type Destination = Readonly<{
   key: string
   label: string
-  icon: IconNode
   message: TitleMessage
-  size: 'big' | 'small'
-  area?: string | undefined
-  figure?: string | undefined
-  of?: string | undefined
-  detail?: string | undefined
-  count?: string | undefined
-  body?: View.Content<TitleMessage> | undefined
-  open?: boolean | undefined
 }>
 
-/* A destination on the board. A digit jumps to it, as on the old index. */
-const card = (h: H<TitleMessage>, r: Card, hotkey: number): View.Content<TitleMessage> =>
+type Plate = Destination &
+  Readonly<{
+    figure: string
+    of?: string | undefined
+    detail?: string | undefined
+    art: Art
+  }>
+
+type FunctionKey = Destination & Readonly<{ icon: IconNode; count?: string | undefined }>
+
+/* What every destination carries: a digit jumps to it, as on the old index. */
+const destination = (h: H<TitleMessage>, r: Destination, hotkey: number) =>
   h.button
     .key(r.key)
     .attr('type', 'button')
@@ -512,115 +533,107 @@ const card = (h: H<TitleMessage>, r: Card, hotkey: number): View.Content<TitleMe
     .attr('data-branch', '')
     .attr('data-hotkey', `${hotkey}`)
     .attr('aria-keyshortcuts', `${hotkey}`)
-    .class(cx(S.CARD, `is-${r.size}`, r.open && 'is-open'))
-    .style({ gridArea: r.area ?? 'auto', '--i': `${hotkey}` })
     .on('click', () => r.message)
+
+/* A module plate: a molded key the width of its slot, a drawing pressed
+   large into its face, its name, a line of what waits behind it, and its
+   count. */
+const plate = (h: H<TitleMessage>, r: Plate, hotkey: number): View.Content<TitleMessage> =>
+  destination(h, r, hotkey)
+    .class(S.PLATE)
+    .style({ gridArea: r.key, '--i': `${hotkey}` })
+    .children(
+      art(h, r.art),
+      h.span
+        .class('qm-plate-top')
+        .children(
+          h.span.class('qm-plate-name').children(r.label),
+          h.span.class('qm-plate-key').attr('aria-hidden', 'true').children(`${hotkey}`),
+        ),
+      r.detail === undefined ? null : h.span.class('qm-plate-detail').children(r.detail),
+      h.span
+        .class('qm-plate-figure')
+        .children(
+          h.span.class('qm-lit').children(r.figure),
+          r.of === undefined ? null : h.span.class('qm-plate-of').children(r.of),
+        ),
+    )
+
+/* A round key with its name printed on the shell under it. */
+const roundKey = (h: H<TitleMessage>, r: FunctionKey, hotkey: number): View.Content<TitleMessage> =>
+  destination(h, r, hotkey)
+    .class(S.ROUND_KEY)
     .children(
       h.span
-        .class('qm-card-head')
+        .class('qm-cap')
         .children(
           glyph(r.icon, h),
-          h.span.class('qm-card-name').children(r.label),
-          r.count === undefined ? null : h.span.class('qm-card-of').children(r.count),
-          h.span.class('qm-card-key').attr('aria-hidden', 'true').children(`${hotkey}`),
+          r.count === undefined ? null : h.span.class('qm-key-count').children(r.count),
         ),
-      r.detail === undefined ? null : h.span.class('qm-card-detail').children(r.detail),
-      r.body ?? null,
-      r.figure === undefined
-        ? null
-        : h.span
-            .class('qm-card-figure')
-            .children(
-              r.figure,
-              r.of === undefined ? null : h.span.class('qm-card-of').children(r.of),
-            ),
+      h.span.class('qm-key-name').children(r.label),
     )
 
 const mainBoard = (
   h: H<TitleMessage>,
   model: TitleModel,
   t: Messages,
-  current: MenuChoice,
   active: boolean,
 ): View.Content<TitleMessage> => {
   const count = savesOf(model.saves).companies.length
+  const { founder } = model
   const passed = SANDBOX_IDS.filter((id) => model.passed.includes(id)).length
-  const solved = CHALLENGES.filter((entry) => model.founder.completed.includes(entry.id)).length
-  const earned = model.founder.achievements.length
-  const exits = model.founder.history.length
+  const solved = CHALLENGES.filter((entry) => founder.completed.includes(entry.id)).length
+  const earned = founder.achievements.length
+  const exits = founder.history.length
   const drill = model.today === '' ? null : dailyDrill(model.today)
-  const to = (menu: MenuPage) => ({
-    message: TitleMessage.MenuChosen({ menu }),
-    open: current === menu,
-  })
-  const big: ReadonlyArray<Card> = [
+  const to = (menu: MenuPage) => TitleMessage.MenuChosen({ menu })
+  /* The latest achievement earned, or the first to earn on a fresh founder. */
+  const spotlightId = founder.achievements[earned - 1] ?? ACHIEVEMENT_IDS[0]
+  const spotlight = spotlightId === undefined ? undefined : t.catalog.achievements[spotlightId].name
+  const next = SANDBOX_IDS.find((id) => !model.passed.includes(id))
+  const nextSandbox = next === undefined ? undefined : t.catalog.guided[next].name
+  const plates: ReadonlyArray<Plate> = [
     {
       key: 'sandbox',
       label: t.title.sandbox,
-      icon: FlaskConical,
-      size: 'big',
-      area: 'sandbox',
       figure: `${passed}`,
       of: `/${SANDBOX_IDS.length}`,
-      body: h.span
-        .class('qm-bars')
-        .attr('aria-hidden', 'true')
-        .children(
-          ...SANDBOX_THEMES.map((theme) =>
-            h.span
-              .attr('title', t.title.sandboxThemes[theme.key])
-              .style({
-                '--p': `${theme.sandboxes.filter((id) => model.passed.includes(id)).length / theme.sandboxes.length}`,
-              })
-              .children(),
-          ),
-        ),
-      ...to('sandbox'),
+      art: FLASK,
+      detail: nextSandbox,
+      message: to('sandbox'),
     },
     {
       key: 'challenges',
       label: t.title.challenges,
-      icon: Target,
-      size: 'big',
-      area: 'challenges',
-      detail: drill === null ? undefined : `${t.title.dailyDrill}: ${drill.brief}`,
       figure: `${solved}`,
       of: `/${CHALLENGES.length}`,
-      ...to('challenges'),
+      art: TARGET,
+      detail: drill === null ? undefined : `${t.title.dailyDrill}: ${drill.brief}`,
+      message: to('challenges'),
     },
     {
       key: 'achievements',
       label: t.title.achievements,
-      icon: Trophy,
-      size: 'big',
-      area: 'achievements',
-      body: h.span
-        .class('qm-meter')
-        .attr('aria-hidden', 'true')
-        .style({ '--p': `${earned / ACHIEVEMENT_IDS.length}` })
-        .children(),
       figure: `${earned}`,
       of: `/${ACHIEVEMENT_IDS.length}`,
-      ...to('achievements'),
+      art: TROPHY,
+      detail: spotlight,
+      message: to('achievements'),
     },
     {
       key: 'legacy',
       label: t.title.legacyShop,
-      icon: Gem,
-      size: 'big',
-      area: 'legacy',
-      figure: `${model.founder.legacy}`,
-      of: ` ${t.title.legacy('').trim()}`,
-      ...to('legacy'),
+      figure: `${founder.legacy}`,
+      art: GEM,
+      message: to('legacy'),
     },
   ]
-  const small: ReadonlyArray<Card> = [
-    { key: 'new', label: t.title.newCompany, icon: Plus, size: 'small', ...to('found') },
+  const keys: ReadonlyArray<FunctionKey> = [
+    { key: 'new', label: t.title.newCompany, icon: Plus, message: to('found') },
     {
       key: 'import',
       label: t.title.importACompany,
       icon: Upload,
-      size: 'small',
       message: TitleMessage.CompanyFileAsked(),
     },
     ...(count > 0
@@ -630,8 +643,7 @@ const mainBoard = (
             label: t.title.companies,
             count: `${count}`,
             icon: Building2,
-            size: 'small' as const,
-            ...to('companies'),
+            message: to('companies'),
           },
         ]
       : []),
@@ -640,36 +652,41 @@ const mainBoard = (
       label: t.title.history,
       count: exits === 0 ? undefined : `${exits}`,
       icon: History,
-      size: 'small',
-      ...to('history'),
+      message: to('history'),
     },
-    { key: 'settings', label: t.title.settings, icon: Settings, size: 'small', ...to('settings') },
+    { key: 'settings', label: t.title.settings, icon: Settings, message: to('settings') },
   ]
   return h.nav
     .class(S.BENTO)
     .attr('aria-label', t.title.mainMenu)
     .attr('data-grid', '')
     .children(
-      heroCard(h, model, t, active),
-      ...big.map((entry, at) => card(h, entry, at + 1)),
-      h.div
-        .key('row')
-        .class(S.CARD_ROW)
-        .style({ '--i': '5' })
-        .children(...small.map((entry, at) => card(h, entry, big.length + at + 1))),
+      transport(
+        h,
+        model,
+        t,
+        active,
+        h.div
+          .class(S.ROUND_KEYS)
+          .children(...keys.map((entry, at) => roundKey(h, entry, plates.length + at + 1))),
+      ),
+      ...plates.map((entry, at) => plate(h, entry, at + 1)),
     )
 }
 
+/* One device: the wordmark printed on its shell, and the board below it. */
 export const mainPage = (
   h: H<TitleMessage>,
   model: TitleModel,
-  menu: MenuChoice,
   t: Messages,
   active: boolean,
 ): View.Content<TitleMessage> =>
   h.div
     .class(S.CONSOLE)
-    .children(h.h1.class(S.BRAND).children(wordmark(h)), mainBoard(h, model, t, menu, active))
+    .children(
+      lastFile(model) === null ? null : h.h1.class(S.BRAND).children(wordmark(h)),
+      mainBoard(h, model, t, active),
+    )
 
 /* ==========================================================================
    Companies and their save

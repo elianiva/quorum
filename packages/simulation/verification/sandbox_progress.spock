@@ -1,0 +1,279 @@
+// A guided Sandbox objective that has an incident: sandbox.ts `advanceSandbox` and the browser
+// clock that calls it (apps/web/src/game/update/clock.ts `tick`). The player acts between ticks;
+// each tick runs `n` Simulation steps (0 to `maxStepsPerTick`), and then `advanceSandbox` runs
+// with the game from before those steps as `from`.
+//
+// `held` counts the time the objective's condition was met, in units of time; `fired` says the
+// objective's incident started (INCIDENT_AFTER_SIM_SECONDS = AFTER units after `held` began).
+// With `survive`, an incident that ends while the objective is broken arms the incident again.
+// A step of the director (director.ts `advanceIncident`) counts a running incident down and may
+// end it at any step, which covers every incident length and the incidents it ends early
+// (`fixed`); an incident that the player answered (`remaining` 0, set by actions.ts `restart` and
+// action-kit.ts `endIncident`) ends in the next step. Sandboxes start no other incident
+// (`directIncidents` skips a Sandbox), so `forceIncident` starts one whenever none is running.
+//
+// What the objective's condition sees is a free choice of each tick (`met`), because a player
+// can break the design at any time, for example by restarting a lone server. With BREAKS false
+// the condition breaks only while an unanswered incident ran in the tick, which is what a player
+// who answers and leaves the design alone sees. The model follows one objective until it passes;
+// the next objective starts the same way from `held` 0. It leaves out the `users` change on
+// passing, and incidents that the player answers by shortening `remaining` without ending it.
+
+// RULE picks the `survive` re-arm rule. Now is the code since e5a231e2. Before88 is the rule
+// before it, without the `answered` check on `from` (issue #88). Lenient never re-arms an
+// answered incident, even when the objective breaks after the answer.
+type Rule = | Before88 | Now | Lenient
+
+const RULE: Rule;
+// objective.incident.survive.
+const SURVIVE: Bool;
+// Whether the objective can break while no unanswered incident runs.
+const BREAKS: Bool;
+// INCIDENT_AFTER_SIM_SECONDS, objective.hold and the most steps one tick runs, in units of time.
+const AFTER: Int;
+const HOLD: Int;
+const MAX_STEPS: Int;
+
+type Steps = 0..=MAX_STEPS;
+
+// The objective's incident: none, running, or answered (`remaining` <= 0 between ticks).
+type Incident = | Quiet | Running | Answered
+
+struct State {
+    passed: Bool,
+    held: 0..=HOLD + MAX_STEPS,
+    fired: Bool,
+    incident: Incident,
+    // Ghost: the last tick cleared `fired`.
+    rearmed: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State { passed: false, held: 0, fired: false, incident: Quiet, rearmed: false }
+    }
+
+    // Between ticks: actions.ts `restart` of the incident's target, `rollBackConfig`,
+    // `pinAndRedeploy`, action-kit.ts `endIncident`: the incident's `remaining` becomes 0.
+    action answer(self) -> State {
+        require self.incident == Running;
+        Self { ..self, incident: Answered, rearmed: false }
+    }
+
+    // clock.ts `tick`: `n` steps of step.ts `step`, then `advanceSandbox` with `met`, what
+    // `objective.met` says of the game after the steps.
+    action tick(self, n: Steps, met: Bool) -> State {
+        require met || BREAKS || self.incident == Running;
+        let after = one_of(self.director(n));
+        self.advance(n, met, after)
+    }
+
+    action next(self) -> State {
+        any {
+            self.answer(),
+            any n: Steps { any { self.tick(n, true), self.tick(n, false) } },
+        }
+    }
+
+    // The incident after `n` steps of director.ts `advanceIncident`: an answered incident ends in
+    // the first step, and a running one may end at any step.
+    fn director(self, n: Int) -> Set<Incident> {
+        if n == 0 {
+            { self.incident }
+        } else {
+            match self.incident {
+                Quiet => ({ Quiet }),
+                Answered => ({ Quiet }),
+                Running => ({ Running, Quiet }),
+            }
+        }
+    }
+
+    // sandbox.ts `advanceSandbox(sandbox, progress, from, game, ledger, seconds)`: `self` holds
+    // `progress` and `from`'s incident, and `after` is `game`'s.
+    fn advance(self, n: Int, met: Bool, after: Incident) -> State {
+        if self.passed {
+            Self { ..self, incident: after, rearmed: false }
+        } else {
+            let held = if met { self.held + n } else { 0 };
+            let answered = self.incident == Answered;
+            let rearm = SURVIVE && after == Quiet && match RULE {
+                Before88 => held == 0 || self.held == 0,
+                Now => held == 0 || (self.held == 0 && !answered),
+                Lenient => !answered && (held == 0 || self.held == 0),
+            };
+            let kept = self.fired && !rearm;
+            // director.ts `forceIncident` starts the incident only when none is running.
+            let start = !kept && held >= AFTER && after == Quiet;
+            let fired = kept || start;
+            let incident = if start { Running } else { after };
+            if held >= HOLD && fired {
+                State { passed: true, held: 0, fired: false, incident, rearmed: self.fired && rearm }
+            } else {
+                State { passed: false, held, fired, incident, rearmed: self.fired && rearm }
+            }
+        }
+    }
+
+    // A tick that ran at least one step and met the objective.
+    action run(self) -> State {
+        any n in 1..=MAX_STEPS { self.tick(n, true) }
+    }
+
+    // An incident the player answered stays fired when the objective holds after the answer.
+    fn answered_stays_fired(self, next: State) -> Bool {
+        (!self.passed && self.incident == Answered && (next.held > 0 || next.passed))
+            ==> !next.rearmed
+    }
+
+    // An answered incident is armed again when the objective breaks after the answer, such as
+    // when the restart takes down the only server.
+    fn broken_after_answer_rearms(self, next: State) -> Bool {
+        (!self.passed && self.incident == Answered && next.incident == Quiet && !next.passed
+            && next.held == 0)
+            ==> next.rearmed
+    }
+
+    // An incident that runs out while the objective is broken, at the tick before it ended or
+    // after, is armed again. Doing nothing while the incident breaks the objective is this case.
+    fn run_out_broken_rearms(self, next: State) -> Bool {
+        (!self.passed && self.incident == Running && next.incident == Quiet
+            && (self.held == 0 || (!next.passed && next.held == 0)))
+            ==> next.rearmed
+    }
+
+    // An objective passes only after its incident fired in an earlier tick and stayed fired.
+    fn passes_after_fire(self, next: State) -> Bool {
+        (!self.passed && next.passed) ==> (self.fired && !next.rearmed)
+    }
+
+    // Before it fires, the incident is not running, and `held` is under AFTER.
+    fn quiet_until_fired(self) -> Bool {
+        (!self.passed && !self.fired) ==> (self.incident == Quiet && self.held < AFTER)
+    }
+
+    // An objective that held for its hold has passed.
+    fn held_below_hold(self) -> Bool {
+        !self.passed ==> self.held < HOLD
+    }
+
+    fn passes() -> Temporal {
+        eventually(|s: State| s.passed)
+    }
+}
+
+// The incident arms after its delay and the objective holds past it (every incident objective's
+// hold is at least 30 s, INCIDENT_AFTER_SIM_SECONDS is 20 s), and a tick runs at most the time
+// between them. A Sandbox has no perks, so its fastest clock is 10x, and `maxStepsPerTick(10)`
+// is 100 steps of 0.1 s: 10 s, which is exactly the 30 s audit objective's room.
+fn bounds() -> Bool {
+    AFTER >= 1 && HOLD > AFTER && MAX_STEPS >= 1 && MAX_STEPS <= HOLD - AFTER
+}
+
+// One unit is 5 s: the incident arms at 20 s, the audit objective holds 30 s, a tick runs 10 s.
+model code {
+    const RULE = Now;
+    const SURVIVE = true;
+    const BREAKS = true;
+    const AFTER = 4;
+    const HOLD = 6;
+    const MAX_STEPS = 2;
+    init = State::init;
+    next = State::next;
+    assumptions = [bounds];
+    invariants = [State::quiet_until_fired, State::held_below_hold];
+    step_properties = [
+        State::answered_stays_fired,
+        State::broken_after_answer_rearms,
+        State::run_out_broken_rearms,
+        State::passes_after_fire,
+    ];
+    deadlock = false;
+}
+
+// An objective whose incident need not be survived (`:survive false`).
+model kept {
+    ..code;
+    const SURVIVE = false;
+    step_properties = [State::answered_stays_fired, State::passes_after_fire];
+}
+
+// Issue #88, the rule before e5a231e2. The incident fires and breaks the objective for a tick,
+// so `held` drops to 0. The player restarts its target, and the next tick ends the incident with
+// the objective met; `progress.held` is still 0, so the rule arms the incident again.
+model before_88 {
+    ..code;
+    const RULE = Before88;
+    expect = step_property(State::answered_stays_fired);
+}
+
+// A rule that forgives every answered incident misses a restart of the only server.
+model lenient {
+    ..code;
+    const RULE = Lenient;
+    expect = step_property(State::broken_after_answer_rearms);
+}
+
+// Without `survive`, an incident that runs out on a broken objective stays fired.
+model ignores_survive {
+    ..code;
+    const SURVIVE = false;
+    expect = step_property(State::run_out_broken_rearms);
+}
+
+// A tick longer than the time from arming to the hold fires the incident and passes the
+// objective in one `advanceSandbox`, before the player sees the incident.
+model long_tick {
+    ..code;
+    const MAX_STEPS = 3;
+    assumptions = [];
+    expect = step_property(State::passes_after_fire);
+}
+
+// A player who answers every incident and leaves the design alone passes the objective: the
+// incident the player answered does not come back. `run` keeps the clock going and `answer` is
+// strongly fair, because the incident may end on its own each time before the player answers.
+model answers_pass {
+    ..code;
+    const BREAKS = false;
+    properties = [State::passes];
+    fairness = [weakly_fair(|s: State| s.run()), strongly_fair(|s: State| s.answer())];
+}
+
+// Issue #88 as the player saw it: every answer arms the incident again, and it comes back forever.
+model answers_pass_before_88 {
+    ..answers_pass;
+    const RULE = Before88;
+    step_properties = [];
+    expect = property(State::passes);
+}
+
+// The rules for every delay, hold and tick length that keep `bounds`.
+model proof {
+    const RULE = Now;
+    const SURVIVE = true;
+    const BREAKS = true;
+    init = State::init;
+    next = State::next;
+    assumptions = [bounds];
+    invariants = [State::quiet_until_fired, State::held_below_hold];
+    step_properties = [
+        State::answered_stays_fired,
+        State::broken_after_answer_rearms,
+        State::run_out_broken_rearms,
+        State::passes_after_fire,
+    ];
+    inductive = [State::quiet_until_fired, State::held_below_hold];
+    deadlock = false;
+}
+
+// What test/sandbox-progress-model.test.ts plays: real Sandboxes in the browser's order with
+// steps of STEP_SECONDS (0.1 s), so one unit is one step. The incident arms after 200 steps, the
+// objective holds 120 s, and a tick runs up to 100 steps. The player's answer is logged, and each
+// tick is logged with its steps and what `objective.met` said.
+model played {
+    ..code;
+    const AFTER = 200;
+    const HOLD = 1200;
+    const MAX_STEPS = 100;
+}

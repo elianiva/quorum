@@ -9,6 +9,15 @@ toc: top
 
 Every day that changed Quorum, newest first. The [changelog](/about/changelog) shows only the latest days.
 
+## Tuesday, 8 December 2026
+
+### Changed
+
+- Add the changelog entry for 2026-12-07 ([c44472c](https://github.com/elianiva/quorum/commit/c44472c35831973d96057c02b7f41de9f6f48416))
+- Stop answered Sandbox incidents from firing again ([e5a231e](https://github.com/elianiva/quorum/commit/e5a231e2b04d6cd06842902c0f5c565631571e93))
+- Let the desktop Inspector scroll as one region with the footer pinned (#84) ([8754bd3](https://github.com/elianiva/quorum/commit/8754bd37558d7577e49e4afb2a41c9dcd8b71202))
+- docs: fix broken Gunicorn docs link (#89) ([16ee6b8](https://github.com/elianiva/quorum/commit/16ee6b88ec0b2ba188bce303910377adfb152259))
+
 ## Monday, 7 December 2026
 
 ### Changed

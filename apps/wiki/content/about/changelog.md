@@ -9,6 +9,15 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Tuesday, 8 December 2026
+
+### Changed
+
+- Add the changelog entry for 2026-12-07 ([c44472c](https://github.com/elianiva/quorum/commit/c44472c35831973d96057c02b7f41de9f6f48416))
+- Stop answered Sandbox incidents from firing again ([e5a231e](https://github.com/elianiva/quorum/commit/e5a231e2b04d6cd06842902c0f5c565631571e93))
+- Let the desktop Inspector scroll as one region with the footer pinned (#84) ([8754bd3](https://github.com/elianiva/quorum/commit/8754bd37558d7577e49e4afb2a41c9dcd8b71202))
+- docs: fix broken Gunicorn docs link (#89) ([16ee6b8](https://github.com/elianiva/quorum/commit/16ee6b88ec0b2ba188bce303910377adfb152259))
+
 ## Monday, 7 December 2026
 
 ### Changed
@@ -55,28 +64,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 ### Changed
 
 - Add the changelog entry for 2026-11-30 ([182e0dc](https://github.com/elianiva/quorum/commit/182e0dcea15edc935b275edaf2875ac783a2c177))
-
-## Monday, 30 November 2026
-
-### Changed
-
-- Rest every shelf key on its row's center line ([8864c6d](https://github.com/elianiva/quorum/commit/8864c6d47b514014cfff647d02a5b55d283c090f))
-- Show shelf items as rows in one list, with the key as the only control ([7046456](https://github.com/elianiva/quorum/commit/7046456aaea31d0e563fb272bd19c719c5e8badb))
-- Add small Engineering tasks that a live incident or a served kind opens ([c6b5bfe](https://github.com/elianiva/quorum/commit/c6b5bfed76dcc459e135e633b5bb8b26586b62b6))
-- Show each Product lever on its Feature's shelf and name its step ([cf86e85](https://github.com/elianiva/quorum/commit/cf86e8533e55af4f8812ad03c2e3fd07446baa77))
-- Show the Team backlog as a belt over shelves of cartridges ([650b35c](https://github.com/elianiva/quorum/commit/650b35cc2dd004355c75c34dd8c06e724e6c5bf4))
-- Split large Features into stages that ship in smaller releases ([1636a79](https://github.com/elianiva/quorum/commit/1636a79dcf4234a4ee9b6b89e4276f2866b0ba0d))
-- Reconnect the Room socket from the board page, so an online Company runs again ([5aacbcc](https://github.com/elianiva/quorum/commit/5aacbcce5c888f50158642dbae44608d659a7579))
-- Allow the Cloudflare beacon, add the mobile web app meta, keep an unbounded capacity JSON-safe ([cdde308](https://github.com/elianiva/quorum/commit/cdde3086ffdcbe1d377c1c4beddd2ec0ada3c642))
-- Allow undo and redo in a Room by sending the restore as an Intent ([7e9c04e](https://github.com/elianiva/quorum/commit/7e9c04eebb945871b65fe90a8dff9dbdfd60c6f5))
-- Start the founding form's trunk below the node ring, on one shared rail ([9534ccc](https://github.com/elianiva/quorum/commit/9534ccca35cec430abdaa4c45975b6a908e816fa))
-- Center the title menu vertically on the screen ([d4baaad](https://github.com/elianiva/quorum/commit/d4baaad7717ef08102ea04dbd195a856a58a65b6))
-- Keep the parent menu whole beside an open column, and quiet the install offer ([8f44964](https://github.com/elianiva/quorum/commit/8f44964653115fa90e746dcb49514fccef848dd7))
-- Stop clearing the browser cache on the first page load ([c8a2f36](https://github.com/elianiva/quorum/commit/c8a2f364078afedb999884ce0b8dd8855e23bd09))
-- Show the Company story at an Exit and when the Company runs out of Cash ([50cdaf9](https://github.com/elianiva/quorum/commit/50cdaf9b5bca8374af7b1b21505459f5d9797732))
-- Remove the Playbook ([cc8ddf3](https://github.com/elianiva/quorum/commit/cc8ddf3f5f825114c8dac538708b47d49f0279b9))
-- Close the Research screen on the system back gesture on phones ([96e8202](https://github.com/elianiva/quorum/commit/96e820200df99529149d100ef7d04ad060986989))
-- Add a close button to the Research header on phones ([2ab52f8](https://github.com/elianiva/quorum/commit/2ab52f84a2d9f39ad30cd1bfb7c5c72215301304))
-- Let mobile bottom sheets scroll as one region with the footer pinned (#82) ([83fc916](https://github.com/elianiva/quorum/commit/83fc916f5184dd9ce1d5f58c05d06bfa37d678f0))
-- Let the Read replicas Study start once reads move off the Database ([748f636](https://github.com/elianiva/quorum/commit/748f63640be27e0e761025a393823bb299f90942))
-- Add R&D roadmap so the Autopilot boosts research and patches first (#80) ([60f6b99](https://github.com/elianiva/quorum/commit/60f6b9982d03a488d9563cd5eff05e3bea6810a6))

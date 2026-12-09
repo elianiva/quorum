@@ -1,0 +1,9 @@
+% A view takes data and Messages. It builds no RPC or HTTP client.
+%
+% Define the call in `apps/web/src/platform` (see `rpc.ts`), run it from an Effect UI Command, and let the update handler decide when to load. Views under `src/app` and `packages/ui` import no `effect/rpc` or `effect/http`.
+client_module(T) :- ref(_, T, _, _, _), startsWith(T, "effect/rpc").
+client_module(T) :- ref(_, T, _, _, _), startsWith(T, "effect/http").
+ref(_, Target, _, File, Line),
+matchesRegex(File, "^(apps/web/src/app|packages/ui/src)/"),
+notMatchesRegex(File, "[.]test[.]ts$"),
+client_module(Target)

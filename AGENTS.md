@@ -2,10 +2,14 @@
 
 - Read `docs/guardrails.md` for the enforced rules, and `CONTEXT.md` for the vocabulary code and copy use.
 - Follow `docs/writing.md` for any prose in the wiki, README, and ADRs.
-- Verify with `pnpm check`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
+- Verify with `pnpm check`, `pnpm guard`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
 - Write commit subjects as plain sentences, with no `feat:` or `chore:` prefix.
 - Never run `pnpm deploy` without explicit approval.
 - Use only `tsrs` and `effect-tsgo` for diagnostics. `effect-tsgo` uses the pinned TypeScript 7 binary; `vp lint` runs its type-aware rules through the `tsrs` that Vite+ bundles. Never run `tsc` or `tsgo` directly, or `vp lint --type-check`; do not turn on `typeCheck` in `vite.config.ts`.
+- Read `.repos/effect/LLMS.md` before writing Effect code, and copy patterns from `.repos/effect` instead of guessing. It is a read-only clone at the installed version, from `pnpm vendor:effect`, which `.agents/setup` runs. Never import from it or edit it.
+- Effect code rules, enforced by `effect-tsgo` in `pnpm typecheck` and by semguard in `pnpm guard`: no `try/catch` or `throw` in `Effect.gen`, no `new Error` in contexts (fail with a declared error), no global `fetch`, `console`, `Date`, or `Math.random` inside Effects, and `Effect.run*` only at entry points. A violation is an error, so fix the code instead of suppressing the rule.
+- `pnpm guard` runs the semguard rules in `.semguard/rules`. Change a rule and its row in `docs/guardrails.md` together.
+- `effect/ui` stays in `apps/web`, `apps/wiki`, and `packages/ui`. Views under `apps/web/src/app` and `packages/ui` import no `effect/rpc` or `effect/http`. Import no stylesheet in the apps except `styles.css` (and KaTeX in the wiki).
 - Alchemy and infrastructure live only in the root `alchemy.run.ts`; `src/worker.ts` files never import Alchemy.
 - Game rules, catalog, and Game schema live in `packages/simulation`; rendering, input, and storage live in `apps/web`.
 - Catalog data lives in `packages/simulation/content/*.qm` (ADR 0030). `src/generated`, `solver/src/catalog.rs`, and `src/solver.wasm` are uncommitted build output; `pnpm --filter @quorum/simulation content` writes all three, and `dev`, `check`, `typecheck`, `test`, and `build` run it first.

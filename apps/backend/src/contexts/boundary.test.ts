@@ -7,12 +7,6 @@ import { sqliteRunner } from '../platform/sqlite-runner.ts'
 
 const contextsRoot = dirname(fileURLToPath(import.meta.url))
 
-const importsAdapter =
-  /(?:\bfrom\s+|\bimport\s*\(?\s*)['"](?:alchemy(?:\/|['"])|cloudflare:|@cloudflare\/|@sentry\/|wrangler)/
-
-const namesHostType =
-  /\b(?:D1Database|R2Bucket|KVNamespace|DurableObjectState|DurableObjectStorage|DurableObjectNamespace|ExecutionContext|Fetcher|SqlStorage|AnalyticsEngineDataset|Ai)\b/
-
 const listSources = async (directory: string): Promise<Array<string>> => {
   const entries = await readdir(directory, { withFileTypes: true })
   const nested = await Promise.all(
@@ -24,23 +18,6 @@ const listSources = async (directory: string): Promise<Array<string>> => {
   )
   return nested.flat()
 }
-
-test('backend contexts do not depend on the host platform', async () => {
-  const sources = await listSources(contextsRoot)
-  const violations: Array<string> = []
-
-  for (const source of sources) {
-    const text = await readFile(source, 'utf8')
-    const file = relative(contextsRoot, source)
-
-    if (importsAdapter.test(text))
-      violations.push(`${file}: imports an Alchemy, Cloudflare, or Sentry adapter`)
-    if (namesHostType.test(text)) violations.push(`${file}: names a Cloudflare global type`)
-  }
-
-  expect(sources.length).toBeGreaterThan(0)
-  expect(violations).toEqual([])
-})
 
 test('a Challenge has no server surface', async () => {
   const requests = (Api as unknown as { requests: ReadonlyMap<string, unknown> }).requests

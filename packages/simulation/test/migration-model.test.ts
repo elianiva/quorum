@@ -38,7 +38,7 @@ const observe = (game: Game, stack: 'A' | 'B'): Record<string, unknown> => {
 
 const play = (seed: number, disagreements: Map<string, number>) => {
   let game: Game = { ...setAutopilot(preseedGame(seed), false), cash: 1e9 }
-  // The Service's Stack: A until a migration's last step lands on B, and back.
+  // Which Stack the Service runs: A, then B once a migration's last step lands.
   let stack: 'A' | 'B' = 'A'
   const lines: Array<TraceLine> = [{ state: observe(game, stack) }]
   let random = seed

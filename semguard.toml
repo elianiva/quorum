@@ -5,13 +5,14 @@
 exclude = [".repos/**"]
 
 [rules]
-# No pack runs as a whole: `typescript` and `structure` raise hundreds of warnings on the existing code.
-packs = []
+# `structure` raises warnings on existing code; `typescript` is warn-only until it is clean.
+packs = ["typescript"]
 # Where the project's own rules are: one <rule>.dl file per rule.
 dir = ".semguard/rules"
 # Rules whose violations are reported but don't fail `semguard check`, rules that fail it,
 # and rules that aren't run. A pack's rule is named `<pack>/<rule>`.
-warn = []
+# The service worker test builds the worker with `new Function` on purpose.
+warn = ["typescript/no-eval"]
 deny = [
   "contexts-no-host-adapter",
   "browser-no-backend",
@@ -22,5 +23,11 @@ deny = [
   "effect-ui-only-in-ui-apps",
   "views-no-rpc-client",
   "web-css-only-panda",
+  "typescript/no-empty-catch",
+  "typescript/comment-banner",
+  "typescript/comment-change-narration",
+  "typescript/comment-emoji",
+  "typescript/comment-restates-code",
+  "typescript/no-json-roundtrip-clone",
 ]
 off = []

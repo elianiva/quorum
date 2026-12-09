@@ -461,7 +461,9 @@ class RoomObjectBase extends DurableObject<RoomEnv> implements RoomStub {
     for (const ws of this.ctx.getWebSockets()) {
       try {
         ws.close(1000, 'Room empty')
-      } catch {}
+      } catch {
+        // The socket is already closed.
+      }
     }
   }
 
@@ -494,7 +496,9 @@ class RoomObjectBase extends DurableObject<RoomEnv> implements RoomStub {
   private sendText(ws: WebSocket, text: string): void {
     try {
       ws.send(text)
-    } catch {}
+    } catch {
+      // The socket is already closed.
+    }
   }
 
   private end(
@@ -504,7 +508,9 @@ class RoomObjectBase extends DurableObject<RoomEnv> implements RoomStub {
     this.send(ws, { _tag: 'Ended', reason })
     try {
       ws.close(1000, reason)
-    } catch {}
+    } catch {
+      // The socket is already closed.
+    }
   }
 
   private everyone(message: ServerMessage, except?: WebSocket): void {

@@ -344,9 +344,7 @@ const progressBar = (
     )
 }
 
-/* ==========================================================================
-   Main page
-   ========================================================================== */
+/* Main page */
 
 const lastFile = (model: TitleModel): CompanyFile | null => {
   const index = savesOf(model.saves)
@@ -568,9 +566,7 @@ export const mainPage = (
     )
 }
 
-/* ==========================================================================
-   Companies and their save
-   ========================================================================== */
+/* Companies and their save */
 
 const dateOf = (file: CompanyFile): string =>
   new Date(file.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
@@ -693,9 +689,7 @@ const saveBody = (
   ]
 }
 
-/* ==========================================================================
-   Practice
-   ========================================================================== */
+/* Practice */
 
 const teaserOf = (id: SandboxId): number => {
   const { objectives } = GUIDED_SUMMARY[id]
@@ -965,9 +959,7 @@ const achievementsBody = (
   ]
 }
 
-/* ==========================================================================
-   Settings
-   ========================================================================== */
+/* Settings */
 
 export type SettingRow =
   | Readonly<{ kind: 'volume'; id: 'volume' | 'music'; label: string }>
@@ -1547,9 +1539,7 @@ const settingBody = (
   ]
 }
 
-/* ==========================================================================
-   New company
-   ========================================================================== */
+/* New company */
 
 const FOUND_STEPS: ReadonlyArray<FoundStep> = ['company', 'venture', 'mutators']
 
@@ -1825,9 +1815,7 @@ const foundFoot = (
   )
 }
 
-/* ==========================================================================
-   Pages
-   ========================================================================== */
+/* Pages */
 
 export const pageOf = (model: TitleModel, menu: MenuChoice): Page =>
   menu === 'companies' && model.saveFocus !== null

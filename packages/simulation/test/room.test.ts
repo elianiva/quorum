@@ -193,7 +193,7 @@ describe('the wire', () => {
       vote: null,
     }
     const encoded = Schema.encodeSync(RoomSnapshot)(snapshot)
-    const decoded = Schema.decodeUnknownSync(RoomSnapshot)(JSON.parse(JSON.stringify(encoded)))
+    const decoded = Schema.decodeUnknownSync(RoomSnapshot)(structuredClone(encoded))
     expect(decoded).toEqual(snapshot)
   })
 

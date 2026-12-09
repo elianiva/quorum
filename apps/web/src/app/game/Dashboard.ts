@@ -117,11 +117,9 @@ const button = (
   return clickable.children(...inputs)
 }
 
-/* ---------------------------------------------------------------------------
-   The charts, hand-written from `packages/ui/src/primitives/chart-core.ts`
+/* The charts, hand-written from `packages/ui/src/primitives/chart-core.ts`
    and `line-chart.ts`. The Dashboard draws a composed line/area chart with one
-   numeric axis and a donut pie chart, so that is the subset kept here.
-   --------------------------------------------------------------------------- */
+   numeric axis and a donut pie chart, so that is the subset kept here. */
 
 type ChartValue = string | number | ReadonlyArray<number> | null | undefined
 type Datum = Readonly<Record<string, ChartValue>>
@@ -887,9 +885,7 @@ const pieChart = (props: PieProps, h: H<Message>): Content => {
     )
 }
 
-/* ---------------------------------------------------------------------------
-   The Dashboard itself, from `components/lab/dashboard.ts`.
-   --------------------------------------------------------------------------- */
+/* The Dashboard itself, from `components/lab/dashboard.ts`. */
 
 const DASHBOARD_RANGE_MINUTES = [60, 360, 1440, 10_080, 43_200] as const
 

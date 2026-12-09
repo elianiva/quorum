@@ -442,7 +442,7 @@ export const roll = (
     for (let ball = 0; ball < BALLS; ball += 1) {
       const height = heightAt(position + ball * BALL_SPACING)
       const fallen = ground[ball]! - BALL_DROP * travel * 1000
-      /* Rising ground hits the ball; falling ground leaves it in flight until it lands. */
+      /* A rising floor strikes the ball; a falling floor lets it fly free, then it lands. */
       if (height > fallen) bumps += height - Math.max(fallen, Math.min(ground[ball]!, height))
       ground[ball] = Math.max(fallen, height)
     }

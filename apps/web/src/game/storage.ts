@@ -48,7 +48,9 @@ export const removeStored = (key: string): void => {
   if (target === null) return
   try {
     target.removeItem(key)
-  } catch {}
+  } catch {
+    // Storage may be unavailable.
+  }
 }
 
 const storedKeys = (): ReadonlyArray<string> => {

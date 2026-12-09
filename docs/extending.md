@@ -103,8 +103,9 @@ pnpm build
 
 `apps/backend/src/worker.test.ts` calls the API Worker through a real RPC client,
 so it fails when the contract, the path, or the handlers stop agreeing.
-`apps/backend/src/contexts/boundary.test.ts` keeps Cloudflare and Alchemy imports,
-and Cloudflare global type names, out of context code.
+`pnpm guard` runs the semguard rules in `.semguard/rules`. The
+`contexts-no-host-adapter` rule keeps Cloudflare and Alchemy imports, and
+Cloudflare global type names, out of context code.
 
 `pnpm typecheck` also rejects unstable Effect APIs outside their tsconfig
 allowlist. If a new file needs one, add the narrowest matching entry to that

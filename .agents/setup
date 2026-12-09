@@ -25,6 +25,9 @@ pnpm --version
 step 'Install workspace dependencies'
 pnpm install --frozen-lockfile
 
+step 'Vendor the Effect source for reference'
+bash scripts/vendor-effect.sh
+
 step 'Install Rust for the Solver and the content compiler'
 if ! command -v rustup >/dev/null && [[ ! -x "$HOME/.cargo/bin/rustup" ]]; then
   curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none

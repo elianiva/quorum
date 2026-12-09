@@ -1,0 +1,5 @@
+% The apps style through Panda's `css()`, so no stylesheet is imported but `styles.css`.
+%
+% Add the style to `css({ ... })` with tokens from the app's `panda.config.ts`. `styles.css` only declares Panda's layers. The wiki also loads KaTeX's stylesheet.
+ts:import(File, _, Target, _, Line),
+matchesRegex(File, "^apps/(web|wiki)/src/"), endsWith(Target, ".css"), notEndsWith(Target, "styles.css"), notEndsWith(Target, "katex.min.css")

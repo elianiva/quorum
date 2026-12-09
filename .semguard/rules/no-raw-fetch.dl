@@ -1,0 +1,6 @@
+% Contexts and views do not call global `fetch`.
+%
+% Reach the network through the RPC client in `apps/web/src/platform/rpc.ts`, or through a store interface a context defines. Platform code, the Workers, and the game's agent sync may call `fetch`.
+ref(_, "fetch", "call", File, Line),
+matchesRegex(File, "^(apps/backend/src/contexts|apps/web/src/app|packages/ui/src)/"),
+notMatchesRegex(File, "[.]test[.]ts$")

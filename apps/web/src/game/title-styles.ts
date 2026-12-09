@@ -1,19 +1,4 @@
-/* The title screen's styles (src/game/title.ts): the clock-in splash and the menu.
-
-   The menu is a runbook index on the board's canvas. Choices are lines on a
-   bus wire; the focused line fills with ink and lights its node. Everything
-   reads the shared tokens of the Panda preset: no palette of its own.
-
-   Motion has three jobs and no others: a page slides from the side its depth
-   says (deeper from the right, back from the left), the focused node's stub
-   wire draws in, and the first reveal after clocking in staggers the lines.
-   Reduced motion keeps the fades and drops the movement.
-
-   A rule that reaches into another element names it by its `qm-*` marker
-   class, which carries no style of its own; title.ts's own code finds
-   elements by the same markers. A rule that used to win on source order alone
-   is written as `&&` so it still wins among atomic classes. The keyframes live
-   in apps/web/panda.config.ts. */
+/* Styles for the title screen (src/game/title.ts): the clock-in splash and the menu, drawn as a runbook index on the board's canvas, with the shared Panda tokens only. */
 import { css, cx } from '@quorum/styled-system/css'
 
 export const ROOT = css({
@@ -54,8 +39,6 @@ export const EYEBROW = cx(
     textTransform: 'uppercase',
   }),
 )
-
-/* ---- Frame ------------------------------------------------------------- */
 
 export const FRAME = css({
   position: 'absolute',
@@ -389,7 +372,7 @@ export const WIRES = cx(
   }),
 )
 
-/* ---- Root: the wordmark, the readout, the index ------------------------ */
+/* Root: the wordmark, the readout, the index */
 
 export const MAIN = css({
   display: 'flex',
@@ -525,7 +508,7 @@ export const VITAL = css({
 
 export const VITAL_OF = css({ color: 'var(--muted-foreground)', fontSize: 'var(--type-11)' })
 
-/* ---- The bus and its lines --------------------------------------------- */
+/* The bus and its lines */
 
 export const INDEX = css({
   display: 'flex',
@@ -776,7 +759,7 @@ export const TICK = cx(
   }),
 )
 
-/* ---- Sub pages --------------------------------------------------------- */
+/* Sub pages */
 
 export const SUB = css({ display: 'flex', flexDirection: 'column', width: '100%' })
 
@@ -821,7 +804,7 @@ export const SUB_BODY = css({
   padding: '4px 4px 24px 2px',
 })
 
-/* ---- Tiles ------------------------------------------------------------- */
+/* Tiles */
 
 /* A group of tiles is a subtree drawn as an org chart: the trunk comes down
    the left, each row hangs from a rail off it, and each tile drops from the
@@ -1120,7 +1103,7 @@ export const TILE_FIGURE = cx(
   }),
 )
 
-/* ---- Founding form: three stations on one trunk ------------------------ */
+/* Founding form: three stations on one trunk */
 
 export const PHASES = css({
   display: 'flex',
@@ -1303,7 +1286,7 @@ export const FILE = css({
   },
 })
 
-/* ---- Settings ---------------------------------------------------------- */
+/* Settings */
 
 export const SETTING = cx(
   'qm-setting',
@@ -1364,7 +1347,7 @@ export const THUMB_FOCUS = css({
   },
 })
 
-/* ---- Connecting -------------------------------------------------------- */
+/* Connecting */
 
 export const CONNECT = cx(
   'qm-connect',
@@ -1418,7 +1401,7 @@ export const CONNECT_OK = css({
   animation: 'qm-fade 120ms 1050ms both',
 })
 
-/* ---- Clock-in splash --------------------------------------------------- */
+/* Clock-in splash */
 
 /* A wall badge reader. The badge hangs out of the slot; on a click it slides
    in, the LED turns green, the screen says so, and the reader steps back for

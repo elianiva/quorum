@@ -103,7 +103,7 @@ test('the save keeps the Mail and the mutes, and a reload reads it back', () => 
     InboxMessage.Trashed({ id: 1 }),
     { game, open: true },
   )
-  const file = JSON.parse(JSON.stringify({ time: game.time, inbox: savedInbox(muted.model) }))
+  const file = structuredClone({ time: game.time, inbox: savedInbox(muted.model) })
   const back = inboxOfSave(file)
   expect(back.mail.map((mail) => mail.subject)).toEqual(['Capacity warning', 'CVE'])
   expect(back.mail[0]?.trashed).toBe(true)

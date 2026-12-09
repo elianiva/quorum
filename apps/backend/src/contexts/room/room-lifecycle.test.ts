@@ -93,7 +93,7 @@ const codeStep = (world: World, move: Move): Readonly<{ world: World; action: st
     case 'wake': {
       // The constructor restores what `save` wrote; no socket is attached.
       if (world.sockets === 0 || tag === 'Ended') return null
-      const restored = restoreRoom(JSON.parse(JSON.stringify(state)) as RoomState, 'test')
+      const restored = restoreRoom(structuredClone(state), 'test')
       if (restored === null) throw new Error('restoreRoom refused its own Room')
       return { world: { ...world, state: restored, sockets: 0, greeted: false }, action: 'wake' }
     }

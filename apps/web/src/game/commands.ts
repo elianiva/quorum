@@ -453,7 +453,9 @@ export const ToggleFullscreen = Command.make('ToggleFullscreen', { args: {} }, (
     try {
       if (document.fullscreenElement) await document.exitFullscreen()
       else await document.documentElement.requestFullscreen()
-    } catch {}
+    } catch {
+      // Fullscreen is optional, and the browser may refuse it.
+    }
     return Message.Synced()
   }),
 )

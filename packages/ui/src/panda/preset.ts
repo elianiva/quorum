@@ -2,15 +2,13 @@ import { definePreset } from '@pandacss/dev'
 
 const themeScoped = (value: string) => ({ value: { base: value, _dark: value } })
 
-/* ==========================================================================
-   The Quorum design language, shared by the game and the wiki (ADR 0010).
+/* The Quorum design language, shared by the game and the wiki (ADR 0010).
    The tokens below read these raw values, and hundreds of call sites read
    them as `var(--foreground)` and the like, so the names stay as they are.
 
    The shipped palette is Graphite: near-neutral greys with a faint cool
    cast, an ink primary, soft depth, Geist text and Geist Mono figures, and
-   status green, amber, and red.
-   ========================================================================== */
+   status green, amber, and red. */
 
 /* The dense interface type scale. Each name is the size in px at 100%; `-5` means half a pixel
    more. Every step multiplies by --type-scale, which is 1 or 1.5 (GDD 15 "Accessibility"), so
@@ -221,8 +219,7 @@ const darkPalette = {
     'inset 0 1px 0 oklch(1 0 0 / 0.28), inset 0 -1px 0 oklch(0 0 0 / 0.12), 0 0 0 1px var(--primary-edge), 0 1px 2px oklch(0 0 0 / 0.28)',
 }
 
-/* ==========================================================================
-   Motion. Curves and durations follow the animate skill
+/* Motion. Curves and durations follow the animate skill
    (.agents/skills/animate). Only transform, opacity and clip-path move.
    Surfaces opened from the keyboard appear at once: shortcuts must feel
    instant. Reduced motion keeps the fades and drops the movement.
@@ -230,8 +227,7 @@ const darkPalette = {
    The class names are hooks: views add them next to their atomic classes,
    and src/game/motion.ts sets `data-exiting` on a surface that leaves. These
    rules sit in the base layer, below the utilities, so a `!important` marks
-   each declaration that must still beat a utility on the same element.
-   ========================================================================== */
+   each declaration that must still beat a utility on the same element. */
 const enter = (ms: number) => `opacity ${ms}ms var(--ease-out), transform ${ms}ms var(--ease-out)`
 const drawerEntrance = {
   transformOrigin: 'bottom center',

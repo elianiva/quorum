@@ -502,7 +502,7 @@ let ringUntil = 0
 /* A raised round is a ceremony: a timpani roll and rising air while the band
    steps back, a IV–V–I cadence in the new Era's key, and a crash and bells
    on the I. Each Era makes it bigger: a longer I, an octave on top, low brass
-   under it. The last Era cadences ♭VI–♭VII–I instead. The one-shot fanfare
+   under it. The last Era cadences flat VI, flat VII, I instead. The one-shot fanfare
    lands with the I; a second call in the same ceremony (the Era sound) is
    swallowed. */
 const ceremony = (b: Band) => (): number | undefined => {

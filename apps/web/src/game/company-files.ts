@@ -68,7 +68,9 @@ const browserDb = (): CompanyDb | null => {
   let factory: IDBFactory | undefined
   try {
     factory = typeof indexedDB === 'undefined' ? undefined : indexedDB
-  } catch {}
+  } catch {
+    // Locked-down browsers throw on indexedDB access; fall through to no database.
+  }
   if (!factory) return null
   const from = factory
   let opening: Promise<IDBDatabase> | null = null
@@ -181,7 +183,9 @@ export const writeCompany = async (
       }
       if ((lastSafety.get(id) ?? 0) <= turn) removeStored(key)
       return true
-    } catch {}
+    } catch {
+      // Try the next attempt.
+    }
   }
   if (before !== deletedOnce(id)) {
     removeStored(key)
@@ -206,5 +210,7 @@ export const pruneCompanies = async (db: CompanyDb | null, index: SaveIndex): Pr
   const keep = new Set([...index.companies.map((file) => file.id), ...heldCompanyIds()])
   try {
     for (const id of await db.keys()) if (!keep.has(id) && !lastWrite.has(id)) await db.remove(id)
-  } catch {}
+  } catch {
+    // Cleanup is best effort.
+  }
 }

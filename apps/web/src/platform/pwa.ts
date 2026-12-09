@@ -79,7 +79,9 @@ const markUpdated = (): void => {
   if (store === null) return
   try {
     store.setItem(UPDATE_KEY, '1')
-  } catch {}
+  } catch {
+    // Storage may be unavailable.
+  }
 }
 
 export const displayModeOf = (standalone: boolean, iosStandalone: boolean): DisplayMode =>
@@ -223,5 +225,7 @@ export const syncAppBadge = (unread: number): void => {
           : api.setAppBadge(0)
         : api.setAppBadge(count)
     void result?.catch(() => undefined)
-  } catch {}
+  } catch {
+    // The update check is best effort.
+  }
 }

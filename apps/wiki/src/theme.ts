@@ -40,7 +40,9 @@ export const startTheme = (): void => {
     const theme = currentTheme() === 'dark' ? 'light' : 'dark'
     try {
       localStorage.setItem(THEME_KEY, theme)
-    } catch {}
+    } catch {
+      // Storage may be unavailable; the theme still applies for this page.
+    }
     applyTheme(theme)
   })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (event) => {

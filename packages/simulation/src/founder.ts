@@ -34,6 +34,8 @@ export const Founder = Schema.Struct({
   completed: withDefault(Schema.Array(Schema.String), []),
   deviceId: withDefault(Schema.String, ''),
   achievements: withDefault(Schema.Array(Schema.Literals(ACHIEVEMENT_IDS)), []),
+  /* The achievements the founder has looked at on the board; the rest show as new. */
+  achievementsSeen: withDefault(Schema.Array(Schema.Literals(ACHIEVEMENT_IDS)), []),
   stats: withDefault(
     Schema.Struct({
       postmortems: Schema.Finite,
@@ -101,6 +103,14 @@ export const recordExit = (founder: Founder, result: ExitResult): Founder => ({
   history: [...founder.history, result.row],
   keep: [],
 })
+
+export const unseenAchievements = (founder: Founder): ReadonlyArray<AchievementId> =>
+  founder.achievements.filter((id) => !founder.achievementsSeen.includes(id))
+
+export const seeAchievements = (founder: Founder): Founder =>
+  unseenAchievements(founder).length === 0
+    ? founder
+    : { ...founder, achievementsSeen: [...founder.achievements] }
 
 export const earnAchievements = (founder: Founder, ids: ReadonlyArray<AchievementId>): Founder => {
   const fresh = ids.filter((id, at) => !founder.achievements.includes(id) && ids.indexOf(id) === at)

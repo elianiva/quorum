@@ -77,6 +77,18 @@ const servers = (game: Game): ReadonlyArray<GameNode> =>
 const foundedEquity = (game: Game): number =>
   VENTURES[game.founding.venture].bootstrapped ? 1 : 1 - (ERAS[0]?.dilution ?? 0)
 
+const TERMINATIONS = 100
+const POSTMORTEMS = 50
+
+export type Tally = Readonly<{ count: number; goal: number }>
+
+/* The achievements earned by counting across Companies, with how far each has got. */
+export const tallyOf = (stats: AchievementStats): Partial<Record<AchievementId, Tally>> => ({
+  'chaos-monkey': { count: Math.min(stats.terminations, TERMINATIONS), goal: TERMINATIONS },
+  blameless: { count: Math.min(stats.postmortems, POSTMORTEMS), goal: POSTMORTEMS },
+  fallacies: { count: new Set(stats.fallacies).size, goal: FALLACY_IDS.length },
+})
+
 export const isTermination = (event: StepEvent): boolean =>
   event._tag === 'IncidentResolved' && event.postmortem.kind === 'instance'
 
@@ -229,8 +241,8 @@ const CHECKS: Partial<Record<AchievementId, (moment: Moment) => boolean>> = {
       Object.entries(lines).every(([line, value]) => line === 'egress' || value < lines.egress)
     )
   },
-  'chaos-monkey': ({ stats }) => stats.terminations >= 100,
-  blameless: ({ stats }) => stats.postmortems >= 50,
+  'chaos-monkey': ({ stats }) => stats.terminations >= TERMINATIONS,
+  blameless: ({ stats }) => stats.postmortems >= POSTMORTEMS,
   nines: ({ after }) => {
     if (!budgeted(after) || after.budget.length < WEEK_HOURS) return false
     const budget = budgetOf(after)

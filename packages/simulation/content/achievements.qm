@@ -47,3 +47,14 @@
   [finops                   "FinOps"                   "Run a fleet with reserved, on-demand, and spot Nodes at once"]
   [spot-the-difference      "Spot the Difference"      "Survive a spot reclaim with no errors"]
   [let-it-crash             "Let It Crash"             "Have an Elixir service survive 1,000 crashes with no failed requests"])
+
+; The board's rows, in the order a Company usually meets them.
+(def achievement-groups
+  :type      const
+  :satisfies (array (readonly (object (key string) (achievements (array AchievementId)))))
+  [(:key "first-steps" :achievements ["hello-world" "works-on-my-machine" "split-brain" "averages-lie" "shared-nothing" "blocked" "littles-law" "no-cache"])
+   (:key "scale" :achievements ["off-by-one-region" "celebrity" "follow-the-sun" "hug-of-death" "thundering-herd" "warm-start" "zero-gc"])
+   (:key "data" :achievements ["quorum" "eventually" "postgres-for-everything" "two-hard-things"])
+   (:key "reliability" :achievements ["metastable" "runbook" "spot-the-difference" "let-it-crash" "chaos-monkey" "blameless" "fallacies" "nines" "five-nines"])
+   (:key "code-and-teams" :achievements ["big-rewrite" "strangler" "polyglot" "monoglot" "conways-law"])
+   (:key "money" :achievements ["egress-shock" "finops" "default-alive" "unicorn" "decacorn" "everyone-online" "rule-of-40" "beat-and-raise" "serial-founder"])])

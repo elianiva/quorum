@@ -15,7 +15,6 @@ import {
   Check,
   ChevronRight,
   Download,
-  Lock,
   Play,
   Trash2,
   Upload,
@@ -23,6 +22,7 @@ import {
 } from 'lucide'
 import { Effect } from 'effect'
 import {
+  ACHIEVEMENT_GROUPS,
   ACHIEVEMENT_IDS,
   ERAS,
   MUTATORS,
@@ -31,11 +31,13 @@ import {
   PERK_IDS,
   VENTURES,
   VENTURE_IDS,
+  type AchievementId,
   type RequestKind,
   type VentureId,
 } from '@quorum/simulation/catalog'
+import { tallyOf, type Tally } from '@quorum/simulation/achievements'
 import { CHALLENGES, dailyDrill } from '@quorum/simulation/challenges'
-import { levelOf, perkPrice, foundingOf } from '@quorum/simulation/founder'
+import { levelOf, perkPrice, foundingOf, unseenAchievements } from '@quorum/simulation/founder'
 import { legacyMultiplier, startEra } from '@quorum/simulation/founding'
 import { SANDBOX_IDS, SANDBOX_THEMES, type SandboxId } from '@quorum/simulation/sandbox-ids'
 import { GUIDED_SUMMARY } from '@quorum/simulation/sandbox-summary'
@@ -304,6 +306,8 @@ type Entry = Readonly<{
   label: string
   icon: IconNode
   count?: string | undefined
+  /* Lights an amber lamp by the count, for something the player has not looked at yet. */
+  fresh?: boolean | undefined
   message: TitleMessage
 }>
 
@@ -323,7 +327,9 @@ const entry = (h: H<TitleMessage>, r: Entry, hotkey: number): View.Content<Title
     .children(
       glyph(r.icon, h),
       h.span.class('qm-entry-name').children(r.label),
-      r.count === undefined ? null : h.span.class('qm-entry-count').children(r.count),
+      r.count === undefined
+        ? null
+        : h.span.class(cx('qm-entry-count', r.fresh === true && 'is-fresh')).children(r.count),
       h.kbd.class(cx(kbdClass, 'qm-entry-key')).attr('aria-hidden', 'true').children(`${hotkey}`),
     )
 
@@ -363,6 +369,7 @@ export const mainPage = (
       label: t.title.achievements,
       icon: Trophy,
       count: `${founder.achievements.length}/${ACHIEVEMENT_IDS.length}`,
+      fresh: unseenAchievements(founder).length > 0,
       message: to('achievements'),
     },
     {
@@ -794,43 +801,96 @@ const achievementsBody = (
   model: TitleModel,
   t: Messages,
 ): ReadonlyArray<View.Content<TitleMessage>> => {
-  const earned = model.founder.achievements
-  /* An annunciator panel: one window per achievement, lit once earned. The
-     page's figure already counts them, so the panel needs no meter. */
+  const { founder } = model
+  const unseen = unseenAchievements(founder)
+  const tallies = tallyOf(founder.stats)
+  /* A label board, one row per group in the order a Company meets them. Each
+     earned achievement is its name punched on a strip of label tape, stuck on
+     a touch crooked, with what earned it written below; one earned since the
+     last look carries a new tab. An unearned one is an empty slot with the
+     name pencilled in, and a meter when it is earned by counting. The tape
+     colour and tilt come from its place in the catalog, so they never move. */
+  const spot = (id: AchievementId): View.Content<TitleMessage> => {
+    const isEarned = founder.achievements.includes(id)
+    const isNew = unseen.includes(id)
+    const tally = isEarned ? undefined : tallies[id]
+    const at = ACHIEVEMENT_IDS.indexOf(id)
+    const { name, condition } = t.catalog.achievements[id]
+    return h.div
+      .key(id)
+      .attr('tabindex', '-1')
+      .attr('data-nav', '')
+      .attr('data-key', id)
+      .attr('role', 'group')
+      .attr(
+        'aria-label',
+        [
+          name,
+          condition,
+          isEarned ? t.title.earned : t.title.notYet,
+          isNew ? t.title.new : null,
+          tally ? `${tally.count}/${tally.goal}` : null,
+        ]
+          .filter((part) => part !== null)
+          .join('. '),
+      )
+      .class(cx(S.LABEL_SPOT, isEarned ? 'is-done' : 'is-locked', isNew && 'is-new'))
+      .style({ '--tilt': `${((at * 37) % 7) - 3}` })
+      .children(
+        h.span
+          .class(cx('qm-tape', `is-tape-${at % 5}`))
+          .attr('aria-hidden', 'true')
+          .children(name, isNew ? h.span.class('qm-tape-new').children(t.title.new) : null),
+        h.span.class('qm-tape-why').attr('aria-hidden', 'true').children(condition),
+        tally === undefined ? null : meter(h, tally),
+      )
+  }
   return [
     h.div
-      .class(cx(S.GRID, 'is-annunciator'))
+      .class(S.BOARD)
       .attr('data-grid', '')
       .children(
-        ...[...ACHIEVEMENT_IDS]
-          .sort((a, b) => Number(earned.includes(b)) - Number(earned.includes(a)))
-          .map((id) => {
-            const isEarned = earned.includes(id)
-            return h.div
-              .key(id)
-              .attr('tabindex', '-1')
-              .attr('data-nav', '')
-              .attr('data-key', id)
-              .attr('role', 'group')
-              .attr(
-                'aria-label',
-                `${t.catalog.achievements[id].name}. ${t.catalog.achievements[id].condition}. ${isEarned ? t.title.earned : t.title.notYet}`,
-              )
-              .class(cx(S.TILE, 'is-badge', isEarned ? 'is-done' : 'is-locked'))
-              .children(
-                h.span.class(S.TILE_HEAD).children(
-                  h.span.class(S.TILE_NAME).children(t.catalog.achievements[id].name),
+        ...ACHIEVEMENT_GROUPS.map((group) =>
+          h.section
+            .key(group.key)
+            .class('qm-board-row')
+            .children(
+              h.h2
+                .class('qm-board-head')
+                .children(
+                  h.span.children(t.title.achievementGroups[group.key]),
                   h.span
-                    .class(S.TILE_STATE)
-                    .attr('aria-hidden', 'true')
-                    .children(glyph(isEarned ? Check : Lock, h)),
+                    .class('qm-board-count')
+                    .children(
+                      `${group.achievements.filter((id) => founder.achievements.includes(id)).length}/${group.achievements.length}`,
+                    ),
                 ),
-                h.span.class(S.TILE_DETAIL).children(t.catalog.achievements[id].condition),
-              )
-          }),
+              h.div.class('qm-board-spots').children(...group.achievements.map(spot)),
+            ),
+        ),
       ),
   ]
 }
+
+/* How far a counted achievement has got: a segment per step when there are
+   few, else a filled track. */
+const meter = (h: H<TitleMessage>, { count, goal }: Tally): View.Content<TitleMessage> =>
+  h.span
+    .class(cx('qm-tally', goal <= 10 && 'is-steps'))
+    .attr('aria-hidden', 'true')
+    .style({ '--fill': `${count / goal}` })
+    .children(
+      h.span
+        .class('qm-tally-track')
+        .children(
+          ...(goal <= 10
+            ? Array.from({ length: goal }, (_, step) =>
+                h.span.class(step < count ? 'is-on' : undefined),
+              )
+            : []),
+        ),
+      h.span.class('qm-tally-count').children(`${count}/${goal}`),
+    )
 
 /* Settings */
 

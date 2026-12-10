@@ -3,14 +3,17 @@ import { describe, expect, test } from 'vitest'
 import { preseedGame } from '../src/company.ts'
 import { solveFlow } from '../src/solve.ts'
 import { devHoursPerk, devHoursRate } from '../src/team.ts'
-import { MUTATOR_IDS, VENTURE_IDS } from '../src/catalog.ts'
+import { ACHIEVEMENT_GROUPS, ACHIEVEMENT_IDS, MUTATOR_IDS, VENTURE_IDS } from '../src/catalog.ts'
 import {
   buyPerk,
   chooseVenture,
+  earnAchievements,
   emptyFounder,
   Founder,
   foundingOf,
+  seeAchievements,
   toggleMutator,
+  unseenAchievements,
 } from '../src/founder.ts'
 
 describe('the Founder picks any Venture or Mutator', () => {
@@ -74,5 +77,26 @@ describe('the Founder picks any Venture or Mutator', () => {
       mutators: ['no-caches'],
       perks: { 'angel-network': 1 },
     })
+  })
+})
+
+describe('the achievement board', () => {
+  test('puts every achievement in exactly one group', () => {
+    const grouped = ACHIEVEMENT_GROUPS.flatMap((group) => group.achievements)
+    expect(grouped.toSorted((a, b) => a.localeCompare(b))).toEqual(
+      [...ACHIEVEMENT_IDS].toSorted((a, b) => a.localeCompare(b)),
+    )
+  })
+
+  test('marks an achievement earned after the last look as new', () => {
+    const seen = seeAchievements(earnAchievements(emptyFounder(), ['hello-world']))
+    const later = earnAchievements(seen, ['metastable'])
+    expect(unseenAchievements(later)).toEqual(['metastable'])
+    expect(unseenAchievements(seeAchievements(later))).toEqual([])
+  })
+
+  test('reads a founder saved before the board kept track of what was seen', () => {
+    const old = Schema.decodeUnknownSync(Founder)({ achievements: ['hello-world'] })
+    expect(unseenAchievements(old)).toEqual(['hello-world'])
   })
 })

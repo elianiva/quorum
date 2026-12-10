@@ -10,6 +10,7 @@ import {
   chooseVenture,
   founded,
   foundingOf,
+  seeAchievements,
   toggleMutator,
 } from '@quorum/simulation/founder'
 import { foundCompany } from '@quorum/simulation/founding'
@@ -648,13 +649,19 @@ export const TitlePage = Html.component({
         pwa: pwaStep($.model.pwa, { _tag: 'Snapshot', installable, installed }),
       }),
 
-    MenuChosen: ($, { menu }) =>
-      $.run(
-        Router.push(
-          AppRoute,
-          menu === 'main' ? AppRoute.Title() : AppRoute.Menu({ params: { menu } }),
-        ).pipe(Command.asNoop),
-      ),
+    MenuChosen: ($, { menu }) => {
+      const go = Router.push(
+        AppRoute,
+        menu === 'main' ? AppRoute.Title() : AppRoute.Menu({ params: { menu } }),
+      ).pipe(Command.asNoop)
+      /* Leaving the board clears its new tabs: the player has seen them. */
+      const founder = seeAchievements($.model.founder)
+      return $.props.menu === 'achievements' &&
+        menu !== 'achievements' &&
+        founder !== $.model.founder
+        ? $.evolve({ founder }).run(go, WriteFounder.make({ founder }))
+        : $.run(go)
+    },
 
     Continued: ($) => {
       const index = savesOf($.model.saves)

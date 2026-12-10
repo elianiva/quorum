@@ -555,6 +555,18 @@ export const ENTRY = cx(
       fontSize: 'var(--type-12)',
       fontVariantNumeric: 'tabular-nums',
     },
+    /* Something new behind this button: an amber lamp before its count. */
+    '& .qm-entry-count.is-fresh::before': {
+      content: '""',
+      display: 'inline-block',
+      width: '6px',
+      height: '6px',
+      marginInlineEnd: '6px',
+      borderRadius: '50%',
+      background: 'var(--led-amber)',
+      boxShadow: '0 0 6px var(--led-amber)',
+      verticalAlign: '1px',
+    },
     '& .qm-entry-key': {
       '@media (pointer: coarse), (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
         display: 'none',
@@ -1158,6 +1170,194 @@ export const SUB_BODY = css({
   padding: '2px 2px 14px',
 })
 
+/* Achievements: a label board screwed to the sheet. Each group is a row with
+   its name engraved above it and a rule between rows. */
+export const BOARD = css({
+  '--screw': 'color-mix(in oklab, var(--foreground) 22%, transparent)',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '6px',
+  padding: '16px 14px 10px',
+  borderRadius: '14px',
+  background: `${SCREWS}, var(--key)`,
+  boxShadow: 'var(--key-edge)',
+  '& .qm-board-row + .qm-board-row': {
+    paddingTop: '10px',
+    borderTop: '1px solid color-mix(in oklab, var(--foreground) 8%, transparent)',
+  },
+  '& .qm-board-head': {
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: '12px',
+    margin: '0',
+    paddingInline: '10px',
+    color: 'var(--muted-foreground)',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-10-5)',
+    fontWeight: 'var(--quorum-font-weights-medium)',
+    letterSpacing: 'var(--quorum-letter-spacings-stamp)',
+    textTransform: 'uppercase',
+  },
+  '& .qm-board-count': { fontVariantNumeric: 'tabular-nums' },
+  '& .qm-board-spots': {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 210px), 1fr))',
+    gap: '0 8px',
+  },
+})
+
+/* One spot on the board. Earned: the name is punched on a strip of label
+   tape, stuck on a touch crooked, that straightens and lifts under the
+   pointer. Unearned: an empty slot with the name pencilled in. */
+export const LABEL_SPOT = css({
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  gap: '8px',
+  minWidth: '0',
+  padding: '12px 8px 14px',
+  borderRadius: '10px',
+  outline: 'none',
+  '& .qm-tape': {
+    '--tape-color': 'oklch(0.5 0.08 30)',
+    '--tape-ink': 'oklch(0.96 0.008 90)',
+    '--tape-emboss': '0 -1px 0 oklch(0 0 0 / 0.25), 0 1px 0 oklch(1 0 0 / 0.16)',
+    maxWidth: '100%',
+    padding: '6px 10px 5px',
+    borderRadius: '3px',
+    background:
+      'linear-gradient(180deg, oklch(1 0 0 / 0.14), transparent 40%, oklch(0 0 0 / 0.08)), repeating-linear-gradient(180deg, oklch(1 0 0 / 0.04) 0 1px, transparent 1px 3px), var(--tape-color)',
+    boxShadow:
+      'inset 0 0 0 0.5px oklch(0 0 0 / 0.18), 0 1px 1px oklch(0 0 0 / 0.14), 0 2px 4px -2px oklch(0 0 0 / 0.2)',
+    color: 'var(--tape-ink)',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-11-5)',
+    fontWeight: 'var(--quorum-font-weights-semibold)',
+    letterSpacing: '0.08em',
+    lineHeight: '1.2',
+    whiteSpace: 'nowrap',
+    textShadow: 'var(--tape-emboss)',
+    textTransform: 'uppercase',
+    transform: 'rotate(calc(var(--tilt) * 0.25deg))',
+    transition: 'transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out)',
+  },
+  '& .qm-tape.is-tape-1': { '--tape-color': 'oklch(0.48 0.07 250)' },
+  '& .qm-tape.is-tape-2': { '--tape-color': 'oklch(0.33 0.008 260)' },
+  '& .qm-tape.is-tape-3': { '--tape-color': 'oklch(0.5 0.06 165)' },
+  '& .qm-tape.is-tape-4': {
+    '--tape-color': 'oklch(0.82 0.07 85)',
+    '--tape-ink': 'oklch(0.3 0.02 85)',
+    '--tape-emboss': '0 1px 0 oklch(1 0 0 / 0.4), 0 -1px 0 oklch(0 0 0 / 0.08)',
+  },
+  '.dark &': {
+    '& .qm-tape': { filter: 'brightness(0.92)' },
+    '& .qm-tape.is-tape-2': { '--tape-color': 'oklch(0.22 0.006 260)' },
+    '&.is-done .qm-tape': {
+      boxShadow:
+        'inset 0 0 0 0.5px oklch(1 0 0 / 0.1), 0 1px 1px oklch(0 0 0 / 0.4), 0 2px 4px -2px oklch(0 0 0 / 0.5)',
+    },
+  },
+  /* New since the last look: an amber tab clipped to the tape's end. */
+  '& .qm-tape-new': {
+    display: 'inline-block',
+    marginInlineStart: '8px',
+    padding: '1px 5px',
+    borderRadius: '2px',
+    background: 'var(--led-amber)',
+    boxShadow: '0 0 8px color-mix(in oklab, var(--led-amber) 55%, transparent)',
+    color: 'oklch(0.25 0.03 65)',
+    fontSize: 'var(--type-10)',
+    letterSpacing: '0.1em',
+    textShadow: 'none',
+    verticalAlign: '1px',
+  },
+  /* A counted goal: a segment per step, or a filled track, with the count. */
+  '& .qm-tally': {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    width: '100%',
+    paddingInline: '2px',
+  },
+  '& .qm-tally-track': {
+    position: 'relative',
+    flex: '1',
+    height: '4px',
+    overflow: 'hidden',
+    borderRadius: '2px',
+    background: 'color-mix(in oklab, var(--foreground) 10%, transparent)',
+    boxShadow: 'inset 0 1px 1px oklch(0 0 0 / 0.12)',
+  },
+  '& .qm-tally:not(.is-steps) .qm-tally-track::after': {
+    content: '""',
+    position: 'absolute',
+    inset: '0 auto 0 0',
+    width: 'calc(var(--fill) * 100%)',
+    borderRadius: 'inherit',
+    background: 'var(--led-amber)',
+  },
+  '& .qm-tally.is-steps .qm-tally-track': {
+    display: 'flex',
+    gap: '3px',
+    overflow: 'visible',
+    background: 'none',
+    boxShadow: 'none',
+  },
+  '& .qm-tally.is-steps .qm-tally-track > span': {
+    flex: '1',
+    borderRadius: '2px',
+    background: 'color-mix(in oklab, var(--foreground) 10%, transparent)',
+    boxShadow: 'inset 0 1px 1px oklch(0 0 0 / 0.12)',
+  },
+  '& .qm-tally.is-steps .qm-tally-track > span.is-on': {
+    background: 'var(--led-amber)',
+    boxShadow: 'none',
+  },
+  '& .qm-tally-count': {
+    color: 'var(--muted-foreground)',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-11)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  '& .qm-tape-why': {
+    paddingInline: '2px',
+    color: 'var(--muted-foreground)',
+    fontSize: 'var(--type-12)',
+    lineHeight: 'var(--quorum-line-heights-dense)',
+  },
+  '&.is-locked .qm-tape': {
+    background: 'transparent',
+    boxShadow: 'none',
+    outline: '1.5px dashed color-mix(in oklab, var(--foreground) 20%, transparent)',
+    outlineOffset: '-1.5px',
+    color: 'color-mix(in oklab, var(--muted-foreground) 80%, transparent)',
+    fontWeight: 'var(--quorum-font-weights-medium)',
+    textShadow: 'none',
+    transform: 'none',
+  },
+  '&.is-locked .qm-tape-why': {
+    color: 'color-mix(in oklab, var(--muted-foreground) 75%, transparent)',
+  },
+  '@media (hover: hover) and (pointer: fine)': {
+    '&.is-done:hover .qm-tape': {
+      transform: 'translateY(-2px) rotate(0deg)',
+      boxShadow:
+        'inset 0 0 0 0.5px oklch(0 0 0 / 0.18), 0 2px 2px oklch(0 0 0 / 0.12), 0 8px 12px -6px oklch(0 0 0 / 0.28)',
+    },
+  },
+  '&:focus-visible': {
+    background: 'color-mix(in oklab, var(--foreground) 5%, transparent)',
+    boxShadow: 'inset 0 0 0 2px var(--lcd)',
+  },
+  '&.is-done:focus-visible .qm-tape': { transform: 'translateY(-2px) rotate(0deg)' },
+  '@media (prefers-reduced-motion: reduce)': {
+    '& .qm-tape': { transition: 'none' },
+  },
+  ':root[data-motion="reduce"] &': {
+    '& .qm-tape': { transition: 'none' },
+  },
+})
+
 /* Tiles */
 
 /* A grid of raised cards, as many to a row as fit. Logos stay a swatch grid:
@@ -1168,56 +1368,6 @@ export const GRID = cx(
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 200px), 1fr))',
     gap: '8px',
-    /* Achievements: an annunciator panel. Each window is engraved with its
-       name and lights green once earned; an unearned one stays dark glass. */
-    '&.is-annunciator': {
-      gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 176px), 1fr))',
-      gap: '4px',
-      padding: '5px',
-      borderRadius: '12px',
-      background: 'var(--glass)',
-      boxShadow: 'var(--glass-edge)',
-    },
-    '&.is-annunciator > .qm-tile': {
-      gap: '3px',
-      minHeight: '64px',
-      padding: '9px 10px',
-      borderRadius: '6px',
-      background: 'color-mix(in oklab, var(--foreground) 3%, transparent)',
-      boxShadow: 'inset 0 0 0 1px var(--glass-rule)',
-      color: 'var(--glass-dim)',
-      transform: 'none',
-      textAlign: 'center',
-      justifyContent: 'center',
-    },
-    '&.is-annunciator .qm-tile-head': { justifyContent: 'center' },
-    '&.is-annunciator .qm-tile-state': { display: 'none' },
-    '&.is-annunciator .qm-tile-name': {
-      color: 'var(--glass-dim)',
-      fontFamily: 'var(--mono)',
-      fontSize: 'var(--type-11)',
-      letterSpacing: '0.06em',
-      textTransform: 'uppercase',
-    },
-    '&.is-annunciator .qm-tile-detail': {
-      color: 'color-mix(in oklab, var(--glass-dim) 80%, transparent)',
-      fontSize: 'var(--type-11)',
-    },
-    '&.is-annunciator > .qm-tile.is-done': {
-      background: 'color-mix(in oklab, var(--lcd-ok) 16%, transparent)',
-      boxShadow:
-        'inset 0 0 0 1px color-mix(in oklab, var(--lcd-ok) 45%, transparent), inset 0 0 14px color-mix(in oklab, var(--lcd-ok) 30%, transparent)',
-    },
-    '&.is-annunciator > .qm-tile.is-done .qm-tile-name': {
-      color: 'var(--lcd-ok)',
-      textShadow: '0 0 8px color-mix(in oklab, var(--lcd-ok) 55%, transparent)',
-    },
-    '&.is-annunciator > .qm-tile.is-done .qm-tile-detail': { color: 'var(--glass-ink)' },
-    '&.is-annunciator > .qm-tile:focus-visible': {
-      transform: 'none',
-      boxShadow: 'inset 0 0 0 2px var(--lcd)',
-      color: 'var(--glass-ink)',
-    },
     '&:has(.qm-logo)': {
       gridTemplateColumns: 'repeat(auto-fill, minmax(64px, 1fr))',
       gap: '4px',

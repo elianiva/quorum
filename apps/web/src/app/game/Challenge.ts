@@ -5,9 +5,9 @@ import { css, cx } from '@quorum/styled-system/css'
 import { Effect } from 'effect'
 import {
   Check,
+  ChevronLeft,
   FastForward,
   Hammer,
-  Menu,
   Percent,
   Play,
   RotateCcw,
@@ -709,7 +709,7 @@ export const challengeHud = (h: H<Message>, model: Model, ledger: Ledger): View.
             },
             icon(
               h,
-              Menu,
+              ChevronLeft,
               css({
                 width: '4',
                 height: '4',

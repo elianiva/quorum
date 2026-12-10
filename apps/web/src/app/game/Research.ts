@@ -7,6 +7,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronLeft,
   CircleHelp,
   Coins,
   Lock,
@@ -3361,9 +3362,8 @@ const shortPool = (game: Game) => {
   return { limit, blocked: limit !== null && need > game.pools[limit] }
 }
 
-/* The button that shows the Insight pools. A dot marks it while the running Study is short of a
-   pool. */
-/* Phones only: the keyboard's Esc is the way out everywhere else. */
+/* The way out of the panel. Esc also closes it, but a phone or an installed app has no visible hint
+   of that. */
 const closeButton = (h: H<Message>): Content => {
   const t = copy(h)
   return h.button
@@ -3371,28 +3371,32 @@ const closeButton = (h: H<Message>): Content => {
     .attr('type', 'button')
     .attr('data-research-close', '')
     .attr('aria-label', t.hud.close)
-    .attr('title', t.hud.close)
+    .attr('aria-keyshortcuts', 'Escape')
+    .attr('title', t.hud.closeEsc)
     .on('click', () => Message.PanelClosed())
     .class(
       cx(
         css({
-          display: 'none',
+          display: 'inline-flex',
           flexShrink: '0',
           cursor: 'pointer',
           alignItems: 'center',
           justifyContent: 'center',
           width: '8',
           height: '8',
+          marginLeft: '-2',
           borderRadius: 'md',
           color: 'mutedForeground',
-          _compact: { display: 'inline-flex' },
+          _hover: { backgroundColor: 'well', color: 'foreground' },
         }),
         'press',
       ),
     )
-    .children(icon(h, X, css({ width: '4', height: '4' })))
+    .children(icon(h, ChevronLeft, css({ width: '4', height: '4' })))
 }
 
+/* The button that shows the Insight pools. A dot marks it while the running Study is short of a
+   pool. */
 const poolsButton = (model: Model, h: H<Message>): Content => {
   const t = copy(h)
   const open = model.board.research.poolsOpen
@@ -3608,22 +3612,22 @@ export const researchPanel = (
                         display: 'flex',
                         flexShrink: '0',
                         alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '2',
+                        gap: '1',
                       }),
                     )
                     .children(
+                      closeButton(h),
                       h.span
                         .class(
                           css({
                             flexShrink: '0',
+                            marginRight: 'auto',
                             fontSize: 'type.15',
                             fontWeight: 'semibold',
                             letterSpacing: 'tight',
                           }),
                         )
                         .children(t.research.research),
-                      closeButton(h),
                       poolsButton(model, h),
                     ),
                   searchBox(model, focus, found, h),

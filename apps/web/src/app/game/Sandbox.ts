@@ -7,6 +7,7 @@ import {
   Cable,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Copy,
   Flag,
@@ -600,28 +601,41 @@ const header = (title: string, aside: Child, h: H<Message>): Content => {
       }),
     )
     .children(
-      button(
-        h,
-        {
-          onClick: Message.PanelOpened({ panel: 'menu' }),
-          variant: 'ghost',
-          size: 'icon-sm',
-          className: css({
+      /* An installed app has no browser toolbar, so the way back to the Sandbox list is a button. */
+      h.div
+        .class(
+          css({
+            display: 'flex',
+            flexShrink: '0',
+            alignItems: 'center',
             marginLeft: '-0.375rem',
-            color: 'mutedForeground',
             _compact: { gridColumn: '1 / -1', justifySelf: 'start' },
           }),
-          attributes: { 'aria-label': t.hud.menuEsc, title: t.hud.menuEsc },
-        },
-        icon(
-          h,
-          Menu,
-          css({
-            width: '4',
-            height: '4',
-          }),
+        )
+        .children(
+          button(
+            h,
+            {
+              onClick: Message.TitleOpened(),
+              variant: 'ghost',
+              size: 'icon-sm',
+              className: css({ color: 'mutedForeground' }),
+              attributes: { 'aria-label': t.title.sandbox, title: t.title.sandbox },
+            },
+            icon(h, ChevronLeft, css({ width: '4', height: '4' })),
+          ),
+          button(
+            h,
+            {
+              onClick: Message.PanelOpened({ panel: 'menu' }),
+              variant: 'ghost',
+              size: 'icon-sm',
+              className: css({ color: 'mutedForeground' }),
+              attributes: { 'aria-label': t.hud.menuEsc, title: t.hud.menuEsc },
+            },
+            icon(h, Menu, css({ width: '4', height: '4' })),
+          ),
         ),
-      ),
       h.span
         .class(
           css({

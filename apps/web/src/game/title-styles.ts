@@ -392,13 +392,13 @@ export const CONSOLE = cx(
   }),
 )
 
-/* The demo board behind the menu: a live Company, drifting and out of
-   focus. It fills the screen under the toolbar, the deck and the dock. */
+/* The demo board behind the menu: a picture of a Company, drifting and out
+   of focus. It fills the screen under the toolbar, the deck and the dock. */
 export const BACKDROP = css({
   position: 'absolute',
-  inset: '-12px',
+  inset: '0',
+  overflow: 'hidden',
   pointerEvents: 'none',
-  filter: 'blur(2.5px) saturate(0.85)',
   '& canvas': { animation: 'qm-fade 1200ms var(--ease-out) both' },
   /* A wash behind the column and along the toolbar and the dock, so text
      reads over the busiest part of the board. */
@@ -767,17 +767,20 @@ export const BAND = css({
   borderRadius: '12px',
   background: 'var(--glass)',
   boxShadow: 'var(--glass-edge)',
+  /* The needle slides on the compositor: 100cqw is the band inside its padding. */
+  containerType: 'inline-size',
   '&::after': {
     content: '""',
     position: 'absolute',
-    top: 'calc(4px + var(--row) * 48px + 7px)',
-    left: 'calc(4px + var(--col) * (100% - 8px) / 4 + 10px)',
+    top: '11px',
+    left: '14px',
     width: '2px',
     height: '34px',
     borderRadius: '1px',
     background: 'var(--lcd)',
     boxShadow: 'var(--lcd-glow)',
-    transition: 'top 280ms var(--ease-out), left 280ms var(--ease-out)',
+    transform: 'translate(calc(var(--col) * 100cqw / 4), calc(var(--row) * 48px))',
+    transition: 'transform 280ms var(--ease-out)',
     pointerEvents: 'none',
   },
   '@media (prefers-reduced-motion: reduce)': { '&::after': { transition: 'none' } },

@@ -1,7 +1,8 @@
 import { type SeatActivity } from '@quorum/simulation/room'
 import { BoardController } from './controller.ts'
 import { type SeatCursor } from './cursors.ts'
-import { resetPalette } from './palette.ts'
+import { Rectangle } from 'pixi.js'
+import { palette, resetPalette } from './palette.ts'
 import type { BoardEvents, BoardState } from './types.ts'
 
 export type { BoardEvents, BoardSound, BoardState, Stamp } from './types.ts'
@@ -23,14 +24,45 @@ export const zoomBoard = (key: string, direction: 1 | -1): void =>
 
 export const focusBoard = (key: string, nodeId: string): void => controllers.get(key)?.focus(nodeId)
 
-/** Points a board's camera at a world point, held at the host's center, for a board that steers itself. */
-export const aimBoard = (key: string, x: number, y: number, scale: number): void => {
+/** Draws the `frame` region of a started board, in world units, to a 2D canvas at `resolution`
+    pixels per unit, with every card settled and shown at the detail of `zoom`, through a CSS `filter`. */
+export const snapshotBoard = (
+  key: string,
+  frame: Readonly<{ x: number; y: number; width: number; height: number }>,
+  { zoom, resolution, filter }: Readonly<{ zoom: number; resolution: number; filter: string }>,
+): HTMLCanvasElement | null => {
   const controller = controllers.get(key)
-  if (!controller) return
-  const { clientWidth: w, clientHeight: h } = controller.host
-  controller.world.scale.set(scale)
-  controller.world.position.set(w / 2 - x * scale, h / 2 - y * scale)
-  controller.paint()
+  if (!controller?.started || controller.destroyed) return null
+  const { host, world } = controller
+  const { width, height } = host.style
+  /* A frame culls what lies outside its host, so the host spans the whole
+     region while the frame is laid out, and returns before it is observed. */
+  host.style.width = `${frame.width * zoom}px`
+  host.style.height = `${frame.height * zoom}px`
+  world.scale.set(zoom)
+  world.position.set(-frame.x * zoom, -frame.y * zoom)
+  controller.animate(10)
+  host.style.width = width
+  host.style.height = height
+  /* The extract takes `frame` and `resolution` in the world's own units. */
+  world.scale.set(1)
+  world.position.set(0, 0)
+  const drawn = controller.app.renderer.extract.canvas({
+    target: world,
+    frame: new Rectangle(frame.x, frame.y, frame.width, frame.height),
+    resolution,
+    clearColor: palette().canvas,
+  })
+  /* Under WebGPU the drawn canvas lives only as long as the board, so the
+     picture is copied out now, through `filter`. */
+  const picture = document.createElement('canvas')
+  picture.width = drawn.width
+  picture.height = drawn.height
+  const context = picture.getContext('2d')
+  if (context === null || !(drawn instanceof HTMLCanvasElement)) return null
+  context.filter = filter
+  context.drawImage(drawn, 0, 0)
+  return picture
 }
 
 export const repaintBoards = (): void => {

@@ -57,10 +57,8 @@ export const FRAME = css({
   gridTemplateRows: 'minmax(0, 1fr)',
   padding:
     'max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))',
-  /* On a phone the main menu is the whole screen, edge to edge. */
-  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
-    '&:has(.qm-deck[data-depth="0"])': { padding: '0' },
-  },
+  /* On a phone the menu and every page are the whole screen, edge to edge. */
+  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { padding: '0' },
 })
 
 /* The links out of the menu: icons only, at the start of the foot's row. */
@@ -256,7 +254,7 @@ export const DECK = cx(
       overscrollBehavior: 'contain',
       scrollbarWidth: 'none',
     },
-    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { paddingTop: '4px' },
+    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { width: '100%', paddingTop: '0' },
   }),
 )
 
@@ -318,11 +316,8 @@ export const PEEK = css({
     outlineOffset: '-4px',
     color: 'var(--foreground)',
   },
-  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
-    height: '40px',
-    marginInline: 'calc(var(--k) * 10px)',
-    paddingInline: '16px',
-  },
+  /* A full-screen page has its own back button, so its tabs fold away. */
+  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { display: 'none' },
 })
 
 /* The open page. It rises when it opens; a sheet uncovered by closing the
@@ -341,7 +336,16 @@ export const SHEET = cx(
     boxShadow: 'var(--steel-edge)',
     animation: 'qm-sheet-in 280ms var(--ease-drawer) both',
     '&.is-under': { animation: 'none' },
-    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { padding: '2px 10px 0' },
+    /* On a phone the sheet is the screen: no card, and its content keeps
+       the deck's width in the middle of a wider one. */
+    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+      paddingTop: 'max(4px, env(safe-area-inset-top))',
+      paddingBottom: 'env(safe-area-inset-bottom)',
+      paddingLeft: 'max(12px, env(safe-area-inset-left), calc((100% - 760px) / 2))',
+      paddingRight: 'max(12px, env(safe-area-inset-right), calc((100% - 760px) / 2))',
+      borderRadius: '0',
+      boxShadow: 'none',
+    },
     '@media (prefers-reduced-motion: reduce)': { animationName: 'qm-fade' },
     ':root[data-motion="reduce"] &': { animationName: 'qm-fade' },
   }),

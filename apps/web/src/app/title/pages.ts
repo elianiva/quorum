@@ -3,7 +3,7 @@ import type { View } from 'effect/ui'
 import type { H } from 'effect/ui/html/Html'
 import { css, cx } from '@quorum/styled-system/css'
 import {
-  ArrowUpRight,
+  ArrowLeft,
   FlaskConical,
   Gem,
   Target,
@@ -14,8 +14,6 @@ import {
   Settings,
   Check,
   ChevronRight,
-  ClipboardPaste,
-  Copy,
   Download,
   Lock,
   Play,
@@ -48,9 +46,10 @@ import { LOGOS, logoOf, type LogoId } from '../../game/logos.ts'
 import { pwaInstalled, pwaInstallable } from '../../game/pwa-machine.ts'
 import { browserFamilyOf, onIos } from '../../platform/pwa.ts'
 import { localized, type Messages } from '../../i18n/messages.ts'
-import type { Locale } from '../../i18n/index.ts'
-import { supportedLocales } from '../../i18n/index.ts'
 import * as S from '../../game/title-styles.ts'
+import { PrefsMessage } from '../../game/prefs.ts'
+import { settingsSections, type SettingMessages } from '../../game/settings.ts'
+import { settingsDevice } from '../ui/settings.ts'
 import { buttonClass } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
 import { kbdClass } from '@quorum/ui/primitives/kbd'
@@ -800,381 +799,28 @@ const achievementsBody = (
 
 /* Settings */
 
-export type SettingRow =
-  | Readonly<{ kind: 'volume'; id: 'volume' | 'music'; label: string }>
-  | Readonly<{ kind: 'toggle'; id: string; label: string; isOn: boolean; message: TitleMessage }>
-  | Readonly<{ kind: 'language'; label: string }>
-  | Readonly<{
-      kind: 'action'
-      id: string
-      label: string
-      glyph: IconNode
-      message: TitleMessage
-    }>
-
-export type SettingsPart = Readonly<{
-  id: string
-  label: string
-  rows: ReadonlyArray<SettingRow>
-}>
-
-export const settingsSections = (model: TitleModel, t: Messages): ReadonlyArray<SettingsPart> => {
-  const prefs = model.prefs
-  const toggle = (id: string, label: string, isOn: boolean, message: TitleMessage): SettingRow => ({
-    kind: 'toggle',
-    id,
-    label,
-    isOn,
-    message,
-  })
-  return [
-    {
-      id: 'sound',
-      label: t.panels.sound,
-      rows: [
-        { kind: 'volume', id: 'volume', label: t.panels.volume },
-        { kind: 'volume', id: 'music', label: t.panels.music },
-        toggle('mute', t.panels.muteSoundM, prefs.muted, TitleMessage.MuteToggled()),
-      ],
-    },
-    {
-      id: 'play',
-      label: t.panels.play,
-      rows: [
-        toggle('easy-mode', t.panels.easyMode, prefs.easyMode, TitleMessage.EasyModeToggled()),
-        ...(prefs.easyMode
-          ? [
-              toggle(
-                'auto-pause',
-                t.panels.pauseOnSEV1AndSEV2,
-                prefs.autoPause,
-                TitleMessage.AutoPauseToggled(),
-              ),
-            ]
-          : []),
-        toggle(
-          'blur-pause',
-          t.panels.pauseOnBlur,
-          prefs.blurPause,
-          TitleMessage.BlurPauseToggled(),
-        ),
-      ],
-    },
-    {
-      id: 'display',
-      label: t.panels.display,
-      rows: [
-        toggle(
-          'motion',
-          t.panels.reduceMotion,
-          prefs.motion === 'reduce',
-          TitleMessage.MotionToggled(),
-        ),
-        toggle('text', t.panels.textAt150, prefs.text === 'large', TitleMessage.TextToggled()),
-        toggle('theme', t.panels.darkMode, prefs.theme === 'dark', TitleMessage.ThemeToggled()),
-        { kind: 'language', label: t.panels.language },
-      ],
-    },
-    {
-      id: 'privacy',
-      label: t.panels.privacy,
-      rows: [
-        toggle(
-          'agent-access',
-          t.panels.agentAccess,
-          prefs.agentAccess,
-          TitleMessage.AgentAccessToggled(),
-        ),
-        toggle(
-          'analytics',
-          t.panels.shareAnonymousUsageData,
-          prefs.analytics,
-          TitleMessage.AnalyticsToggled(),
-        ),
-        {
-          kind: 'action',
-          id: 'privacy-policy',
-          label: t.panels.privacyPolicy,
-          glyph: ArrowUpRight,
-          message: TitleMessage.PrivacyOpened(),
-        },
-      ],
-    },
-    {
-      id: 'save',
-      label: t.panels.save,
-      rows: [
-        {
-          kind: 'action',
-          id: 'save-export',
-          label: t.panels.copySaveAsText,
-          glyph: Copy,
-          message: TitleMessage.SaveExported(),
-        },
-        {
-          kind: 'action',
-          id: 'save-download',
-          label: t.panels.downloadSaveFile,
-          glyph: Download,
-          message: TitleMessage.SaveDownloaded(),
-        },
-        {
-          kind: 'action',
-          id: 'save-file',
-          label: t.panels.importSaveFile,
-          glyph: Upload,
-          message: TitleMessage.SaveFileAsked(),
-        },
-        {
-          kind: 'action',
-          id: 'save-paste',
-          label: t.panels.pasteASave,
-          glyph: ClipboardPaste,
-          message: TitleMessage.SaveImportAsked(),
-        },
-        {
-          kind: 'action',
-          id: 'copy-state',
-          label: t.panels.copyStateAsJSON,
-          glyph: Copy,
-          message: TitleMessage.StateCopied(),
-        },
-      ],
-    },
-  ]
-}
-
-/* The arc a knob's ring follows: 270°, open at the bottom. */
-const KNOB_ARC = 'M12.2 51.8 A28 28 0 1 1 51.8 51.8'
-
-/* A knob turns by dragging up or down or by the wheel. Each turn sets the
-   hidden range input, whose input event carries the new level. */
-const KnobDrag = Mount.make('TitleKnobDrag', {}, (knob: HTMLElement) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          const input = knob.querySelector('input')!
-          const set = (next: number) => {
-            const level = Math.max(0, Math.min(100, Math.round(next / 5) * 5))
-            if (input.disabled || String(level) === input.value) return
-            input.value = String(level)
-            input.dispatchEvent(new Event('input', { bubbles: true }))
-          }
-          let from: { y: number; level: number } | null = null
-          const onDown = (event: PointerEvent) => {
-            if (input.disabled) return
-            event.preventDefault()
-            knob.focus({ preventScroll: true })
-            knob.setPointerCapture(event.pointerId)
-            from = { y: event.clientY, level: Number(input.value) }
-          }
-          const onMove = (event: PointerEvent) => {
-            if (from) set(from.level + (from.y - event.clientY) / 1.5)
-          }
-          const onUp = () => {
-            from = null
-          }
-          const onWheel = (event: WheelEvent) => {
-            if (input.disabled) return
-            event.preventDefault()
-            set(Number(input.value) + (event.deltaY < 0 ? 5 : -5))
-          }
-          knob.addEventListener('pointerdown', onDown)
-          knob.addEventListener('pointermove', onMove)
-          knob.addEventListener('pointerup', onUp)
-          knob.addEventListener('pointercancel', onUp)
-          knob.addEventListener('wheel', onWheel, { passive: false })
-          return () => {
-            knob.removeEventListener('pointerdown', onDown)
-            knob.removeEventListener('pointermove', onMove)
-            knob.removeEventListener('pointerup', onUp)
-            knob.removeEventListener('pointercancel', onUp)
-            knob.removeEventListener('wheel', onWheel)
-          }
-        }),
-        (cleanup) => Effect.sync(cleanup),
-      )
-      return yield* Effect.never
+const settingMessages: SettingMessages<TitleMessage> = {
+  pref: (message) =>
+    PrefsMessage.match(message, {
+      LocaleChosen: ({ locale }) => TitleMessage.LocaleChosen({ locale }),
+      MuteToggled: () => TitleMessage.MuteToggled(),
+      VolumeChanged: ({ volume }) => TitleMessage.VolumeChanged({ volume }),
+      MusicChanged: ({ music }) => TitleMessage.MusicChanged({ music }),
+      AutoPauseToggled: () => TitleMessage.AutoPauseToggled(),
+      BlurPauseToggled: () => TitleMessage.BlurPauseToggled(),
+      EasyModeToggled: () => TitleMessage.EasyModeToggled(),
+      AgentAccessToggled: () => TitleMessage.AgentAccessToggled(),
+      MotionToggled: () => TitleMessage.MotionToggled(),
+      AnalyticsToggled: () => TitleMessage.AnalyticsToggled(),
+      TextToggled: () => TitleMessage.TextToggled(),
+      ThemeToggled: () => TitleMessage.ThemeToggled(),
     }),
-  ).pipe(Effect.as(Component.noop)),
-)
-
-/* A level is a knob: the cap turns through 270° and the lit ring shows how
-   far, with the level in a readout under it. */
-const knob = (
-  model: TitleModel,
-  id: 'volume' | 'music',
-  name: string,
-  h: H<TitleMessage>,
-): View.Content<TitleMessage> => {
-  const value = model.prefs[id]
-  const isDisabled = model.prefs.muted
-  const changed = (next: number): TitleMessage =>
-    id === 'music'
-      ? TitleMessage.MusicChanged({ music: next })
-      : TitleMessage.VolumeChanged({ volume: next })
-  return h.div
-    .key(id)
-    .class('qm-cell')
-    .children(
-      h.div
-        .attr('id', `${id}-knob`)
-        .attr('role', 'slider')
-        .attr('tabindex', '0')
-        .attr('aria-valuemin', '0')
-        .attr('aria-valuemax', '100')
-        .attr('aria-valuenow', String(value))
-        .attr('aria-valuetext', `${value}%`)
-        .attr('aria-labelledby', `${id}-label`)
-        .attr('aria-disabled', isDisabled ? 'true' : undefined)
-        .attr('data-first', id === 'volume' ? '' : undefined)
-        .class(S.KNOB)
-        .style({ '--turn': `${-135 + value * 2.7}deg` })
-        .onMount(KnobDrag({}))
-        .on(
-          'keydown',
-          ({ key }) => {
-            if (isDisabled) return undefined
-            const next =
-              key === 'ArrowRight' || key === 'PageUp'
-                ? Math.min(100, value + 5)
-                : key === 'ArrowLeft' || key === 'PageDown'
-                  ? Math.max(0, value - 5)
-                  : key === 'Home'
-                    ? 0
-                    : key === 'End'
-                      ? 100
-                      : null
-            return next === null ? undefined : changed(next)
-          },
-          { preventDefault: true },
-        )
-        .children(
-          h.svg
-            .class('qm-knob-ring')
-            .attr('viewBox', '0 0 64 64')
-            .attr('aria-hidden', 'true')
-            .children(
-              h.path
-                .class('qm-knob-track')
-                .attr('d', KNOB_ARC)
-                .attr('pathLength', '100')
-                .children(),
-              h.path
-                .class('qm-knob-level')
-                .attr('d', KNOB_ARC)
-                .attr('pathLength', '100')
-                .style({ strokeDasharray: `${value} 100` })
-                .children(),
-            ),
-          h.span.class('qm-knob-cap').attr('aria-hidden', 'true').children(),
-          h.input
-            .attr('type', 'range')
-            .attr('min', '0')
-            .attr('max', '100')
-            .attr('step', '5')
-            .attr('hidden', '')
-            .attr('tabindex', '-1')
-            .attr('aria-hidden', 'true')
-            .value(String(value))
-            .disabled(isDisabled)
-            .on('input', ({ value: next }) => changed(Number(next))),
-        ),
-      h.span.class('qm-readout').attr('aria-hidden', 'true').children(`${value}`),
-      h.span.attr('id', `${id}-label`).class('qm-cell-label').children(name),
-    )
-}
-
-/* An on/off setting is a rocker, like a light switch: the top pressed is
-   on, and the slot in the paddle lights. */
-const rocker = (
-  row: Extract<SettingRow, { kind: 'toggle' }>,
-  h: H<TitleMessage>,
-): View.Content<TitleMessage> =>
-  h.div
-    .key(row.id)
-    .class('qm-cell')
-    .children(
-      h.button
-        .attr('type', 'button')
-        .attr('role', 'switch')
-        .attr('aria-checked', row.isOn ? 'true' : 'false')
-        .attr('aria-labelledby', `${row.id}-label`)
-        .class(S.ROCKER)
-        .on('click', () => row.message)
-        .children(
-          h.span
-            .class('qm-rocker-paddle')
-            .attr('aria-hidden', 'true')
-            .children(h.span.class('qm-rocker-led').children()),
-        ),
-      h.span
-        .attr('id', `${row.id}-label`)
-        .class('qm-cell-label')
-        .on('click', () => row.message)
-        .children(row.label),
-    )
-
-/* The language is a bank of interlocking preset keys: pressing one releases
-   the one that was in. */
-const presets = (locale: Locale, label: string, h: H<TitleMessage>): View.Content<TitleMessage> =>
-  h.div
-    .key('language')
-    .class(cx('qm-cell', 'is-wide'))
-    .children(
-      h.div
-        .attr('role', 'radiogroup')
-        .attr('aria-labelledby', 'language-label')
-        .class(S.PRESETS)
-        .children(
-          ...supportedLocales.map((choice) =>
-            h.button
-              .key(`locale-${choice.value}`)
-              .attr('type', 'button')
-              .attr('role', 'radio')
-              .attr('lang', choice.value)
-              .attr('aria-checked', choice.value === locale ? 'true' : 'false')
-              .on('click', () => TitleMessage.LocaleChosen({ locale: choice.value }))
-              .children(
-                h.span.class('qm-preset-led').attr('aria-hidden', 'true').children(),
-                h.span.children(choice.label),
-              ),
-          ),
-        ),
-      h.span.attr('id', 'language-label').class('qm-cell-label').children(label),
-    )
-
-/* A one-shot action is a function key with its name printed under it. */
-const functionKey = (
-  row: Extract<SettingRow, { kind: 'action' }>,
-  h: H<TitleMessage>,
-): View.Content<TitleMessage> =>
-  h.button
-    .key(row.id)
-    .attr('type', 'button')
-    .class(cx('qm-cell', S.FKEY))
-    .on('click', () => row.message)
-    .children(
-      h.span.class('qm-fkey-cap').attr('aria-hidden', 'true').children(glyph(row.glyph, h)),
-      h.span.class('qm-cell-label').children(row.label),
-    )
-
-const control = (
-  row: SettingRow,
-  model: TitleModel,
-  h: H<TitleMessage>,
-): View.Content<TitleMessage> => {
-  switch (row.kind) {
-    case 'volume':
-      return knob(model, row.id, row.label, h)
-    case 'toggle':
-      return rocker(row, h)
-    case 'language':
-      return presets(model.prefs.locale, row.label, h)
-    case 'action':
-      return functionKey(row, h)
-  }
+  privacy: TitleMessage.PrivacyOpened(),
+  saveExported: TitleMessage.SaveExported(),
+  saveDownloaded: TitleMessage.SaveDownloaded(),
+  saveFile: TitleMessage.SaveFileAsked(),
+  savePaste: TitleMessage.SaveImportAsked(),
+  stateCopied: TitleMessage.StateCopied(),
 }
 
 const pwaSection = (
@@ -1197,32 +843,12 @@ const pwaSection = (
   return [section(h, t.pwa.app, rows)]
 }
 
-/* Settings is one device: each section a module plate set into the rack,
-   its controls named on the plate. */
 const settingsBody = (
   h: H<TitleMessage>,
   model: TitleModel,
   t: Messages,
 ): ReadonlyArray<View.Content<TitleMessage>> => [
-  h.div
-    .key('panel')
-    .class(S.PANEL)
-    .attr('data-grid', '')
-    .children(
-      ...settingsSections(model, t).map((part, index) =>
-        h.section
-          .key(part.id)
-          .class(S.MODULE)
-          .attr('aria-labelledby', `module-${part.id}`)
-          .style({ '--i': `${index}` })
-          .children(
-            h.h2.attr('id', `module-${part.id}`).class('qm-module-name').children(part.label),
-            h.div
-              .class('qm-module-row')
-              .children(...part.rows.map((row) => control(row, model, h))),
-          ),
-      ),
-    ),
+  settingsDevice(h, settingsSections(model.prefs, t, settingMessages)),
   ...pwaSection(h, model, t),
 ]
 
@@ -1607,19 +1233,22 @@ export const subPage = (
   active: boolean,
 ): View.Content<TitleMessage> => {
   const figure = pageFigure(model, page, t)
-  return h.div
-    .class(S.SUB)
-    .children(
-      h.header
-        .class(S.SUB_HEAD)
-        .children(
-          h.h1.class(S.SUB_TITLE).children(pageTitle(t, page, model)),
-          figure === undefined ? null : h.span.class(S.SUB_FIGURE).children(figure),
-        ),
-      h.div.class(S.SUB_BODY).children(...pageBody(h, model, page, t)),
-      page === 'found' ? foundFoot(h, model, t) : null,
-      notice(h, model, active),
-    )
+  return h.div.class(S.SUB).children(
+    h.header.class(S.SUB_HEAD).children(
+      h.button
+        .attr('type', 'button')
+        .attr('aria-label', t.title.back)
+        .attr('title', t.title.back)
+        .class(S.TOOL)
+        .on('click', () => backOf(page))
+        .children(glyph(ArrowLeft, h)),
+      h.h1.class(S.SUB_TITLE).children(pageTitle(t, page, model)),
+      figure === undefined ? null : h.span.class(S.SUB_FIGURE).children(figure),
+    ),
+    h.div.class(S.SUB_BODY).children(...pageBody(h, model, page, t)),
+    page === 'found' ? foundFoot(h, model, t) : null,
+    notice(h, model, active),
+  )
 }
 
 /* The focus lands on the first choice of a column when it appears, or on the

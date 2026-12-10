@@ -20,7 +20,7 @@ import {
   WriteFounder,
 } from './commands.ts'
 import { TitleMessage } from './messages.ts'
-import { Backdrop, MenuDriver, TitlePage } from './TitlePage.ts'
+import { MenuDriver, TitlePage } from './TitlePage.ts'
 import { SheetDeck } from './deck.ts'
 import { FocusFirst } from './pages.ts'
 import { WallClock } from './Splash.ts'
@@ -168,7 +168,6 @@ it('shows why an import failed on the main menu, once', async () => {
           )
           .resolve(LoadPrefs, TitleMessage.PrefsLoaded({ prefs: emptyPrefs() }))
           .resolve(LoadPassed, TitleMessage.SandboxLoaded({ passed: [] }))
-          .expectMount(Backdrop({ locale: 'en' }))
           .expectMount(MenuDriver({}))
           .expectMount(SheetDeck({}))
           .expectMount(FocusFirst({}))

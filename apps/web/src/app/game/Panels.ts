@@ -5,7 +5,6 @@ import { css, cx } from '@quorum/styled-system/css'
 import { Effect } from 'effect'
 import {
   ArrowUpRight,
-  ChevronDown,
   Command,
   Copy,
   DoorOpen,
@@ -37,7 +36,6 @@ import { eraOf, isFinalEra, nextEra } from '@quorum/simulation/lookups'
 import { cheatCash, cheatInsight } from '@/game/cheats.ts'
 import { clock, compact, money } from '@quorum/ui/game/format'
 import { copy, eraWords, localized, type Messages } from '@/i18n/messages.ts'
-import { supportedLocales, type Locale } from '@/i18n/index.ts'
 import { Message } from '@/game/message.ts'
 import {
   currentFile,
@@ -48,7 +46,6 @@ import {
   roomLive,
   roomOwner,
   type Model,
-  type SettingsSection,
 } from '@/game/model.ts'
 import { seatColour } from '@/game/seat-colour.ts'
 import { speedsOf } from '@/game/update/constant.ts'
@@ -59,8 +56,10 @@ import { RoomPhase } from '@/game/room-machine.ts'
 import { seatOf } from '@/platform/room-socket.ts'
 import { agentRoomId } from '@/game/agent-room.ts'
 import { logoOf, type LogoId } from '@/game/logos.ts'
-import { PrefsMessage } from '@/game/prefs.ts'
-import { settingsSections, type Setting } from '@/game/settings.ts'
+import { settingsSections, type SettingMessages } from '@/game/settings.ts'
+import { settingsDevice } from '@/app/ui/settings.ts'
+import * as S from '@/game/title-styles.ts'
+import { PRIVACY_URL } from '@/platform/analytics.ts'
 import type { Vote } from '@quorum/simulation/room'
 import { openVoteOf } from '@quorum/simulation/vote-machine'
 import { storyOf } from '@quorum/simulation/story'
@@ -1595,452 +1594,6 @@ const settingLabelClass = css({
   fontWeight: 'medium',
   lineHeight: 'snug',
 })
-const settingRowClass = css({
-  width: '100%',
-  flexDirection: 'row-reverse',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '4',
-  paddingInline: '4',
-  paddingBlock: '2.5',
-})
-
-/* The switch primitive's markup, copied from packages/ui/src/primitives/switch.ts. */
-const SWITCH_CLASS = cx(
-  'peer-control',
-  'group-switch',
-  css({
-    flexShrink: '0',
-    borderRadius: 'full',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'transparent',
-    position: 'relative',
-    display: 'inline-flex',
-    alignItems: 'center',
-    outlineStyle: 'none',
-    transitionProperty: 'all',
-    transitionDuration: 'fast',
-    transitionTimingFunction: 'out',
-    '&[data-checked]': {
-      layerStyle: 'primaryFill',
-      boxShadow: 'insetTop',
-    },
-    '&[data-unchecked]': {
-      backgroundColor: 'well',
-      boxShadow: 'well',
-    },
-    _focusVisible: {
-      borderColor: 'ring',
-      boxShadow: 'focus',
-    },
-    '&[aria-invalid="true"]': {
-      borderColor: 'destructive',
-      boxShadow: 'invalid',
-    },
-    _dark: {
-      '&[aria-invalid="true"]': {
-        borderColor: 'color-mix(in oklab, var(--destructive) 50%, transparent)',
-        boxShadow: 'invalid',
-      },
-    },
-    '&[data-size="default"]': { height: '5', width: '34px' },
-    '&[data-size="sm"]': { height: '14px', width: '24px' },
-    '&::after': {
-      content: '""',
-      position: 'absolute',
-      insetInline: '-0.75rem',
-      insetBlock: '-0.5rem',
-    },
-    '&[data-disabled]': { cursor: 'not-allowed', opacity: 0.5 },
-    '.group-field-label:has(:focus-visible) &': {
-      boxShadow: 'none',
-      borderColor: 'transparent',
-    },
-  }),
-)
-
-const SWITCH_THUMB_CLASS = css({
-  layerStyle: 'raised',
-  boxShadow: 'raised',
-  borderRadius: 'full',
-  pointerEvents: 'none',
-  display: 'block',
-  transitionProperty: 'transform',
-  transitionDuration: 'fast',
-  transitionTimingFunction: 'out',
-  '.group-switch[data-size="default"] &': {
-    width: '4',
-    height: '4',
-    '&[data-checked]': { transform: 'translateX(calc(100% - 1px))' },
-    '&[data-unchecked]': { transform: 'translateX(1px)' },
-  },
-  '.group-switch[data-size="sm"] &': {
-    width: '3',
-    height: '3',
-    '&[data-checked]': { transform: 'translateX(calc(100% - 2px))' },
-    '&[data-unchecked]': { transform: 'translateX(0)' },
-  },
-})
-
-const SWITCH_LABEL_CLASS = css({
-  fontSize: 'type.14',
-  lineHeight: 'none',
-  fontWeight: 'medium',
-  '.group-field[data-disabled] &': {
-    cursor: 'not-allowed',
-    opacity: 0.7,
-  },
-})
-
-const SWITCH_WRAPPER_CLASS = cx(
-  'group-field',
-  css({ display: 'flex', alignItems: 'center', gap: '3' }),
-)
-
-const SWITCH_TEXT_CLASS = css({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '1',
-})
-
-const settingSwitch = (
-  config: Readonly<{ id: string; label: string; isChecked: boolean; message: Message }>,
-  h: H<Message>,
-): Content =>
-  h.div.class(cx(SWITCH_WRAPPER_CLASS, settingRowClass)).children(
-    h.button
-      .attr('type', 'button')
-      .attr('role', 'switch')
-      .attr('aria-checked', config.isChecked ? 'true' : 'false')
-      .attr('aria-labelledby', `${config.id}-label`)
-      .attr('tabindex', '0')
-      .attr('data-checked', config.isChecked ? '' : undefined)
-      .attr('data-slot', 'switch')
-      .attr('data-size', 'default')
-      .attr('data-unchecked', config.isChecked ? undefined : '')
-      .class(SWITCH_CLASS)
-      .on('click', () => config.message)
-      .on('keyup', (payload) => (payload.key === ' ' ? config.message : undefined), {
-        preventDefault: true,
-      })
-      .children(
-        h.span
-          .attr('data-slot', 'switch-thumb')
-          .attr(config.isChecked ? 'data-checked' : 'data-unchecked', '')
-          .class(SWITCH_THUMB_CLASS)
-          .children(),
-      ),
-    h.div.class(cx(SWITCH_TEXT_CLASS, css({ minWidth: '0', flex: '1 1 0%' }))).children(
-      h.label
-        .attr('id', `${config.id}-label`)
-        .class(cx(SWITCH_LABEL_CLASS, settingLabelClass))
-        .on('click', () => config.message)
-        .children(config.label),
-    ),
-  )
-
-/* The slider primitive's markup, copied from packages/ui/src/primitives/slider.ts.
-   A native range covers the drawn track and reports the position, as the pool
-   slider in `inspector/shared.ts` does. */
-const SLIDER_ROOT_CLASS = css({
-  '&[data-vertical]': {
-    minHeight: '40',
-    height: '100%',
-    width: 'auto',
-    flexDirection: 'column',
-  },
-  position: 'relative',
-  display: 'flex',
-  width: '100%',
-  touchAction: 'none',
-  alignItems: 'center',
-  userSelect: 'none',
-  '&[data-disabled]': { opacity: 0.5 },
-})
-
-const SLIDER_TRACK_CLASS = css({
-  backgroundColor: 'well',
-  boxShadow: 'well',
-  borderRadius: 'full',
-  '&[data-horizontal]': { height: '1.5', width: '100%' },
-  '&[data-vertical]': { height: '100%', width: '1.5' },
-  position: 'relative',
-  flexGrow: '1',
-  overflow: 'hidden',
-  userSelect: 'none',
-})
-
-const SLIDER_FILLED_TRACK_CLASS = css({
-  layerStyle: 'primaryFill',
-  borderRadius: 'full',
-  userSelect: 'none',
-  '&[data-horizontal]': { height: '100%' },
-  '&[data-vertical]': { width: '100%' },
-})
-
-const SLIDER_THUMB_CLASS = css({
-  position: 'relative',
-  width: '4',
-  height: '4',
-  borderRadius: 'full',
-  layerStyle: 'raised',
-  boxShadow: 'raised',
-  transitionProperty: 'color, box-shadow',
-  transitionTimingFunction: 'default',
-  transitionDuration: 'fast',
-  '&::after': { position: 'absolute', inset: '-0.5rem' },
-  _hover: {
-    boxShadow: 'selected',
-  },
-  _focusVisible: {
-    boxShadow: 'selected',
-    outlineStyle: 'hidden',
-  },
-  '&:active': {
-    boxShadow: 'selectedStrong',
-  },
-  '&[aria-disabled="true"]': { pointerEvents: 'none', opacity: 0.5 },
-  '&[data-disabled]': { pointerEvents: 'none', opacity: 0.5 },
-  display: 'block',
-  flexShrink: '0',
-  userSelect: 'none',
-  '&:disabled': { pointerEvents: 'none', opacity: 0.5 },
-})
-
-const SLIDER_LABEL_CLASS = css({
-  fontSize: 'type.14',
-  lineHeight: 'fine',
-  fontWeight: 'medium',
-})
-
-const SLIDER_VALUE_CLASS = css({
-  fontSize: 'type.14',
-  lineHeight: 'fine',
-  fontVariantNumeric: 'tabular-nums',
-  color: 'mutedForeground',
-})
-
-const SLIDER_ROW_CLASS = css({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '2',
-  width: '100%',
-})
-
-const SLIDER_HEADER_CLASS = css({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-})
-
-const volumeSlider = (
-  model: Model,
-  h: H<Message>,
-  id: 'volume' | 'music',
-  name: string,
-): Content => {
-  const value = model.prefs[id]
-  const isDisabled = model.prefs.muted
-  const fraction = Math.max(0, Math.min(1, value / 100))
-  const label = `${value}%`
-  return h.div.class(SLIDER_ROW_CLASS).children(
-    h.div.class(SLIDER_HEADER_CLASS).children(
-      h.label.attr('id', `${id}-label`).class(SLIDER_LABEL_CLASS).children(name),
-      h.div
-        .class(
-          css({
-            display: 'flex',
-            alignItems: 'center',
-            gap: '1.5',
-          }),
-        )
-        .children(h.span.class(SLIDER_VALUE_CLASS).children(label)),
-    ),
-    h.div
-      .attr('data-slider-id', id)
-      .attr('data-orientation', 'horizontal')
-      .attr('data-horizontal', '')
-      .attr('data-disabled', isDisabled ? '' : undefined)
-      .attr('data-slot', 'slider')
-      .class(SLIDER_ROOT_CLASS)
-      .children(
-        h.div
-          .attr('data-slider-track-id', id)
-          .attr('data-orientation', 'horizontal')
-          .attr('data-horizontal', '')
-          .attr('data-disabled', isDisabled ? '' : undefined)
-          .style({ position: 'relative', touchAction: 'none' })
-          .attr('data-slot', 'slider-track')
-          .class(SLIDER_TRACK_CLASS)
-          .children(
-            h.div
-              .style({
-                position: 'absolute',
-                left: '0',
-                top: '0',
-                bottom: '0',
-                width: `calc((100% - 0.75rem) * ${fraction} + 0.375rem)`,
-                pointerEvents: 'none',
-              })
-              .attr('data-disabled', isDisabled ? '' : undefined)
-              .attr('data-slot', 'slider-range')
-              .class(SLIDER_FILLED_TRACK_CLASS)
-              .children(),
-          ),
-        h.div
-          .attr('id', `${id}-thumb`)
-          .attr('role', 'slider')
-          .attr('tabindex', '0')
-          .attr('aria-orientation', 'horizontal')
-          .attr('aria-valuemin', '0')
-          .attr('aria-valuemax', '100')
-          .attr('aria-valuenow', String(value))
-          .attr('aria-valuetext', label)
-          .attr('aria-labelledby', `${id}-label`)
-          .attr('aria-disabled', isDisabled ? 'true' : undefined)
-          .attr('data-disabled', isDisabled ? '' : undefined)
-          .style({
-            position: 'absolute',
-            left: `calc((100% - 0.75rem) * ${fraction})`,
-            touchAction: 'none',
-          })
-          .attr('data-slot', 'slider-thumb')
-          .class(SLIDER_THUMB_CLASS)
-          .children(),
-        h.input
-          .attr('type', 'range')
-          .attr('min', '0')
-          .attr('max', '100')
-          .attr('step', '5')
-          .value(String(value))
-          .disabled(isDisabled)
-          .attr('aria-label', name)
-          .style({
-            position: 'absolute',
-            left: '0',
-            right: '0',
-            top: '-0.5rem',
-            height: 'calc(100% + 1rem)',
-            opacity: '0',
-            cursor: 'pointer',
-          })
-          .class(css({ margin: '0' }))
-          .on('input', ({ value: next }) =>
-            Message.PrefsChanged({
-              message:
-                id === 'music'
-                  ? PrefsMessage.MusicChanged({ music: Number(next) })
-                  : PrefsMessage.VolumeChanged({ volume: Number(next) }),
-            }),
-          ),
-      ),
-  )
-}
-
-const volumeRow = (model: Model, h: H<Message>, id: 'volume' | 'music', name: string): Content =>
-  h.div
-    .class(
-      css({
-        paddingInline: '4',
-        paddingBlock: '2.5',
-      }),
-    )
-    .children(volumeSlider(model, h, id, name))
-
-/* The language picker `@/i18n/picker.ts` drew with a listbox, as a native select
-   that sends the same `PrefsMessage.LocaleChosen` the listbox's out message did. */
-const languagePicker = (locale: Locale, label: string, h: H<Message>): Content =>
-  h.div.attr('data-language-picker', '').children(
-    h.div
-      .class(
-        css({
-          position: 'relative',
-          display: 'inline-flex',
-          alignItems: 'center',
-        }),
-      )
-      .children(
-        h.select
-          .value(locale)
-          .attr('lang', locale)
-          .attr('aria-label', label)
-          .class(
-            css({
-              display: 'flex',
-              height: '8',
-              minWidth: '32',
-              cursor: 'pointer',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '3',
-              borderRadius: 'lg',
-              backgroundColor: 'well',
-              paddingInline: '2.5',
-              paddingRight: '8',
-              fontSize: 'type.14',
-              lineHeight: 'fine',
-              color: 'foreground',
-              boxShadow: 'well',
-              outlineStyle: 'none',
-              appearance: 'none',
-              _hover: { backgroundColor: 'muted' },
-              _focusVisible: {
-                boxShadow:
-                  'var(--elev-well), 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent)',
-              },
-            }),
-          )
-          .on('change', ({ value }) => {
-            const chosen = supportedLocales.find((choice) => choice.value === value)
-            return chosen === undefined
-              ? undefined
-              : Message.PrefsChanged({
-                  message: PrefsMessage.LocaleChosen({ locale: chosen.value }),
-                })
-          })
-          .children(
-            ...supportedLocales.map((choice) =>
-              h.option
-                .attr('value', choice.value)
-                .attr('lang', choice.value)
-                .selected(choice.value === locale)
-                .children(choice.label),
-            ),
-          ),
-        icon(
-          h,
-          ChevronDown,
-          css({
-            position: 'absolute',
-            right: '2.5',
-            width: '4',
-            height: '4',
-            pointerEvents: 'none',
-            color: 'mutedForeground',
-          }),
-        ),
-      ),
-  )
-
-const languageRow = (model: Model, h: H<Message>): Content => {
-  const t = copy(h)
-  return h.div
-    .class(
-      css({
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '4',
-        paddingInline: '4',
-        paddingBlock: '2.5',
-      }),
-    )
-    .children(
-      h.span.class(settingLabelClass).children(t.panels.language),
-      languagePicker(model.prefs.locale, t.panels.language, h),
-    )
-}
 
 const settingAction = (label: string, message: Message, glyph: IconNode, h: H<Message>): Content =>
   button(
@@ -2073,27 +1626,6 @@ const settingAction = (label: string, message: Message, glyph: IconNode, h: H<Me
       ),
     ],
   )
-
-const settingRow = (setting: Setting, model: Model, h: H<Message>): Content => {
-  switch (setting.kind) {
-    case 'volume':
-      return volumeRow(model, h, setting.id, setting.label)
-    case 'toggle':
-      return settingSwitch(
-        {
-          id: setting.id,
-          label: setting.label,
-          isChecked: setting.isOn,
-          message: setting.message,
-        },
-        h,
-      )
-    case 'language':
-      return languageRow(model, h)
-    case 'action':
-      return settingAction(setting.label, setting.message, setting.glyph, h)
-  }
-}
 
 const pwaSettingsSection = (model: Model, h: H<Message>): Child => {
   const t = copy(h)
@@ -2145,21 +1677,19 @@ const pwaSettingsSection = (model: Model, h: H<Message>): Child => {
   return settingSection(t.pwa.app, rows, h)
 }
 
+const settingMessages: SettingMessages<Message> = {
+  pref: (message) => Message.PrefsChanged({ message }),
+  privacy: Message.ClickedLink({ url: PRIVACY_URL, external: true }),
+  saveExported: Message.SaveExported(),
+  saveDownloaded: Message.SaveDownloaded(),
+  saveFile: Message.SaveFileAsked(),
+  savePaste: Message.SaveImportAsked(),
+  stateCopied: Message.StateCopied(),
+}
+
+/* The same device as the title screen's settings, in the game's modal. */
 export const settingsPanel = (h: H<Message>, model: Model): Content => {
   const t = copy(h)
-
-  const sections = settingsSections(model, t)
-  const section = (id: SettingsSection): Child => {
-    const found = sections.find((entry) => entry.id === id)
-    if (found === undefined) return undefined
-    const rows = found.rows.flatMap((row) =>
-      row.kind === 'toggle' && row.id === 'agent-access' && model.prefs.agentAccess
-        ? [settingRow(row, model, h), agentRoomRow(model, h)]
-        : [settingRow(row, model, h)],
-    )
-    return settingSection(found.label, rows, h)
-  }
-
   return shell(
     h,
     t,
@@ -2169,6 +1699,7 @@ export const settingsPanel = (h: H<Message>, model: Model): Content => {
       h.div
         .class(
           cx(
+            S.MATERIAL,
             css({
               display: 'flex',
               minHeight: '0',
@@ -2182,46 +1713,11 @@ export const settingsPanel = (h: H<Message>, model: Model): Content => {
           ),
         )
         .children(
-          section('sound'),
-          h.div
-            .class(
-              css({
-                display: 'grid',
-                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                alignItems: 'flex-start',
-                columnGap: '5',
-                rowGap: '4',
-                _compact: {
-                  gridTemplateColumns: 'repeat(1, minmax(0, 1fr))',
-                },
-              }),
-            )
-            .children(
-              h.div
-                .class(
-                  css({
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '4',
-                    _compact: {
-                      display: 'contents',
-                    },
-                  }),
-                )
-                .children(section('play'), section('display')),
-              h.div
-                .class(
-                  css({
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '4',
-                    _compact: {
-                      display: 'contents',
-                    },
-                  }),
-                )
-                .children(section('privacy'), section('save')),
-            ),
+          settingsDevice(h, settingsSections(model.prefs, t, settingMessages), (row) =>
+            row.kind === 'toggle' && row.id === 'agent-access' && model.prefs.agentAccess
+              ? agentRoomRow(model, h)
+              : null,
+          ),
           pwaSettingsSection(model, h),
         ),
     ],

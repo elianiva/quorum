@@ -173,6 +173,60 @@ export const CLOCK = css({
   textAlign: 'right',
 })
 
+/* Device materials: one molded shell per theme. Light is pale plastic with
+   soft wells pressed into it; dark is graphite with deep wells. Displays
+   are wells in the same shell, so nothing on the device changes material
+   between themes, and the readouts are lit ink on that well. */
+const MATERIALS = {
+  '--steel': 'linear-gradient(180deg, oklch(0.975 0.003 255), oklch(0.945 0.004 255))',
+  '--steel-edge':
+    'inset 0 1px 0 oklch(1 0 0), 0 0 0 1px oklch(0.4 0.02 255 / 0.05), 0 2px 4px oklch(0.4 0.02 255 / 0.06), 0 22px 44px -22px oklch(0.4 0.03 255 / 0.35)',
+  '--key': 'linear-gradient(180deg, oklch(0.99 0.002 255), oklch(0.955 0.004 255))',
+  '--key-edge':
+    'inset 0 1px 0 oklch(1 0 0), 0 0 0 1px oklch(0.4 0.02 255 / 0.06), 0 1px 2px oklch(0.4 0.02 255 / 0.1), 0 8px 16px -8px oklch(0.4 0.03 255 / 0.3)',
+  '--key-pressed': 'linear-gradient(180deg, oklch(0.92 0.004 255), oklch(0.95 0.004 255))',
+  '--key-pressed-edge': 'inset 0 2px 4px oklch(0.4 0.02 255 / 0.18), inset 0 -1px 0 oklch(1 0 0)',
+  '--glass': 'linear-gradient(180deg, oklch(0.925 0.005 255), oklch(0.948 0.004 255))',
+  '--glass-edge':
+    'inset 0 2px 6px oklch(0.4 0.02 255 / 0.16), inset 0 0 0 1px oklch(0.4 0.02 255 / 0.05), 0 1px 0 oklch(1 0 0)',
+  '--glass-rule': 'oklch(0.4 0.02 255 / 0.08)',
+  '--glass-ink': 'var(--foreground)',
+  '--glass-dim': 'var(--muted-foreground)',
+  '--lcd': 'oklch(0.58 0.14 238)',
+  '--lcd-glow': '0 0 10px oklch(0.7 0.14 238 / 0.3)',
+  '--lcd-ok': 'oklch(0.56 0.14 155)',
+  '--led-amber': 'oklch(0.72 0.16 65)',
+  '--skirt': 'oklch(0.84 0.006 255)',
+}
+
+const MATERIALS_DARK = {
+  '--steel': 'linear-gradient(180deg, oklch(0.27 0.006 260), oklch(0.215 0.005 260))',
+  '--steel-edge':
+    'inset 0 1px 0 oklch(1 0 0 / 0.09), 0 0 0 1px oklch(0 0 0 / 0.5), 0 2px 4px oklch(0 0 0 / 0.4), 0 24px 48px -20px oklch(0 0 0 / 0.85)',
+  '--key': 'linear-gradient(180deg, oklch(0.32 0.006 260), oklch(0.26 0.005 260))',
+  '--key-edge':
+    'inset 0 1px 0 oklch(1 0 0 / 0.1), 0 0 0 1px oklch(0 0 0 / 0.55), 0 8px 16px -8px oklch(0 0 0 / 0.8)',
+  '--key-pressed': 'linear-gradient(180deg, oklch(0.18 0.004 260), oklch(0.22 0.005 260))',
+  '--key-pressed-edge': 'inset 0 2px 4px oklch(0 0 0 / 0.6), 0 1px 0 oklch(1 0 0 / 0.06)',
+  '--glass': 'linear-gradient(180deg, oklch(0.165 0.004 260), oklch(0.195 0.005 260))',
+  '--glass-top': 'oklch(0.165 0.004 260)',
+  '--glass-bottom': 'oklch(0.195 0.005 260)',
+  '--glass-edge':
+    'inset 0 2px 6px oklch(0 0 0 / 0.6), inset 0 0 0 1px oklch(0 0 0 / 0.35), 0 1px 0 oklch(1 0 0 / 0.06)',
+  '--glass-rule': 'oklch(1 0 0 / 0.05)',
+  '--glass-ink': 'oklch(0.94 0.002 260)',
+  '--glass-dim': 'oklch(0.66 0.004 260)',
+  '--lcd': 'var(--signal)',
+  '--lcd-glow': '0 0 8px oklch(0.8 0.12 225 / 0.55)',
+  '--lcd-ok': 'oklch(0.78 0.15 155)',
+  '--led-amber': 'oklch(0.78 0.15 70)',
+  '--skirt': 'oklch(0.17 0.004 260)',
+}
+
+/* The device materials on their own, for a device that stands outside the
+   title screen, such as the settings in a game. */
+export const MATERIAL = css({ ...MATERIALS, _dark: { ...MATERIALS_DARK } })
+
 /* The deck: the main menu, then one sheet per page
    The main menu stands alone on the stage. A page opens as a sheet that
    slides up over it; the pages it came from stay above it as tabs, each a
@@ -195,51 +249,9 @@ export const STAGE = css({
   '--focus-ink': 'var(--foreground)',
   '--focus-edge':
     'var(--key-pressed-edge), 0 0 0 2px var(--lcd), 0 0 16px color-mix(in oklab, var(--lcd) 35%, transparent)',
-  /* Device materials: one molded shell per theme. Light is pale plastic with
-     soft wells pressed into it; dark is graphite with deep wells. Displays
-     are wells in the same shell, so nothing on the device changes material
-     between themes, and the readouts are lit ink on that well. */
-  '--steel': 'linear-gradient(180deg, oklch(0.975 0.003 255), oklch(0.945 0.004 255))',
-  '--steel-edge':
-    'inset 0 1px 0 oklch(1 0 0), 0 0 0 1px oklch(0.4 0.02 255 / 0.05), 0 2px 4px oklch(0.4 0.02 255 / 0.06), 0 22px 44px -22px oklch(0.4 0.03 255 / 0.35)',
-  '--key': 'linear-gradient(180deg, oklch(0.99 0.002 255), oklch(0.955 0.004 255))',
-  '--key-edge':
-    'inset 0 1px 0 oklch(1 0 0), 0 0 0 1px oklch(0.4 0.02 255 / 0.06), 0 1px 2px oklch(0.4 0.02 255 / 0.1), 0 8px 16px -8px oklch(0.4 0.03 255 / 0.3)',
-  '--key-pressed': 'linear-gradient(180deg, oklch(0.92 0.004 255), oklch(0.95 0.004 255))',
-  '--key-pressed-edge': 'inset 0 2px 4px oklch(0.4 0.02 255 / 0.18), inset 0 -1px 0 oklch(1 0 0)',
-  '--glass': 'linear-gradient(180deg, oklch(0.925 0.005 255), oklch(0.948 0.004 255))',
-  '--glass-edge':
-    'inset 0 2px 6px oklch(0.4 0.02 255 / 0.16), inset 0 0 0 1px oklch(0.4 0.02 255 / 0.05), 0 1px 0 oklch(1 0 0)',
-  '--glass-rule': 'oklch(0.4 0.02 255 / 0.08)',
-  '--glass-ink': 'var(--foreground)',
-  '--glass-dim': 'var(--muted-foreground)',
-  '--lcd': 'oklch(0.58 0.14 238)',
-  '--lcd-glow': '0 0 10px oklch(0.7 0.14 238 / 0.3)',
-  '--lcd-ok': 'oklch(0.56 0.14 155)',
-  '--led-amber': 'oklch(0.72 0.16 65)',
-  '--skirt': 'oklch(0.84 0.006 255)',
+  ...MATERIALS,
   _dark: {
-    '--steel': 'linear-gradient(180deg, oklch(0.27 0.006 260), oklch(0.215 0.005 260))',
-    '--steel-edge':
-      'inset 0 1px 0 oklch(1 0 0 / 0.09), 0 0 0 1px oklch(0 0 0 / 0.5), 0 2px 4px oklch(0 0 0 / 0.4), 0 24px 48px -20px oklch(0 0 0 / 0.85)',
-    '--key': 'linear-gradient(180deg, oklch(0.32 0.006 260), oklch(0.26 0.005 260))',
-    '--key-edge':
-      'inset 0 1px 0 oklch(1 0 0 / 0.1), 0 0 0 1px oklch(0 0 0 / 0.55), 0 8px 16px -8px oklch(0 0 0 / 0.8)',
-    '--key-pressed': 'linear-gradient(180deg, oklch(0.18 0.004 260), oklch(0.22 0.005 260))',
-    '--key-pressed-edge': 'inset 0 2px 4px oklch(0 0 0 / 0.6), 0 1px 0 oklch(1 0 0 / 0.06)',
-    '--glass': 'linear-gradient(180deg, oklch(0.165 0.004 260), oklch(0.195 0.005 260))',
-    '--glass-top': 'oklch(0.165 0.004 260)',
-    '--glass-bottom': 'oklch(0.195 0.005 260)',
-    '--glass-edge':
-      'inset 0 2px 6px oklch(0 0 0 / 0.6), inset 0 0 0 1px oklch(0 0 0 / 0.35), 0 1px 0 oklch(1 0 0 / 0.06)',
-    '--glass-rule': 'oklch(1 0 0 / 0.05)',
-    '--glass-ink': 'oklch(0.94 0.002 260)',
-    '--glass-dim': 'oklch(0.66 0.004 260)',
-    '--lcd': 'var(--signal)',
-    '--lcd-glow': '0 0 8px oklch(0.8 0.12 225 / 0.55)',
-    '--lcd-ok': 'oklch(0.78 0.15 155)',
-    '--led-amber': 'oklch(0.78 0.15 70)',
-    '--skirt': 'oklch(0.17 0.004 260)',
+    ...MATERIALS_DARK,
     '--lip': 'oklch(0 0 0 / 0.35)',
     '--sheet': 'var(--card)',
     '--depth-lifted':
@@ -392,22 +404,32 @@ export const CONSOLE = cx(
   }),
 )
 
-/* The demo board behind the menu: a picture of a Company, drifting and out
-   of focus. It fills the screen under the toolbar, the deck and the dock. */
+/* The surface behind the menu: the device's own molded shell, lit from
+   above the column and falling off toward the edges, with a fine grain so
+   it reads as a material, not a flat fill. Nothing on it moves. */
 export const BACKDROP = css({
   position: 'absolute',
   inset: '0',
   overflow: 'hidden',
   pointerEvents: 'none',
-  '& canvas': { animation: 'qm-fade 1200ms var(--ease-out) both' },
-  /* A wash behind the column and along the toolbar and the dock, so text
-     reads over the busiest part of the board. */
+  /* Light is pearl plastic: a bright pool over the column, a faint cool
+     sheen from one corner and a warm one from the other, deepening to a
+     blue-gray at the edges. */
+  background:
+    'radial-gradient(ellipse 42% 48% at 50% 44%, oklch(1 0 0 / 0.95), oklch(1 0 0 / 0) 72%), radial-gradient(ellipse 55% 60% at 12% 100%, oklch(0.86 0.06 235 / 0.55), transparent 70%), radial-gradient(ellipse 50% 55% at 92% 0%, oklch(0.93 0.04 60 / 0.5), transparent 70%), radial-gradient(ellipse 110% 85% at 50% 45%, transparent 50%, oklch(0.45 0.03 250 / 0.16)), linear-gradient(180deg, oklch(0.97 0.004 250), oklch(0.92 0.01 245))',
+  _dark: {
+    background:
+      'radial-gradient(ellipse 60% 55% at 50% 40%, oklch(1 0 0 / 0.045), transparent 75%), radial-gradient(ellipse 120% 90% at 50% 45%, transparent 50%, oklch(0 0 0 / 0.35)), linear-gradient(180deg, oklch(0.215 0.005 260), oklch(0.18 0.004 260))',
+  },
   '&::after': {
     content: '""',
     position: 'absolute',
     inset: '0',
-    background:
-      'radial-gradient(ellipse 30% 60% at 50% 50%, color-mix(in oklab, var(--canvas) 65%, transparent), transparent 80%), linear-gradient(180deg, var(--canvas) 0, transparent 120px, transparent calc(100% - 110px), var(--canvas) 100%), color-mix(in oklab, var(--canvas) 15%, transparent)',
+    backgroundImage:
+      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")",
+    opacity: '0.05',
+    mixBlendMode: 'multiply',
+    _dark: { opacity: '0.08', mixBlendMode: 'screen' },
   },
 })
 
@@ -430,15 +452,18 @@ export const MENU = cx(
   }),
 )
 
-/* The wordmark, drawn in at the head of the column. */
+/* The wordmark, drawn in at the head of the column. Its letters fill the
+   top half of the mark and the q's tail and dot hang below, so the top
+   padding is a tail's height more than the bottom one: that centers the
+   letters, not the box. */
 export const BRAND = cx(
   'qm-hero-title',
   css({
     display: 'grid',
     placeItems: 'center',
     margin: '0',
-    padding: '2px 0 4px',
-    '& .qm-mark': { width: '112px', color: 'var(--foreground)' },
+    padding: '42px 0 18px',
+    '& .qm-mark': { width: '176px', color: 'var(--foreground)' },
     '& .qm-mark path': {
       strokeDasharray: '1',
       animation: 'qm-draw 520ms var(--ease-out) both',
@@ -973,12 +998,12 @@ export const SUB = css({ display: 'flex', flexDirection: 'column', width: '100%'
 export const SUB_HEAD = cx(
   'qm-sub-head',
   css({
-    /* The page's title, with its figure on the same line. */
+    /* The back button, then the page's title, with its figure on the same line. */
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto',
-    alignItems: 'baseline',
+    gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+    alignItems: 'center',
     columnGap: '12px',
-    padding: '12px 0 8px 6px',
+    padding: '12px 0 8px 2px',
   }),
 )
 
@@ -1513,8 +1538,8 @@ export const FILE = css({
 
 /* Settings */
 
-/* Settings is one device: a rack of module plates that swings open, then
-   powers on. */
+/* Settings is one device, on the title screen and in a game: a rack of
+   module plates that swings open, then powers on. */
 export const PANEL = cx(
   'qm-panel',
   css({
@@ -1529,20 +1554,21 @@ export const PANEL = cx(
   }),
 )
 
-/* A module plate, screwed to the rack at its corners, its name engraved. */
+/* A module plate, screwed to the rack at its corners, its name engraved.
+   Each setting is a row on it: its name to read, its control to press. */
 export const MODULE = css({
   '--screw': 'color-mix(in oklab, var(--foreground) 22%, transparent)',
   position: 'relative',
-  padding: '8px 14px 12px',
+  padding: '8px 6px 6px',
   borderRadius: '14px',
   background:
     'radial-gradient(circle at 9px 9px, var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at calc(100% - 9px) 9px, var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at 9px calc(100% - 9px), var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), var(--screw) 0 2px, transparent 2.6px), var(--key)',
   boxShadow: 'var(--key-edge)',
-  /* The plate with the preset bank runs the width of the rack. */
-  '&:has(.is-wide)': { gridColumn: '1 / -1' },
+  color: 'var(--foreground)',
+  '&.is-wide': { gridColumn: '1 / -1' },
   '& .qm-module-name': {
-    margin: '0 0 10px',
-    paddingInline: '10px',
+    margin: '0 0 2px',
+    paddingInline: '18px',
     color: 'var(--muted-foreground)',
     fontFamily: 'var(--mono)',
     fontSize: 'var(--type-10-5)',
@@ -1550,41 +1576,51 @@ export const MODULE = css({
     letterSpacing: 'var(--quorum-letter-spacings-stamp)',
     textTransform: 'uppercase',
   },
-  '& .qm-module-row': {
+  '& .qm-setting': {
     display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'flex-start',
-    gap: '12px 18px',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '12px',
+    width: '100%',
+    minHeight: '52px',
+    padding: '8px 12px',
+    border: '0',
+    background: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'left',
   },
-  /* A control with its name printed under it. */
-  '& .qm-cell': {
+  '& .qm-setting + .qm-setting': {
+    boxShadow: 'inset 0 1px 0 var(--hairline-soft)',
+  },
+  '& .qm-setting.is-block': { flexDirection: 'column', alignItems: 'stretch' },
+  '& .qm-setting-text': {
     display: 'flex',
     flexDirection: 'column',
-    alignItems: 'center',
-    gap: '5px',
-    minWidth: '64px',
-    maxWidth: '96px',
+    gap: '2px',
+    minWidth: '0',
   },
-  '& .qm-cell.is-wide': { flexBasis: '100%', maxWidth: 'none' },
-  '& .qm-cell-label': {
-    color: 'var(--muted-foreground)',
-    fontFamily: 'var(--mono)',
-    fontSize: 'var(--type-10-5)',
-    letterSpacing: '0.04em',
-    lineHeight: '1.25',
-    textAlign: 'center',
-    textTransform: 'uppercase',
+  '& .qm-setting-label': {
+    fontSize: 'var(--type-14)',
+    fontWeight: 'var(--quorum-font-weights-medium)',
+    lineHeight: 'var(--quorum-line-heights-dense)',
     cursor: 'default',
   },
+  '& .qm-setting-control': {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '10px',
+    flexShrink: '0',
+  },
   '& .qm-readout': {
-    minWidth: '36px',
-    padding: '1px 6px',
+    minWidth: '40px',
+    padding: '2px 6px',
     borderRadius: '4px',
     background: 'var(--glass)',
     boxShadow: 'var(--glass-edge)',
     color: 'var(--lcd)',
     fontFamily: 'var(--mono)',
-    fontSize: 'var(--type-11)',
+    fontSize: 'var(--type-12)',
     fontVariantNumeric: 'tabular-nums',
     textAlign: 'center',
     ...POWER,
@@ -1595,8 +1631,8 @@ export const MODULE = css({
    shows how far. Drag up or down, scroll, or press left and right. */
 export const KNOB = css({
   position: 'relative',
-  width: '64px',
-  height: '64px',
+  width: '44px',
+  height: '44px',
   borderRadius: '50%',
   cursor: 'ns-resize',
   outline: 'none',
@@ -1608,7 +1644,7 @@ export const KNOB = css({
     width: '100%',
     height: '100%',
     fill: 'none',
-    strokeWidth: '3.5',
+    strokeWidth: '4.5',
     strokeLinecap: 'round',
     overflow: 'visible',
   },
@@ -1621,7 +1657,7 @@ export const KNOB = css({
   },
   '& .qm-knob-cap': {
     position: 'absolute',
-    inset: '10px',
+    inset: '7px',
     borderRadius: '50%',
     background:
       'repeating-conic-gradient(color-mix(in oklab, var(--foreground) 6%, transparent) 0 4deg, transparent 4deg 10deg), var(--key)',
@@ -1633,10 +1669,10 @@ export const KNOB = css({
   '& .qm-knob-cap::after': {
     content: '""',
     position: 'absolute',
-    top: '4px',
-    left: 'calc(50% - 1.5px)',
-    width: '3px',
-    height: '10px',
+    top: '3px',
+    left: 'calc(50% - 1.25px)',
+    width: '2.5px',
+    height: '8px',
     borderRadius: '2px',
     background: 'var(--foreground)',
     opacity: '0.7',
@@ -1650,16 +1686,17 @@ export const KNOB = css({
   },
 })
 
-/* An on/off setting is a rocker, like a wall light switch: a paddle in a
-   shallow frame that tips toward the half pressed in. The top pressed is
-   on, and the slot in the paddle's top half lights. */
+/* An on/off setting is a rocker, like a light switch on its side: a paddle
+   in a shallow frame that tips toward the half pressed in. The right half
+   pressed is on, and the slot in it lights. */
 export const ROCKER = css({
   display: 'block',
-  width: '40px',
-  height: '56px',
+  flexShrink: '0',
+  width: '54px',
+  height: '32px',
   padding: '3px',
   border: '0',
-  borderRadius: '11px',
+  borderRadius: '10px',
   background: 'var(--glass)',
   boxShadow: 'var(--glass-edge)',
   cursor: 'pointer',
@@ -1670,27 +1707,27 @@ export const ROCKER = css({
     display: 'block',
     width: '100%',
     height: '100%',
-    borderRadius: '8px',
-    /* Off: the bottom half is in, so the top catches the light. */
+    borderRadius: '7px',
+    /* Off: the left half is in, so the right catches the light. */
     background:
-      'linear-gradient(180deg, color-mix(in oklab, var(--foreground) 0%, transparent) 0 48%, color-mix(in oklab, var(--foreground) 9%, transparent) 52% 100%), var(--key)',
+      'linear-gradient(90deg, color-mix(in oklab, var(--foreground) 9%, transparent) 0 48%, color-mix(in oklab, var(--foreground) 0%, transparent) 52% 100%), var(--key)',
     boxShadow: 'var(--key-edge)',
-    transform: 'rotateX(-14deg)',
+    transform: 'rotateY(14deg)',
     transformOrigin: '50% 50%',
     transition:
       'transform 120ms var(--ease-out), background 120ms var(--ease-out), box-shadow 120ms var(--ease-out)',
   },
   '&[aria-checked="true"] .qm-rocker-paddle': {
     background:
-      'linear-gradient(180deg, color-mix(in oklab, var(--foreground) 9%, transparent) 0 48%, color-mix(in oklab, var(--foreground) 0%, transparent) 52% 100%), var(--key)',
-    transform: 'rotateX(14deg)',
+      'linear-gradient(90deg, color-mix(in oklab, var(--foreground) 0%, transparent) 0 48%, color-mix(in oklab, var(--foreground) 9%, transparent) 52% 100%), var(--key)',
+    transform: 'rotateY(-14deg)',
   },
   '& .qm-rocker-led': {
     position: 'absolute',
-    top: '9px',
-    left: 'calc(50% - 6px)',
-    width: '12px',
-    height: '3px',
+    top: 'calc(50% - 6px)',
+    right: '9px',
+    width: '3px',
+    height: '12px',
     borderRadius: '2px',
     background: 'color-mix(in oklab, var(--foreground) 16%, transparent)',
     boxShadow: 'inset 0 1px 1px oklch(0 0 0 / 0.25)',
@@ -1730,7 +1767,7 @@ export const PRESETS = css({
     boxShadow: 'var(--key-edge)',
     color: 'var(--muted-foreground)',
     font: 'inherit',
-    fontSize: 'var(--type-12-5)',
+    fontSize: 'var(--type-13)',
     whiteSpace: 'nowrap',
     cursor: 'pointer',
     outline: 'none',
@@ -1743,50 +1780,120 @@ export const PRESETS = css({
     borderRadius: '50%',
     background: 'color-mix(in oklab, var(--foreground) 16%, transparent)',
   },
+  /* The chosen key stays up and lights from inside, like a backlit cap:
+     a tint of the display's colour, its LED and its name lit. */
   '& > button[aria-checked="true"]': {
-    transform: 'translateY(1px)',
-    background: 'var(--key-pressed)',
-    boxShadow: 'var(--key-pressed-edge)',
+    background:
+      'linear-gradient(180deg, color-mix(in oklab, var(--lcd) 14%, transparent), color-mix(in oklab, var(--lcd) 6%, transparent)), var(--key)',
+    boxShadow: 'var(--key-edge), inset 0 0 0 1px color-mix(in oklab, var(--lcd) 45%, transparent)',
     color: 'var(--foreground)',
+    fontWeight: 'var(--quorum-font-weights-medium)',
   },
   '& > button[aria-checked="true"] .qm-preset-led': {
     background: 'var(--lcd)',
     boxShadow: 'var(--lcd-glow), 0 0 5px var(--lcd)',
     ...POWER,
   },
-  '& > button:active': { transform: 'translateY(1px)' },
-  '& > button:focus-visible': { boxShadow: `var(--key-edge), ${RIM}` },
-  '& > button[aria-checked="true"]:focus-visible': {
-    boxShadow: `var(--key-pressed-edge), ${RIM}`,
+  '& > button:hover': { color: 'var(--foreground)' },
+  '& > button:active': {
+    transform: 'translateY(1px)',
+    background: 'var(--key-pressed)',
+    boxShadow: 'var(--key-pressed-edge)',
   },
+  '& > button:focus-visible': { boxShadow: `var(--key-edge), ${RIM}` },
 })
 
-/* A one-shot action is a function key with its name printed under it. */
+/* Save is a bank of tall transport keys in one well, like a tape deck's:
+   each key carries its glyph and prints its name on its own face. */
+export const BANK = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(112px, 1fr))',
+  gap: '4px',
+  margin: '4px 6px 6px',
+  padding: '5px',
+  borderRadius: '12px',
+  background: 'var(--glass)',
+  boxShadow: 'var(--glass-edge)',
+  '& > button': {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: '14px',
+    minHeight: '84px',
+    padding: '10px 12px 9px',
+    border: '0',
+    borderRadius: '8px',
+    background: 'var(--key)',
+    boxShadow: 'var(--key-edge)',
+    color: 'var(--foreground)',
+    font: 'inherit',
+    fontSize: 'var(--type-13)',
+    lineHeight: 'var(--quorum-line-heights-dense)',
+    textAlign: 'left',
+    cursor: 'pointer',
+    outline: 'none',
+    transition: 'transform 90ms var(--ease-out), box-shadow 120ms var(--ease-out)',
+  },
+  '& .qm-bank-glyph': {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    color: 'var(--muted-foreground)',
+  },
+  /* A dim indicator in the key's corner that flashes when it is pressed. */
+  '& .qm-bank-led': {
+    width: '5px',
+    height: '5px',
+    borderRadius: '50%',
+    background: 'color-mix(in oklab, var(--foreground) 16%, transparent)',
+    transition: 'background-color 200ms var(--ease-out), box-shadow 200ms var(--ease-out)',
+  },
+  '& > button:hover .qm-bank-glyph': { color: 'var(--foreground)' },
+  '& > button:active': {
+    transform: 'translateY(2px)',
+    background: 'var(--key-pressed)',
+    boxShadow: 'var(--key-pressed-edge)',
+  },
+  '& > button:active .qm-bank-led': {
+    background: 'var(--lcd)',
+    boxShadow: 'var(--lcd-glow), 0 0 5px var(--lcd)',
+    transitionDuration: '0ms',
+  },
+  '& > button:focus-visible': { boxShadow: `var(--key-edge), ${RIM}` },
+  '@media (prefers-reduced-motion: reduce)': { '& > button': { transition: 'none' } },
+})
+
+/* A one-shot action is a row that ends in a function key: pressing
+   anywhere on the row presses the key. */
 export const FKEY = css({
-  padding: '0',
-  border: '0',
-  background: 'transparent',
-  color: 'var(--foreground)',
-  font: 'inherit',
-  cursor: 'pointer',
-  outline: 'none',
+  '&&': { cursor: 'pointer', outline: 'none' },
+  '& .qm-setting-label': { cursor: 'pointer' },
   '& .qm-fkey-cap': {
     display: 'grid',
     placeItems: 'center',
-    width: '52px',
-    height: '40px',
-    borderRadius: '9px',
+    flexShrink: '0',
+    width: '44px',
+    height: '32px',
+    borderRadius: '8px',
     background: 'var(--key)',
     boxShadow: 'var(--key-edge)',
-    transition: 'transform 90ms var(--ease-out), box-shadow 120ms var(--ease-out)',
+    color: 'var(--muted-foreground)',
+    transition:
+      'transform 90ms var(--ease-out), box-shadow 120ms var(--ease-out), color 120ms var(--ease-out)',
   },
+  '&:hover .qm-fkey-cap': { color: 'var(--foreground)' },
   '&:active .qm-fkey-cap': {
     transform: 'translateY(1px)',
     background: 'var(--key-pressed)',
     boxShadow: 'var(--key-pressed-edge)',
   },
-  '&:focus-visible .qm-fkey-cap': { boxShadow: `var(--key-edge), ${RIM}` },
-  '&:focus-visible .qm-cell-label': { color: 'var(--foreground)' },
+  '&:focus-visible .qm-fkey-cap': {
+    boxShadow: `var(--key-edge), ${RIM}`,
+    color: 'var(--foreground)',
+  },
+  '&:disabled': { cursor: 'default' },
 })
 
 /* Connecting */

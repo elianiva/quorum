@@ -249,26 +249,6 @@ const peek = (
     )
 }
 
-/* The big demo board behind the menu. Pixi loads after the menu paints. */
-export const Backdrop = Mount.make(
-  'TitleBackdrop',
-  { args: { locale: Locale } },
-  (node: HTMLElement, { locale }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        yield* Effect.acquireRelease(
-          Effect.promise(() =>
-            import('./backdrop-board.ts')
-              .then((module) => module.runBackdrop(node, locale))
-              .catch(() => () => undefined),
-          ),
-          (stop) => Effect.sync(stop),
-        )
-        return yield* Effect.never
-      }),
-    ).pipe(Effect.as(Component.noop)),
-)
-
 const screen = (
   h: H<TitleMessage>,
   model: TitleModel,
@@ -561,7 +541,12 @@ export const MenuDriver = Mount.make('TitleMenuDriver', {}, (element: HTMLElemen
             play('hover', pitchOf(line))
           }
           const onClick = (event: Event) => {
-            if (event.target instanceof Element && event.target.closest('button')) play('choose')
+            if (!(event.target instanceof Element)) return
+            /* A rocker still shows the state it is leaving when the click lands. */
+            const rocker = event.target.closest('[role="switch"]')
+            if (rocker)
+              play(rocker.getAttribute('aria-checked') === 'true' ? 'switchOff' : 'switchOn')
+            else if (event.target.closest('button')) play('choose')
           }
           window.addEventListener('keydown', onKeyDown, true)
           element.addEventListener('pointermove', onPointerMove)
@@ -1007,11 +992,7 @@ export const TitlePage = Html.component({
     const page = pageOf(model, menu)
     return h.div.class(STAGE).children(
       h.main.class(cx('title-screen', S.ROOT)).children(
-        h.div
-          .key('backdrop')
-          .class(S.BACKDROP)
-          .attr('aria-hidden', 'true')
-          .onMount(Backdrop({ locale: model.prefs.locale })),
+        h.div.key('backdrop').class(S.BACKDROP).attr('aria-hidden', 'true').children(),
         h.div
           .key('frame')
           .class(S.FRAME)

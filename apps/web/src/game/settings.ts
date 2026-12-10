@@ -1,39 +1,87 @@
 import { ArrowUpRight, ClipboardPaste, Copy, Download, Upload, type IconNode } from 'lucide'
+import type { Locale } from '@/i18n/index.ts'
 import type { Messages } from '@/i18n/messages.ts'
-import { PRIVACY_URL } from '@/platform/analytics.ts'
-import { Message } from './message.ts'
-import type { Model, Prefs, SettingsSection } from './model.ts'
+import type { Prefs } from './prefs-schema.ts'
 import { PrefsMessage } from './prefs.ts'
 
-export type Setting =
-  | Readonly<{ kind: 'volume'; id: 'volume' | 'music'; label: string; value: number }>
-  | Readonly<{ kind: 'toggle'; id: string; label: string; isOn: boolean; message: Message }>
-  | Readonly<{ kind: 'language'; label: string }>
-  | Readonly<{ kind: 'action'; id: string; label: string; glyph: IconNode; message: Message }>
+/* One setting, with the message each of its controls sends. The title
+   screen and a game draw the same rows with their own messages. */
+export type Setting<Msg> =
+  | Readonly<{
+      kind: 'level'
+      id: 'volume' | 'music'
+      label: string
+      value: number
+      isDisabled: boolean
+      change: (level: number) => Msg
+    }>
+  | Readonly<{ kind: 'toggle'; id: string; label: string; isOn: boolean; message: Msg }>
+  | Readonly<{ kind: 'language'; locale: Locale; choose: (locale: Locale) => Msg }>
+  | Readonly<{
+      kind: 'action'
+      id: string
+      label: string
+      glyph: IconNode
+      message: Msg | null
+    }>
 
-export type SettingSection = Readonly<{
-  id: SettingsSection
+export type SettingSection<Msg> = Readonly<{
+  id: string
   label: string
-  rows: ReadonlyArray<Setting>
+  /* Its actions are one bank of keys instead of rows. */
+  bank?: boolean
+  rows: ReadonlyArray<Setting<Msg>>
 }>
 
-export const settingsSections = (model: Model, t: Messages): ReadonlyArray<SettingSection> => {
-  const prefs: Prefs = model.prefs
-  const changed = (message: PrefsMessage): Message => Message.PrefsChanged({ message })
-  const toggle = (id: string, label: string, isOn: boolean, message: PrefsMessage): Setting => ({
+/* The messages that are not a change to the prefs. */
+export type SettingMessages<Msg> = Readonly<{
+  pref: (message: PrefsMessage) => Msg
+  privacy: Msg
+  saveExported: Msg
+  saveDownloaded: Msg
+  saveFile: Msg
+  savePaste: Msg
+  stateCopied: Msg
+}>
+
+export const settingsSections = <Msg>(
+  prefs: Prefs,
+  t: Messages,
+  on: SettingMessages<Msg>,
+): ReadonlyArray<SettingSection<Msg>> => {
+  const toggle = (
+    id: string,
+    label: string,
+    isOn: boolean,
+    message: PrefsMessage,
+  ): Setting<Msg> => ({
     kind: 'toggle',
     id,
     label,
     isOn,
-    message: changed(message),
+    message: on.pref(message),
   })
   return [
     {
       id: 'sound',
       label: t.panels.sound,
       rows: [
-        { kind: 'volume', id: 'volume', label: t.panels.volume, value: prefs.volume },
-        { kind: 'volume', id: 'music', label: t.panels.music, value: prefs.music },
+        {
+          kind: 'level',
+          id: 'volume',
+          label: t.panels.volume,
+          value: prefs.volume,
+          isDisabled: prefs.muted,
+          change: (volume) => on.pref(PrefsMessage.VolumeChanged({ volume })),
+        },
+        {
+          kind: 'level',
+          id: 'music',
+          label: t.panels.music,
+          value: prefs.music,
+          isDisabled: prefs.muted,
+          change: (music) => on.pref(PrefsMessage.MusicChanged({ music })),
+        },
         toggle('mute', t.panels.muteSoundM, prefs.muted, PrefsMessage.MuteToggled()),
       ],
     },
@@ -72,7 +120,6 @@ export const settingsSections = (model: Model, t: Messages): ReadonlyArray<Setti
         ),
         toggle('text', t.panels.textAt150, prefs.text === 'large', PrefsMessage.TextToggled()),
         toggle('theme', t.panels.darkMode, prefs.theme === 'dark', PrefsMessage.ThemeToggled()),
-        { kind: 'language', label: t.panels.language },
       ],
     },
     {
@@ -96,48 +143,60 @@ export const settingsSections = (model: Model, t: Messages): ReadonlyArray<Setti
           id: 'privacy-policy',
           label: t.panels.privacyPolicy,
           glyph: ArrowUpRight,
-          message: Message.ClickedLink({ url: PRIVACY_URL, external: true }),
+          message: on.privacy,
+        },
+      ],
+    },
+    {
+      id: 'language',
+      label: t.panels.language,
+      rows: [
+        {
+          kind: 'language',
+          locale: prefs.locale,
+          choose: (locale) => on.pref(PrefsMessage.LocaleChosen({ locale })),
         },
       ],
     },
     {
       id: 'save',
       label: t.panels.save,
+      bank: true,
       rows: [
         {
           kind: 'action',
           id: 'save-export',
           label: t.panels.copySaveAsText,
           glyph: Copy,
-          message: Message.SaveExported(),
+          message: on.saveExported,
         },
         {
           kind: 'action',
           id: 'save-download',
           label: t.panels.downloadSaveFile,
           glyph: Download,
-          message: Message.SaveDownloaded(),
+          message: on.saveDownloaded,
         },
         {
           kind: 'action',
           id: 'save-file',
           label: t.panels.importSaveFile,
           glyph: Upload,
-          message: Message.SaveFileAsked(),
+          message: on.saveFile,
         },
         {
           kind: 'action',
           id: 'save-paste',
           label: t.panels.pasteASave,
           glyph: ClipboardPaste,
-          message: Message.SaveImportAsked(),
+          message: on.savePaste,
         },
         {
           kind: 'action',
           id: 'copy-state',
           label: t.panels.copyStateAsJSON,
           glyph: Copy,
-          message: Message.StateCopied(),
+          message: on.stateCopied,
         },
       ],
     },

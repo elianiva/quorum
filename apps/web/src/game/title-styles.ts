@@ -54,36 +54,23 @@ export const FRAME = css({
   position: 'absolute',
   inset: '0',
   display: 'grid',
-  gridTemplateRows: 'auto minmax(0, 1fr) auto',
+  gridTemplateRows: 'minmax(0, 1fr)',
   padding:
     'max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))',
+  /* On a phone the main menu is the whole screen, edge to edge. */
+  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+    '&:has(.qm-deck[data-depth="0"])': { padding: '0' },
+  },
 })
 
-export const BAR = css({
+/* The links out of the menu: icons only, at the start of the foot's row. */
+export const TOOLS = css({
   display: 'flex',
   alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '12px',
-  minHeight: '44px',
+  gap: '2px',
+  marginRight: 'auto',
+  marginLeft: '-6px',
 })
-
-export const TOOLS = css({ display: 'flex', alignItems: 'center', gap: '2px' })
-
-/* The install offer: a tool and its dismiss, no louder than the toolbar. */
-export const INSTALL = css({
-  display: 'flex',
-  alignItems: 'center',
-  gap: '0',
-  '& > :last-child': { minWidth: '28px', paddingInline: '4px' },
-  animation: 'qm-fade 200ms var(--ease-out) 400ms both',
-})
-
-export const DOCK_TOOLS = cx(
-  TOOLS,
-  css({
-    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { justifyContent: 'space-between' },
-  }),
-)
 
 export const TOOL = css({
   display: 'inline-flex',
@@ -110,49 +97,46 @@ export const TOOL = css({
   '@media (pointer: coarse), (max-width: 900px)': { minWidth: '44px', height: '44px' },
 })
 
-export const TOOL_LABEL = cx(
-  'qm-tool-label',
-  css({ '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { display: 'none' } }),
-)
-
-export const BUILD = css({
-  fontFamily: 'var(--mono)',
-  fontVariantNumeric: 'tabular-nums',
-  fontSize: 'var(--type-11)',
+/* The foot of the menu, under a rule: one row of links, build and time,
+   then the disclaimer as fine print. On a phone it sits at the bottom of the
+   screen. */
+export const MENU_FOOT = css({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '2px',
+  marginTop: '4px',
+  paddingTop: '6px',
+  borderTop: '1px solid var(--hairline-soft)',
+  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { marginTop: 'auto' },
 })
 
-export const DOCK = css({
-  display: 'grid',
-  gridTemplateColumns: 'auto minmax(0, 1fr) auto',
-  alignItems: 'center',
-  gap: '16px',
-  minHeight: '44px',
-  paddingTop: '8px',
-  borderTop: '1px solid var(--hairline-soft)',
-  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
-    gridTemplateColumns: '1fr',
-    justifyItems: 'stretch',
-    '& .qm-tool-label': { display: 'inline' },
+export const DISCLAIMER = css({
+  color: 'var(--muted-foreground)',
+  fontSize: 'var(--type-10-5)',
+  lineHeight: '1.45',
+  opacity: '0.8',
+  textDecoration: 'none',
+  '&:hover': { color: 'var(--foreground)', opacity: '1', textDecoration: 'underline' },
+  '&:focus-visible': {
+    outline: '2px solid var(--foreground)',
+    outlineOffset: '2px',
+    borderRadius: '4px',
   },
 })
 
-export const KEYS = css({
+/* The links, the build and the time, on one row. */
+export const META = css({
   display: 'flex',
-  gap: '14px',
+  alignItems: 'center',
+  gap: '10px',
   color: 'var(--muted-foreground)',
-  fontSize: 'var(--type-11-5)',
-  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { display: 'none' },
+  fontFamily: 'var(--mono)',
+  fontSize: 'var(--type-11)',
+  fontVariantNumeric: 'tabular-nums',
 })
 
-export const KEY = css({ display: 'inline-flex', alignItems: 'center', gap: '6px' })
-
-export const DISCLAIMER = css({
-  justifySelf: 'center',
-  overflow: 'hidden',
-  color: 'var(--muted-foreground)',
-  fontSize: 'var(--type-11)',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
+export const BUILD = css({
+  color: 'inherit',
   textDecoration: 'none',
   '&:hover': { color: 'var(--foreground)', textDecoration: 'underline' },
   '&:focus-visible': {
@@ -160,18 +144,9 @@ export const DISCLAIMER = css({
     outlineOffset: '2px',
     borderRadius: '4px',
   },
-  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { display: 'none' },
 })
 
-export const CLOCK = css({
-  minWidth: '46px',
-  paddingLeft: '6px',
-  color: 'var(--foreground)',
-  fontFamily: 'var(--mono)',
-  fontSize: 'var(--type-12)',
-  fontVariantNumeric: 'tabular-nums',
-  textAlign: 'right',
-})
+export const CLOCK = css({ color: 'var(--foreground)' })
 
 /* Device materials: one molded shell per theme. Light is pale plastic with
    soft wells pressed into it; dark is graphite with deep wells. Displays
@@ -297,6 +272,9 @@ export const PAGE = cx(
     '&.is-main.is-under, &.is-main.is-under :is(.qm-menu, .qm-mark path)': {
       animation: 'none',
     },
+    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+      '&.is-main': { display: 'flex', flexGrow: '1', marginBlock: '0' },
+    },
   }),
 )
 
@@ -401,6 +379,7 @@ export const CONSOLE = cx(
     justifyContent: 'center',
     width: '100%',
     padding: '12px 0 16px',
+    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { flex: '1', padding: '0' },
   }),
 )
 
@@ -441,14 +420,26 @@ export const MENU = cx(
     display: 'flex',
     flexDirection: 'column',
     gap: '8px',
-    width: 'min(380px, 100%)',
-    padding: '14px',
+    width: 'min(460px, 100%)',
+    padding: '16px',
     borderRadius: 'var(--radius-2xl)',
     background: 'var(--card)',
     boxShadow: 'var(--elev-card)',
     animation: 'qm-rise 420ms var(--ease-out) both',
     '@media (prefers-reduced-motion: reduce)': { animationName: 'qm-fade' },
     ':root[data-motion="reduce"] &': { animationName: 'qm-fade' },
+    /* On a phone the column is the screen: no card, and its content keeps
+       the card's width in the middle of a wider one. */
+    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+      width: '100%',
+      paddingTop: 'max(14px, env(safe-area-inset-top))',
+      paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
+      paddingLeft: 'max(16px, env(safe-area-inset-left), calc((100% - 460px) / 2))',
+      paddingRight: 'max(16px, env(safe-area-inset-right), calc((100% - 460px) / 2))',
+      borderRadius: '0',
+      boxShadow: 'none',
+      animationName: 'qm-fade',
+    },
   }),
 )
 

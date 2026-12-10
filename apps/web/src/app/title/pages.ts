@@ -4,7 +4,10 @@ import type { H } from 'effect/ui/html/Html'
 import { css, cx } from '@quorum/styled-system/css'
 import {
   ArrowLeft,
+  BookOpen,
+  Coffee,
   FlaskConical,
+  MessageSquare,
   Gem,
   Target,
   Trophy,
@@ -47,6 +50,9 @@ import { savesOf } from '../../game/saves-machine.ts'
 import { LOGOS, logoOf, type LogoId } from '../../game/logos.ts'
 import { pwaInstalled, pwaInstallable } from '../../game/pwa-machine.ts'
 import { browserFamilyOf, onIos } from '../../platform/pwa.ts'
+import { DISCLAIMER_URL, SOURCE_URL, WIKI_URL } from '../../platform/analytics.ts'
+import { siGithub } from 'simple-icons'
+import { WallClock } from './Splash.ts'
 import { localized, type Messages } from '../../i18n/messages.ts'
 import * as S from '../../game/title-styles.ts'
 import { PrefsMessage } from '../../game/prefs.ts'
@@ -333,6 +339,85 @@ const entry = (h: H<TitleMessage>, r: Entry, hotkey: number): View.Content<Title
       h.kbd.class(cx(kbdClass, 'qm-entry-key')).attr('aria-hidden', 'true').children(`${hotkey}`),
     )
 
+const external = (h: H<TitleMessage>, href: string, label: string) =>
+  h.a
+    .attr('href', href)
+    .attr('target', '_blank')
+    .attr('rel', 'noreferrer noopener')
+    .attr('aria-label', label)
+    .attr('title', label)
+
+const githubMark = (h: H<TitleMessage>): View.Content<TitleMessage> =>
+  h.svg
+    .class(S.ICON)
+    .attr('viewBox', '0 0 24 24')
+    .attr('fill', 'currentColor')
+    .attr('aria-hidden', 'true')
+    .children(h.path.attr('d', siGithub.path).children())
+
+/* The foot of the column: one row of links out, with the build and the
+   time at its end, and the disclaimer as fine print under it. A browser that
+   cannot prompt to install gets its own instructions as a notice. */
+const menuFoot = (
+  h: H<TitleMessage>,
+  model: TitleModel,
+  t: Messages,
+): View.Content<TitleMessage> => {
+  const release: string | undefined = import.meta.env.VITE_SENTRY_RELEASE
+  const build = release === undefined || release === '' ? 'dev' : release.slice(0, 7)
+  const offer =
+    !pwaInstalled(model.pwa) &&
+    !model.prefs.pwaPromptSeen &&
+    savesOf(model.saves).companies.length > 0
+  const help = onIos()
+    ? `${t.pwa.installHelp[browserFamilyOf()]} ${t.pwa.moveNote}`
+    : t.pwa.installHelp[browserFamilyOf()]
+  return h.footer.class(S.MENU_FOOT).children(
+    h.div.class(S.META).children(
+      h.div.class(S.TOOLS).children(
+        external(h, WIKI_URL, t.title.wiki).class(S.TOOL).children(glyph(BookOpen, h)),
+        external(h, `${SOURCE_URL}/issues`, t.title.feedback)
+          .class(S.TOOL)
+          .children(glyph(MessageSquare, h)),
+        external(h, 'https://ko-fi.com/elianiva', t.title.supportOnKofi)
+          .class(S.TOOL)
+          .children(glyph(Coffee, h)),
+        external(h, SOURCE_URL, t.title.openSourceOnGitHub).class(S.TOOL).children(githubMark(h)),
+        offer
+          ? h.button
+              .class(S.TOOL)
+              .attr('type', 'button')
+              .attr('aria-label', t.pwa.installQuorum)
+              .attr('title', pwaInstallable(model.pwa) ? t.pwa.installPrompt : help)
+              .on('click', () =>
+                pwaInstallable(model.pwa)
+                  ? TitleMessage.PwaInstallChosen()
+                  : TitleMessage.Noticed({ message: help }),
+              )
+              .children(glyph(Download, h))
+          : null,
+      ),
+      external(
+        h,
+        build === 'dev' ? SOURCE_URL : `${SOURCE_URL}/commit/${release}`,
+        `${t.title.build} ${build}`,
+      )
+        .class(S.BUILD)
+        .children(build),
+      h.span
+        .class(S.CLOCK)
+        .onMount(WallClock({ locale: model.prefs.locale }))
+        .children('--:--'),
+    ),
+    h.a
+      .class(S.DISCLAIMER)
+      .attr('href', DISCLAIMER_URL)
+      .attr('target', '_blank')
+      .attr('rel', 'noreferrer noopener')
+      .children(t.title.quorumIsAGameAndSimplifies),
+  )
+}
+
 /* The main menu, as Factorio draws it: the world behind, one framed column
    in front. The wordmark, the save you play on, the one key that plays, and
    a button for every page. */
@@ -441,6 +526,7 @@ export const mainPage = (
         h.div
           .class(cx(S.ENTRIES, 'is-pairs'))
           .children(...files.map((it, at) => entry(h, it, modes.length + at + 1))),
+        menuFoot(h, model, t),
       ),
   )
 }

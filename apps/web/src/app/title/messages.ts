@@ -81,7 +81,6 @@ export const TitleMessage = UiSchema.TaggedEnum({
 
   PwaInstallChosen: {},
   PwaInstallOutcome: { outcome: Schema.Literals(['accepted', 'dismissed', 'unavailable']) },
-  PwaPromptDismissed: {},
 
   Noticed: { message: Schema.String },
   NoticeCleared: { message: Schema.String },

@@ -1,10 +1,9 @@
 import { Command, Component, Mount, Router, Subscription } from 'effect/ui'
 import type { View } from 'effect/ui'
-import { Html } from 'effect/ui/html'
 import type { H } from 'effect/ui/html/Html'
+import { Html } from 'effect/ui/html'
 import { Effect, Queue, Result, Schema, Stream } from 'effect'
 import { cx, css } from '@quorum/styled-system/css'
-import { kbdClass } from '@quorum/ui/primitives/kbd'
 import {
   buyPerk,
   chooseVenture,
@@ -16,23 +15,19 @@ import {
 import { foundCompany } from '@quorum/simulation/founding'
 import { preseedGame } from '@quorum/simulation/company'
 import { solveFlow } from '@quorum/simulation/solve'
-import { BookOpen, Coffee, Download, MessageSquare, X } from 'lucide'
-import { siGithub } from 'simple-icons'
 import { copyIn } from '../../i18n/messages.ts'
 import { refusalIn } from '../../i18n/refusal.ts'
-import { Locale } from '../../i18n/index.ts'
 import { fileOf, fileFor, newSaveId, withFile, MAX_COMPANY_NAME, nameOr } from '../../game/saves.ts'
 import { Game } from '@quorum/simulation/state'
 import { savesOf } from '../../game/saves-machine.ts'
 import { companyStarted } from '../../game/telemetry.ts'
-import { pwaInstallable, pwaInstalled, pwaStep } from '../../game/pwa-machine.ts'
+import { pwaStep } from '../../game/pwa-machine.ts'
 import { step as confirmDeleteStep } from '../../game/confirm-delete-machine.ts'
 import { volumeIn } from '../../game/prefs-schema.ts'
-import { DISCLAIMER_URL, SOURCE_URL, WIKI_URL, begin } from '../../platform/analytics.ts'
-import { browserFamilyOf, onIos, watchPwa } from '../../platform/pwa.ts'
+import { begin } from '../../platform/analytics.ts'
+import { watchPwa } from '../../platform/pwa.ts'
 import * as S from '../../game/title-styles.ts'
 import { AppRoute } from '../routes.ts'
-import { icon } from '../ui/icon.ts'
 import { play } from '../../game/sound.ts'
 import {
   ApplySettings,
@@ -74,7 +69,6 @@ import {
   type Page,
 } from './pages.ts'
 import { SheetDeck } from './deck.ts'
-import { WallClock } from './Splash.ts'
 
 const STAGE = css({
   height: '100dvh',
@@ -84,140 +78,6 @@ const STAGE = css({
   color: 'foreground',
   userSelect: 'none',
 })
-
-const githubMark = <Msg>(h: H<Msg>): View.Content<Msg> =>
-  h.svg
-    .class(css({ width: '16px', height: '16px', flexShrink: '0' }))
-    .attr('viewBox', '0 0 24 24')
-    .attr('fill', 'currentColor')
-    .attr('aria-hidden', 'true')
-    .children(h.path.attr('d', siGithub.path).children())
-
-/* A quiet offer to install, beside the toolbar rather than in the menu. A
-   browser that cannot prompt gets its own instructions as a notice. */
-const install = (
-  h: H<TitleMessage>,
-  t: ReturnType<typeof copyIn>,
-  model: TitleModel,
-): View.Content<TitleMessage> => {
-  if (pwaInstalled(model.pwa) || model.prefs.pwaPromptSeen) return h.span.children()
-  if (savesOf(model.saves).companies.length === 0) return h.span.children()
-  const help = onIos()
-    ? `${t.pwa.installHelp[browserFamilyOf()]} ${t.pwa.moveNote}`
-    : t.pwa.installHelp[browserFamilyOf()]
-  return h.div.class(S.INSTALL).children(
-    h.button
-      .class(cx(S.TOOL, 'is-wide'))
-      .attr('type', 'button')
-      .attr('title', pwaInstallable(model.pwa) ? t.pwa.installPrompt : help)
-      .on('click', () =>
-        pwaInstallable(model.pwa)
-          ? TitleMessage.PwaInstallChosen()
-          : TitleMessage.Noticed({ message: help }),
-      )
-      .children(icon(h, Download, S.ICON), h.span.children(t.pwa.installQuorum)),
-    h.button
-      .class(S.TOOL)
-      .attr('type', 'button')
-      .attr('aria-label', t.pwa.notNow)
-      .attr('title', t.pwa.notNow)
-      .on('click', () => TitleMessage.PwaPromptDismissed())
-      .children(icon(h, X, S.ICON)),
-  )
-}
-
-const toolbar = (
-  h: H<TitleMessage>,
-  t: ReturnType<typeof copyIn>,
-  model: TitleModel,
-): View.Content<TitleMessage> => {
-  const release: string | undefined = import.meta.env.VITE_SENTRY_RELEASE
-  const build = release === undefined || release === '' ? 'dev' : release.slice(0, 7)
-  const tools: ReadonlyArray<View.Content<TitleMessage>> = [
-    h.a
-      .class(cx(S.TOOL, 'is-wide'))
-      .attr('href', build === 'dev' ? SOURCE_URL : `${SOURCE_URL}/commit/${release}`)
-      .attr('target', '_blank')
-      .attr('rel', 'noreferrer noopener')
-      .attr('aria-label', `${t.title.build} ${build}`)
-      .attr('title', `${t.title.build} ${build}`)
-      .children(h.span.class(S.BUILD).children(build)),
-    h.a
-      .class(cx(S.TOOL, 'is-wide'))
-      .attr('href', `${SOURCE_URL}/issues`)
-      .attr('target', '_blank')
-      .attr('rel', 'noreferrer noopener')
-      .attr('aria-label', t.title.feedback)
-      .attr('title', t.title.feedback)
-      .children(
-        icon(h, MessageSquare, S.ICON),
-        h.span.class(S.TOOL_LABEL).children(t.title.feedback),
-      ),
-    h.a
-      .class(S.TOOL)
-      .attr('href', 'https://ko-fi.com/elianiva')
-      .attr('target', '_blank')
-      .attr('rel', 'noreferrer noopener')
-      .attr('aria-label', t.title.supportOnKofi)
-      .attr('title', t.title.supportOnKofi)
-      .children(icon(h, Coffee, S.ICON)),
-    h.a
-      .class(S.TOOL)
-      .attr('href', SOURCE_URL)
-      .attr('target', '_blank')
-      .attr('rel', 'noreferrer noopener')
-      .attr('aria-label', t.title.openSourceOnGitHub)
-      .attr('title', t.title.openSourceOnGitHub)
-      .children(githubMark(h)),
-  ]
-  return h.header.class(S.BAR).children(
-    install(h, t, model),
-    h.nav
-      .class(S.TOOLS)
-      .attr('aria-label', t.title.taskbar)
-      .children(...tools),
-  )
-}
-
-const dock = (
-  h: H<TitleMessage>,
-  t: ReturnType<typeof copyIn>,
-  locale: Locale,
-  page: Page,
-): View.Content<TitleMessage> => {
-  const keys: ReadonlyArray<readonly [string, string]> = [
-    ['↑↓', t.title.select],
-    [t.title.enter, t.title.open],
-    ...(page === 'main' ? [] : ([[t.title.esc, t.title.back]] as const)),
-  ]
-  return h.footer.class(S.DOCK).children(
-    h.div
-      .class(S.KEYS)
-      .attr('aria-hidden', 'true')
-      .children(
-        ...keys.map(([key, label]) =>
-          h.span.class(S.KEY).children(h.kbd.class(kbdClass).children(key), h.span.children(label)),
-        ),
-      ),
-    h.a
-      .class(S.DISCLAIMER)
-      .attr('href', DISCLAIMER_URL)
-      .attr('target', '_blank')
-      .attr('rel', 'noreferrer noopener')
-      .children(t.title.quorumIsAGameAndSimplifies),
-    h.nav.class(S.DOCK_TOOLS).children(
-      h.a
-        .class(cx(S.TOOL, 'is-wide'))
-        .attr('href', WIKI_URL)
-        .attr('target', '_blank')
-        .attr('rel', 'noreferrer noopener')
-        .attr('aria-label', t.title.wiki)
-        .attr('title', t.title.wiki)
-        .children(icon(h, BookOpen, S.ICON), h.span.class(S.TOOL_LABEL).children(t.title.wiki)),
-      h.span.class(S.CLOCK).onMount(WallClock({ locale })).children('--:--'),
-    ),
-  )
-}
 
 /* A parent page on the deck, folded to a tab. Clicking it goes back to that
    page; the nearest tab is also what Escape presses. */
@@ -962,11 +822,6 @@ export const TitlePage = Html.component({
       }).run(WritePrefs.make({ prefs }))
     },
 
-    PwaPromptDismissed: ($) => {
-      const prefs = { ...$.model.prefs, pwaPromptSeen: true }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }))
-    },
-
     Noticed: ($, { message }) => $.evolve({ notice: message }).run(ClearNotice.make({ message })),
 
     NoticeCleared: ($, { message }) =>
@@ -1003,7 +858,6 @@ export const TitlePage = Html.component({
   view: (h, model) => {
     const t = copyIn(model.prefs.locale)
     const menu = h.props.menu
-    const page = pageOf(model, menu)
     return h.div.class(STAGE).children(
       h.main.class(cx('title-screen', S.ROOT)).children(
         h.div.key('backdrop').class(S.BACKDROP).attr('aria-hidden', 'true').children(),
@@ -1011,11 +865,7 @@ export const TitlePage = Html.component({
           .key('frame')
           .class(S.FRAME)
           .onMount(MenuDriver({}))
-          .children(
-            toolbar(h, t, model),
-            screen(h, model, t, menu),
-            dock(h, t, model.prefs.locale, page),
-          ),
+          .children(screen(h, model, t, menu)),
       ),
     )
   },

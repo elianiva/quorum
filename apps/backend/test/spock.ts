@@ -3,8 +3,9 @@
 // nothing from that app. A line is one step: the model's action name and arguments, and what the
 // code can see of the state after it. The first line is the initial state. Lines without an
 // action are any step or none.
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { availableParallelism } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -24,6 +25,16 @@ const spock = join(
 )
 const verification = fileURLToPath(new URL('../../web/verification/', import.meta.url))
 
+const argsOf = (file: string, model: string): ReadonlyArray<string> => [
+  'trace',
+  join(verification, file),
+  '-',
+  '--model',
+  model,
+]
+const inputOf = (lines: ReadonlyArray<TraceLine>): string =>
+  lines.map((line) => JSON.stringify(line)).join('\n') + '\n'
+
 /** Null when the run is a behavior of `model` in `apps/web/verification/<file>`, else spock's report. */
 export const traceRefusal = (
   file: string,
@@ -31,15 +42,39 @@ export const traceRefusal = (
   lines: ReadonlyArray<TraceLine>,
 ): string | null => {
   try {
-    execFileSync(spock, ['trace', join(verification, file), '-', '--model', model], {
-      input: lines.map((line) => JSON.stringify(line)).join('\n') + '\n',
-      stdio: 'pipe',
-    })
+    execFileSync(spock, argsOf(file, model), { input: inputOf(lines), stdio: 'pipe' })
     return null
   } catch (error) {
     const { stdout, stderr } = error as { stdout?: Buffer; stderr?: Buffer }
     return (stdout?.toString() ?? '') + (stderr?.toString() ?? '') || String(error)
   }
+}
+
+const refusalOf = (file: string, model: string, lines: ReadonlyArray<TraceLine>) =>
+  new Promise<string | null>((resolve) => {
+    const child = execFile(spock, argsOf(file, model), (error, stdout, stderr) =>
+      resolve(error === null ? null : stdout + stderr || String(error)),
+    )
+    child.stdin?.end(inputOf(lines))
+  })
+
+/** `traceRefusal` for many runs, in their order. Each spock call spends most of its time reading
+    the spec, so the runs are checked side by side, one spock per core. */
+export const traceRefusals = async (
+  file: string,
+  model: string,
+  runs: ReadonlyArray<ReadonlyArray<TraceLine>>,
+): Promise<ReadonlyArray<string | null>> => {
+  const refusals: Array<string | null> = []
+  const queue = [...runs.entries()]
+  const worker = async () => {
+    for (let job = queue.shift(); job !== undefined; job = queue.shift()) {
+      const [at, lines] = job
+      refusals[at] = await refusalOf(file, model, lines)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(availableParallelism(), runs.length) }, worker))
+  return refusals
 }
 
 /** A seeded random source in [0, 1), so a failing run can be replayed. */

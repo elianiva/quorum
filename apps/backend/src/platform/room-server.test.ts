@@ -14,7 +14,7 @@ import { Result } from 'effect'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { newGame } from '@quorum/simulation/company'
 import { SIM_VERSION } from '@quorum/simulation/version'
-import { seeded, traceRefusal, type TraceLine } from '../../test/spock.ts'
+import { seeded, traceRefusals, type TraceLine } from '../../test/spock.ts'
 import {
   apply,
   ballot as ballotOf,
@@ -291,6 +291,7 @@ type Move = (typeof MOVES)[number]
 test('the RoomObject follows room_server.spock through random moves', async () => {
   const seen = new Set<string>()
   const disagreements = new Set<string>()
+  const runs: Array<ReadonlyArray<TraceLine>> = []
   for (let seed = 1; seed <= 60; seed += 1) {
     const random = seeded(seed)
     const pick = <T>(items: ReadonlyArray<T>): T => items[Math.floor(random() * items.length)]!
@@ -427,8 +428,12 @@ test('the RoomObject follows room_server.spock through random moves', async () =
       }
       lines.push({ action, args, state: after })
     }
-    expect(traceRefusal('room_server.spock', 'played', lines), `seed ${seed}`).toBeNull()
+    runs.push(lines)
   }
+  const refusals = await traceRefusals('room_server.spock', 'played', runs)
+  expect(
+    refusals.flatMap((refusal, at) => (refusal === null ? [] : [`seed ${at + 1}: ${refusal}`])),
+  ).toEqual([])
   expect([...seen].sort()).toEqual([...new Set(MOVES), 'hand_over'].sort())
   expect([...disagreements]).toEqual([])
 }, 60_000)

@@ -324,6 +324,48 @@ const SOUNDS = {
       bodies: [{ size: 2300, shape: 'plate', material: 'iron', gain: 1 }],
     }),
   ]),
+  /* A rocker paddle snapping over its spring. On, the paddle hits the stop
+     hard and the contact behind it closes a beat later with a bright tick.
+     Off, the contact lets go first and the paddle settles back, softer and
+     lower, so the two read apart without looking. */
+  switchOn: control(12.2, [
+    struck(0, {
+      contact: 0.12,
+      rough: 0.3,
+      gain: 1,
+      bodies: [
+        { size: 1150, shape: 'plate', material: 'plastic', gain: 0.7, span: 0.02 },
+        { size: 420, shape: 'plate', material: 'plastic', gain: 0.6, span: 0.03 },
+      ],
+    }),
+    ...thump(0, 210, 110, 45, 0.35),
+    struck(16, {
+      contact: 0.04,
+      striker: 'steel',
+      ring: 0.02,
+      gain: 0.45,
+      bodies: [{ size: 3100, shape: 'plate', material: 'steel', gain: 1, span: 0.02 }],
+    }),
+  ]),
+  switchOff: control(12.6, [
+    struck(0, {
+      contact: 0.05,
+      striker: 'steel',
+      ring: 0.015,
+      gain: 0.25,
+      bodies: [{ size: 2400, shape: 'plate', material: 'steel', gain: 1, span: 0.02 }],
+    }),
+    struck(12, {
+      contact: 0.3,
+      rough: 0.15,
+      gain: 0.85,
+      bodies: [
+        { size: 760, shape: 'plate', material: 'plastic', gain: 0.7, span: 0.03 },
+        { size: 290, shape: 'plate', material: 'plastic', gain: 0.6, span: 0.04 },
+      ],
+    }),
+    ...thump(12, 170, 80, 55, 0.3),
+  ]),
   open: control(-2.0, [
     hiss(0, 5000, 2000, 10, 140, 0.6),
     ...latch(70, 1400, 0.45),

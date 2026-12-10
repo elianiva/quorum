@@ -4,6 +4,8 @@ import type { Message } from './message.ts'
 import { clockPaused, easyMode, placingOf, boardSandbox, type Model, type Tone } from './model.ts'
 import { onBoard } from './route.ts'
 import type { Sound } from './sound.ts'
+import type { PrefsMessage } from './prefs.ts'
+import type { Prefs } from './prefs-schema.ts'
 
 export type Cue = Readonly<{ sound: Sound; pitch: number; spatial: boolean }>
 
@@ -20,6 +22,19 @@ const step = (semitones: number): number => 2 ** (semitones / 12)
 const SPEED_PITCH: Record<number, number> = { 1: 1, 2: step(7), 4: step(12) }
 
 export const BIG_PURCHASE_CASH = 1_000
+
+/* Each rocker in Settings, and whether it is on once the change lands. */
+const SWITCH_ON: Partial<Record<PrefsMessage['_tag'], (prefs: Prefs) => boolean>> = {
+  MuteToggled: (prefs) => prefs.muted,
+  AutoPauseToggled: (prefs) => prefs.autoPause,
+  BlurPauseToggled: (prefs) => prefs.blurPause,
+  EasyModeToggled: (prefs) => prefs.easyMode,
+  AgentAccessToggled: (prefs) => prefs.agentAccess,
+  MotionToggled: (prefs) => prefs.motion === 'reduce',
+  AnalyticsToggled: (prefs) => prefs.analytics,
+  TextToggled: (prefs) => prefs.text === 'large',
+  ThemeToggled: (prefs) => prefs.theme === 'dark',
+}
 
 const gesture = (sound: Sound, pitch = 1): Cue => ({ sound, pitch, spatial: true })
 const event = (sound: Sound): Cue => ({ sound, pitch: 1, spatial: false })
@@ -69,6 +84,11 @@ const gestureCue = (before: Model, message: Message, after: Model): Cue | null =
     case 'MixChosen':
     case 'FullscreenToggled':
       return gesture('toggle')
+    case 'PrefsChanged': {
+      const isOn = SWITCH_ON[message.message._tag]
+      if (isOn === undefined) return null
+      return event(isOn(after.prefs) ? 'switchOn' : 'switchOff')
+    }
     case 'DemandStepped':
       return gesture('tick', message.direction > 0 ? step(4) : step(-3))
     case 'ReplaceBought':

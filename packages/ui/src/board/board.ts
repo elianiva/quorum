@@ -23,6 +23,16 @@ export const zoomBoard = (key: string, direction: 1 | -1): void =>
 
 export const focusBoard = (key: string, nodeId: string): void => controllers.get(key)?.focus(nodeId)
 
+/** Points a board's camera at a world point, held at the host's center, for a board that steers itself. */
+export const aimBoard = (key: string, x: number, y: number, scale: number): void => {
+  const controller = controllers.get(key)
+  if (!controller) return
+  const { clientWidth: w, clientHeight: h } = controller.host
+  controller.world.scale.set(scale)
+  controller.world.position.set(w / 2 - x * scale, h / 2 - y * scale)
+  controller.paint()
+}
+
 export const repaintBoards = (): void => {
   resetPalette()
   for (const controller of controllers.values()) controller.repaint()

@@ -234,6 +234,8 @@ pub struct Catalog {
     pub sandbox_themes: Vec<Name>,
     /// `(sandbox-research …)`: a named list of Research a Sandbox can require.
     pub sandbox_research: Vec<crate::sandbox::SandboxResearch>,
+    /// `(design …)`: the fixed Designs, in declaration order.
+    pub designs: Vec<crate::sandbox::Design>,
 }
 
 /// A state field's `:gate (gzip "Gzip" :lock-all)`: a setting that needs research. Without
@@ -449,6 +451,7 @@ impl Catalog {
         self.sandboxes.extend(other.sandboxes);
         self.sandbox_themes.extend(other.sandbox_themes);
         self.sandbox_research.extend(other.sandbox_research);
+        self.designs.extend(other.designs);
     }
 }
 
@@ -488,6 +491,7 @@ const FORMS: &[&str] = &[
     "sandbox",
     "sandbox-themes",
     "sandbox-research",
+    "design",
 ];
 
 /// A form's keyword arguments, after the head and any positional arguments.
@@ -638,6 +642,11 @@ impl Lower {
             "sandbox" => {
                 if let Some(sandbox) = crate::sandbox::lower_sandbox(form, &mut self.sink) {
                     self.catalog.sandboxes.push(sandbox);
+                }
+            }
+            "design" => {
+                if let Some(design) = crate::sandbox::lower_design(form, &mut self.sink) {
+                    self.catalog.designs.push(design);
                 }
             }
             "sandbox-themes" => {

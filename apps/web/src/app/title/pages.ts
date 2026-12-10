@@ -4,14 +4,21 @@ import type { H } from 'effect/ui/html/Html'
 import { css, cx } from '@quorum/styled-system/css'
 import {
   ArrowUpRight,
+  FlaskConical,
+  Gem,
+  Target,
+  Trophy,
+  Building2,
+  History,
+  Plus,
+  Settings,
   Check,
-  ChevronDown,
-  ChevronLeft,
   ChevronRight,
   ClipboardPaste,
   Copy,
   Download,
   Lock,
+  Play,
   Trash2,
   Upload,
   type IconNode,
@@ -34,7 +41,7 @@ import { levelOf, perkPrice, foundingOf } from '@quorum/simulation/founder'
 import { legacyMultiplier, startEra } from '@quorum/simulation/founding'
 import { SANDBOX_IDS, SANDBOX_THEMES, type SandboxId } from '@quorum/simulation/sandbox-ids'
 import { GUIDED_SUMMARY } from '@quorum/simulation/sandbox-summary'
-import { clock, compact, money, ms } from '@quorum/ui/game/format'
+import { clock, compact } from '@quorum/ui/game/format'
 import { MAX_COMPANY_NAME, nameOr, recent, fileOf, type CompanyFile } from '../../game/saves.ts'
 import { savesOf } from '../../game/saves-machine.ts'
 import { LOGOS, logoOf, type LogoId } from '../../game/logos.ts'
@@ -46,13 +53,16 @@ import { supportedLocales } from '../../i18n/index.ts'
 import * as S from '../../game/title-styles.ts'
 import { buttonClass } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
+import { kbdClass } from '@quorum/ui/primitives/kbd'
 import { TitleMessage, type MenuChoice, type MenuPage } from './messages.ts'
-import type { CurrentCompany, FoundStep, SettingsSection, TitleModel } from './model.ts'
+import type { FoundStep, TitleModel } from './model.ts'
 
-export type Page = MenuPage | 'main' | 'save' | 'setting'
+export type Page = MenuPage | 'main' | 'save'
 
 const CTA = buttonClass('default', 'lg', S.CTA)
 const OUTLINE = buttonClass('outline', 'lg', S.CTA)
+const ENTRY = buttonClass('outline', 'row', S.ENTRY)
+const PLAY = buttonClass('default', 'lg', S.PLAY)
 
 const wordmark = <Msg>(h: H<Msg>): View.Content<Msg> => {
   const glyphs: ReadonlyArray<{ at: number; paths: ReadonlyArray<string> }> = [
@@ -209,6 +219,7 @@ const tile = (
     pick?: 'radio' | 'checkbox' | undefined
     checked?: boolean | undefined
     mark?: View.Content<TitleMessage> | undefined
+    stamp?: string | undefined
   }>,
 ): View.Content<TitleMessage> => {
   const state = r.state ?? 'open'
@@ -246,6 +257,7 @@ const tile = (
     ),
     r.detail === undefined ? null : h.span.class(S.TILE_DETAIL).children(r.detail),
     r.figure === undefined ? null : h.span.class(S.TILE_FIGURE).children(r.figure),
+    r.stamp === undefined ? null : h.span.class(S.STAMP).children(r.stamp),
   )
 }
 
@@ -261,7 +273,7 @@ const section = (
     .children(
       h.h2.class(S.EYEBROW).children(title),
       h.div
-        .class(grid ? S.GRID : S.BUS)
+        .class(grid ? S.GRID : cx(S.BUS, 'is-screen'))
         .attr('data-grid', grid ? '' : undefined)
         .children(...body),
     )
@@ -279,291 +291,152 @@ const notice = (
     ? null
     : h.p.key(`notice-${model.notice}`).class(S.NOTE).attr('role', 'status').children(model.notice)
 
-const clamp = (value: number): number => Math.min(100, Math.max(0, value))
-
-const progressBar = (
-  h: H<TitleMessage>,
-  value: number,
-  label: string,
-): View.Content<TitleMessage> => {
-  const shown = clamp(value)
-  return h.div
-    .class(cx(css({ display: 'flex', flexWrap: 'wrap', gap: '3' }), S.FULL))
-    .attr('role', 'progressbar')
-    .attr('aria-label', label)
-    .attr('aria-valuemin', '0')
-    .attr('aria-valuemax', '100')
-    .attr('aria-valuenow', `${shown}`)
-    .children(
-      h.span
-        .class(css({ fontSize: 'type.14', lineHeight: 'fine', fontWeight: 'medium' }))
-        .children(label),
-      h.span
-        .class(
-          css({
-            color: 'mutedForeground',
-            marginLeft: 'auto',
-            fontSize: 'type.14',
-            lineHeight: 'fine',
-            fontVariantNumeric: 'tabular-nums',
-          }),
-        )
-        .children(`${shown}%`),
-      h.div
-        .class(
-          css({
-            backgroundColor: 'well',
-            boxShadow: 'well',
-            height: '1.5',
-            borderRadius: 'full',
-            position: 'relative',
-            display: 'flex',
-            width: '100%',
-            alignItems: 'center',
-            overflowX: 'hidden',
-          }),
-        )
-        .children(
-          h.div
-            .class(
-              css({
-                layerStyle: 'primaryFill',
-                borderRadius: 'full',
-                boxShadow: 'highlightTop',
-                height: '100%',
-                width: '100%',
-                transitionProperty: 'all',
-                transitionDuration: 'fast',
-                transitionTimingFunction: 'out',
-              }),
-            )
-            .attr('data-slot', 'progress-indicator')
-            .style({ transform: `translateX(-${100 - shown}%)` })
-            .children(),
-        ),
-    )
-}
-
-/* Main page */
+/* Main page: the console */
 
 const lastFile = (model: TitleModel): CompanyFile | null => {
   const index = savesOf(model.saves)
   return fileOf(index, index.lastPlayed)
 }
 
-const vital = (h: H<TitleMessage>, label: string, value: string, extra = '') =>
-  h.div
-    .class(S.VITAL)
+/* The Company's server room, the world behind the menu: a desk in the
+   Garage, and more racks with every Era after it. */
+type Entry = Readonly<{
+  key: string
+  label: string
+  icon: IconNode
+  count?: string | undefined
+  message: TitleMessage
+}>
+
+/* One menu button: its glyph, its name, its count, and the digit that jumps
+   to it. */
+const entry = (h: H<TitleMessage>, r: Entry, hotkey: number): View.Content<TitleMessage> =>
+  h.button
+    .key(r.key)
+    .class(ENTRY)
+    .attr('type', 'button')
+    .attr('data-nav', '')
+    .attr('data-key', r.key)
+    .attr('data-branch', '')
+    .attr('data-hotkey', `${hotkey}`)
+    .attr('aria-keyshortcuts', `${hotkey}`)
+    .on('click', () => r.message)
     .children(
-      h.dt.children(label),
-      h.dd.children(value, extra === '' ? null : h.span.class(S.VITAL_OF).children(extra)),
+      glyph(r.icon, h),
+      h.span.class('qm-entry-name').children(r.label),
+      r.count === undefined ? null : h.span.class('qm-entry-count').children(r.count),
+      h.kbd.class(cx(kbdClass, 'qm-entry-key')).attr('aria-hidden', 'true').children(`${hotkey}`),
     )
 
-const currentOrFile = (
-  model: TitleModel,
-  file: CompanyFile,
-): Readonly<{
-  current: CurrentCompany | null
-  stage: number
-  eraRaiseAt: number
-  apdexTarget: number
-}> => {
-  const current = model.current?.id === file.id ? model.current : null
-  const stage = current?.stage ?? file.stage
-  const era = ERAS[Math.min(stage, ERAS.length - 1)]!
-  return {
-    current,
-    stage,
-    eraRaiseAt: era.raiseAt,
-    apdexTarget: era.apdexTarget,
-  }
-}
-
-const readout = (
-  h: H<TitleMessage>,
-  model: TitleModel,
-  file: CompanyFile,
-  t: Messages,
-): View.Content<TitleMessage> => {
-  const { current, stage, eraRaiseAt, apdexTarget } = currentOrFile(model, file)
-  const eraName = t.catalog.eras[Math.min(stage, t.catalog.eras.length - 1)]?.name ?? ''
-  const time = current?.time ?? file.time
-  const share = current === null ? 0 : Math.round(Math.min(1, current.users / eraRaiseAt) * 100)
-  return h.section
-    .class(S.READOUT)
-    .attr('aria-label', file.name)
-    .children(
-      h.div
-        .class(S.READOUT_HEAD)
-        .children(
-          companyMark(file.logo, S.LOGO, h),
-          h.div
-            .class(S.READOUT_TITLE)
-            .children(
-              h.span.class(S.READOUT_NAME).children(file.name),
-              h.span.class(S.READOUT_ERA).children(`${eraName} · ${clock(time)}`),
-            ),
-        ),
-      current === null
-        ? null
-        : progressBar(
-            h,
-            share,
-            `${compact(current.users)} / ${compact(eraRaiseAt)} ${t.title.users}`,
-          ),
-      current === null
-        ? null
-        : h.dl
-            .class(S.VITALS)
-            .children(
-              vital(h, t.hud.cash, money(current.cash)),
-              vital(h, t.hud.users, compact(current.users)),
-              vital(h, 'Apdex', current.apdex.toFixed(2), ` / ${apdexTarget.toFixed(2)}`),
-              vital(h, t.hud.latency, ms(current.latency)),
-            ),
-      h.button
-        .class(CTA)
-        .attr('type', 'button')
-        .attr('data-nav', '')
-        .attr('data-key', 'continue')
-        .attr('data-first', '')
-        .on('click', () => TitleMessage.Continued())
-        .children(h.span.children(t.title.continueText), glyph(ChevronRight, h)),
-    )
-}
-
-const firstRun = (h: H<TitleMessage>, t: Messages) =>
-  h.section.class(cx(S.READOUT, 'is-empty')).children(
-    h.p.class(S.PITCH).children(t.title.pitch),
-    h.button
-      .class(CTA)
-      .attr('type', 'button')
-      .attr('data-nav', '')
-      .attr('data-key', 'start')
-      .attr('data-first', '')
-      .on('click', () => TitleMessage.CompanyFounded())
-      .children(h.span.children(t.title.playNow), glyph(ChevronRight, h)),
-  )
-
-const mainIndex = (
-  h: H<TitleMessage>,
-  model: TitleModel,
-  t: Messages,
-  current: MenuChoice,
-): View.Content<TitleMessage> => {
-  const count = savesOf(model.saves).companies.length
-  const passed = SANDBOX_IDS.filter((id) => model.passed.includes(id)).length
-  const solved = CHALLENGES.filter((entry) => model.founder.completed.includes(entry.id)).length
-  let n = 0
-  const next = () => ++n
-  const to = (menu: MenuPage) => ({
-    message: TitleMessage.MenuChosen({ menu }),
-    branch: true,
-    open: current === menu,
-  })
-  const company = [
-    line(h, {
-      key: 'new',
-      label: t.title.newCompany,
-      ...to('found'),
-      hotkey: next(),
-    }),
-    line(h, {
-      key: 'import',
-      label: t.title.importACompany,
-      message: TitleMessage.CompanyFileAsked(),
-      hotkey: next(),
-    }),
-    ...(count > 0
-      ? [
-          line(h, {
-            key: 'companies',
-            label: t.title.companies,
-            figure: `${count}`,
-            ...to('companies'),
-            hotkey: next(),
-          }),
-        ]
-      : []),
-  ]
-  const practice = [
-    line(h, {
-      key: 'sandbox',
-      label: t.title.sandbox,
-      figure: `${passed}/${SANDBOX_IDS.length}`,
-      ...to('sandbox'),
-      hotkey: next(),
-    }),
-    line(h, {
-      key: 'challenges',
-      label: t.title.challenges,
-      figure: `${solved}/${CHALLENGES.length}`,
-      ...to('challenges'),
-      hotkey: next(),
-    }),
-  ]
-  const founder = [
-    line(h, {
-      key: 'achievements',
-      label: t.title.achievements,
-      figure: `${model.founder.achievements.length}/${ACHIEVEMENT_IDS.length}`,
-      ...to('achievements'),
-      hotkey: next(),
-    }),
-    line(h, {
-      key: 'legacy',
-      label: t.title.legacyShop,
-      figure: `${model.founder.legacy}`,
-      ...to('legacy'),
-      hotkey: next(),
-    }),
-    line(h, {
-      key: 'history',
-      label: t.title.history,
-      figure: `${model.founder.history.length}`,
-      ...to('history'),
-      hotkey: next(),
-    }),
-  ]
-  const system = [
-    line(h, {
-      key: 'settings',
-      label: t.title.settings,
-      ...to('settings'),
-      hotkey: next(),
-    }),
-  ]
-  return h.nav
-    .class(S.INDEX)
-    .attr('aria-label', t.title.mainMenu)
-    .children(
-      section(h, t.title.company, company),
-      section(h, t.title.practice, practice),
-      section(h, t.title.founder, founder),
-      section(h, t.title.system, system),
-    )
-}
-
+/* The main menu, as Factorio draws it: the world behind, one framed column
+   in front. The wordmark, the save you play on, the one key that plays, and
+   a button for every page. */
 export const mainPage = (
   h: H<TitleMessage>,
   model: TitleModel,
-  menu: MenuChoice,
   t: Messages,
   active: boolean,
 ): View.Content<TitleMessage> => {
   const file = lastFile(model)
-  return h.div
-    .class(S.MAIN)
-    .children(
-      h.div
-        .class(S.HERO)
-        .children(
-          h.h1.class(S.HERO_TITLE).children(wordmark(h)),
-          file === null ? firstRun(h, t) : readout(h, model, file, t),
-          notice(h, model, active),
-        ),
-      mainIndex(h, model, t, menu),
-    )
+  const { founder } = model
+  const count = savesOf(model.saves).companies.length
+  const passed = SANDBOX_IDS.filter((id) => model.passed.includes(id)).length
+  const solved = CHALLENGES.filter((it) => founder.completed.includes(it.id)).length
+  const exits = founder.history.length
+  const to = (menu: MenuPage) => TitleMessage.MenuChosen({ menu })
+  const modes: ReadonlyArray<Entry> = [
+    {
+      key: 'sandbox',
+      label: t.title.sandbox,
+      icon: FlaskConical,
+      count: `${passed}/${SANDBOX_IDS.length}`,
+      message: to('sandbox'),
+    },
+    {
+      key: 'challenges',
+      label: t.title.challenges,
+      icon: Target,
+      count: `${solved}/${CHALLENGES.length}`,
+      message: to('challenges'),
+    },
+    {
+      key: 'achievements',
+      label: t.title.achievements,
+      icon: Trophy,
+      count: `${founder.achievements.length}/${ACHIEVEMENT_IDS.length}`,
+      message: to('achievements'),
+    },
+    {
+      key: 'legacy',
+      label: t.title.legacyShop,
+      icon: Gem,
+      count: `${founder.legacy}`,
+      message: to('legacy'),
+    },
+  ]
+  const files: ReadonlyArray<Entry> = [
+    { key: 'new', label: t.title.newCompany, icon: Plus, message: to('found') },
+    {
+      key: 'import',
+      label: t.title.importACompany,
+      icon: Upload,
+      message: TitleMessage.CompanyFileAsked(),
+    },
+    ...(count > 0
+      ? [
+          {
+            key: 'companies',
+            label: t.title.companies,
+            icon: Building2,
+            count: `${count}`,
+            message: to('companies'),
+          },
+        ]
+      : []),
+    {
+      key: 'history',
+      label: t.title.history,
+      icon: History,
+      count: exits === 0 ? undefined : `${exits}`,
+      message: to('history'),
+    },
+    { key: 'settings', label: t.title.settings, icon: Settings, message: to('settings') },
+  ]
+  return h.div.class(S.CONSOLE).children(
+    h.nav
+      .class(S.MENU)
+      .attr('aria-label', t.title.mainMenu)
+      .children(
+        h.h1.class(S.BRAND).children(wordmark(h)),
+        file === null
+          ? null
+          : h.p
+              .class(S.SLOT)
+              .children(
+                companyMark(file.logo, S.LOGO_SMALL, h),
+                h.span.class('qm-slot-name').children(file.name),
+                h.span.class('qm-slot-line').children(fileLine(file, t)),
+              ),
+        notice(h, model, active),
+        h.button
+          .class(PLAY)
+          .attr('type', 'button')
+          .attr('data-nav', '')
+          .attr('data-key', file === null ? 'start' : 'continue')
+          .attr('data-first', '')
+          .on('click', () =>
+            file === null ? TitleMessage.CompanyFounded() : TitleMessage.Continued(),
+          )
+          .children(
+            glyph(Play, h),
+            h.span.children(file === null ? t.title.playNow : t.title.continueText),
+          ),
+        h.div.class(S.ENTRIES).children(...modes.map((it, at) => entry(h, it, at + 1))),
+        h.div
+          .class(cx(S.ENTRIES, 'is-pairs'))
+          .children(...files.map((it, at) => entry(h, it, modes.length + at + 1))),
+      ),
+  )
 }
 
 /* Companies and their save */
@@ -585,7 +458,7 @@ const companiesBody = (
   rows.push(
     h.div
       .key('company-list')
-      .class(S.BUS)
+      .class(cx(S.BUS, 'is-screen'))
       .children(
         line(h, {
           key: 'import',
@@ -697,123 +570,92 @@ const teaserOf = (id: SandboxId): number => {
   return fired >= 0 ? fired : Math.min(1, objectives.length - 1)
 }
 
+/* Sandbox: one steel instrument. A glass tuning band lists the themes with
+   their passed counts, and a needle slides to the one tuned in; its
+   Sandboxes read out as lines on a glass screen below, and one key starts a
+   Free Sandbox. An amber LED marks the next unpassed Sandbox and its theme,
+   and the band opens on that theme until the player picks. */
 const sandboxBody = (
   h: H<TitleMessage>,
   model: TitleModel,
   t: Messages,
 ): ReadonlyArray<View.Content<TitleMessage>> => {
   const next = SANDBOX_IDS.find((id) => !model.passed.includes(id))
+  const shown =
+    SANDBOX_THEMES.find((theme) => theme.key === model.sandboxTheme) ??
+    SANDBOX_THEMES.find((theme) => theme.sandboxes.some((id) => id === next)) ??
+    SANDBOX_THEMES[0]!
+  const at = SANDBOX_THEMES.indexOf(shown)
   return [
     h.div
-      .key('free')
-      .class(S.BUS)
+      .key('device')
+      .class(S.DEVICE)
       .children(
-        line(h, {
-          key: 'free',
-          label: t.title.freeSandbox,
-          figure: glyph(ChevronRight, h),
-          message: TitleMessage.FreeSandboxStarted(),
-        }),
-      ),
-    ...SANDBOX_THEMES.map((theme) => {
-      const passed = theme.sandboxes.filter((id) => model.passed.includes(id)).length
-      const opened = theme.sandboxes.some((id) => id === next)
-      return (
-        h.details
-          .key(`theme-${theme.key}`)
-          .attr('open', opened ? '' : undefined)
-          /* A block, not the section's flex column: only a block's content height can animate. The clip
-           edge sits 14px out so the rails that climb into the first row stay drawn. */
-          .class(
-            cx(
-              S.SECTION,
-              'fold group',
-              css({
-                '&&': { display: 'block' },
-                '&::details-content': { overflowX: 'clip', overflowClipMargin: '14px' },
+        ...['is-tl', 'is-tr', 'is-bl', 'is-br'].map((corner) =>
+          h.span.class(cx(S.READER_SCREW, corner)).attr('aria-hidden', 'true').children(),
+        ),
+        h.div
+          .key('themes')
+          .class(S.BAND)
+          .attr('role', 'tablist')
+          .attr('aria-label', t.title.sandbox)
+          .style({ '--col': `${at % 4}`, '--row': `${Math.floor(at / 4)}` })
+          .children(
+            ...SANDBOX_THEMES.map((theme) => {
+              const passed = theme.sandboxes.filter((id) => model.passed.includes(id)).length
+              return h.button
+                .key(`theme-${theme.key}`)
+                .attr('type', 'button')
+                .attr('role', 'tab')
+                .attr('data-nav', '')
+                .attr('data-key', `theme-${theme.key}`)
+                .attr('aria-selected', theme.key === shown.key ? 'true' : 'false')
+                .attr('aria-controls', 'sandbox-theme')
+                .class(
+                  cx(
+                    S.STATION,
+                    theme.sandboxes.some((id) => id === next) && 'is-next',
+                    passed === theme.sandboxes.length && 'is-done',
+                  ),
+                )
+                .on('click', () => TitleMessage.SandboxThemeChosen({ theme: theme.key }))
+                .children(
+                  h.span.class('qm-station-name').children(t.title.sandboxThemes[theme.key]),
+                  h.span.class('qm-station-count').children(`${passed}/${theme.sandboxes.length}`),
+                )
+            }),
+          ),
+        h.div
+          .key(`theme-${shown.key}`)
+          .class(cx(S.GRID, 'is-screen'))
+          .attr('id', 'sandbox-theme')
+          .attr('role', 'tabpanel')
+          .attr('aria-label', t.title.sandboxThemes[shown.key])
+          .attr('data-grid', '')
+          .children(
+            ...shown.sandboxes.map((id) =>
+              tile(h, t, {
+                key: id,
+                label: t.catalog.guided[id].name,
+                detail: t.catalog.guided[id].objectives[teaserOf(id)]?.goal,
+                state: model.passed.includes(id) ? 'done' : id === next ? 'next' : 'open',
+                stamp: model.passed.includes(id) ? t.sandbox.passed : undefined,
+                message: TitleMessage.GuidedStarted({ id }),
               }),
             ),
-          )
+          ),
+        h.div
+          .key('free')
+          .class(cx(S.BUS, S.DEVICE_KEY))
           .children(
-            h.summary
-              .attr('data-nav', '')
-              .attr('data-key', `theme-${theme.key}`)
-              .class(
-                cx(
-                  S.EYEBROW,
-                  css({
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    minHeight: '28px',
-                    paddingRight: '12px',
-                    cursor: 'pointer',
-                    listStyleType: 'none',
-                    '&::-webkit-details-marker': { display: 'none' },
-                    '&:hover': { color: 'var(--foreground)' },
-                  }),
-                  S.FOCUS_OUTLINE,
-                ),
-              )
-              .children(
-                h.span
-                  .class(css({ flex: '1', minWidth: '0' }))
-                  .children(t.title.sandboxThemes[theme.key]),
-                h.span
-                  .attr('aria-hidden', 'true')
-                  .class(css({ display: 'flex', gap: '3px' }))
-                  .children(
-                    theme.sandboxes.map((id) =>
-                      h.span
-                        .key(id)
-                        .class(
-                          css({
-                            width: '6px',
-                            height: '6px',
-                            borderRadius: 'full',
-                            backgroundColor: model.passed.includes(id)
-                              ? 'var(--ok)'
-                              : 'color-mix(in oklab, var(--muted-foreground) 35%, transparent)',
-                          }),
-                        )
-                        .children(),
-                    ),
-                  ),
-                h.span
-                  .class(
-                    css({
-                      minWidth: '3ch',
-                      textAlign: 'right',
-                      fontVariantNumeric: 'tabular-nums',
-                    }),
-                  )
-                  .children(`${passed}/${theme.sandboxes.length}`),
-                h.span
-                  .class(
-                    cx(
-                      css({ display: 'inline-flex', '.group[open] &': { rotate: '90deg' } }),
-                      'fold-chevron',
-                    ),
-                  )
-                  .children(glyph(ChevronRight, h)),
-              ),
-            h.div
-              .class(cx(S.GRID, css({ paddingTop: '24px', paddingBottom: '6px' })))
-              .attr('data-grid', '')
-              .children(
-                ...theme.sandboxes.map((id) =>
-                  tile(h, t, {
-                    key: id,
-                    label: t.catalog.guided[id].name,
-                    detail: t.catalog.guided[id].objectives[teaserOf(id)]?.goal,
-                    state: model.passed.includes(id) ? 'done' : id === next ? 'next' : 'open',
-                    message: TitleMessage.GuidedStarted({ id }),
-                  }),
-                ),
-              ),
-          )
-      )
-    }),
+            line(h, {
+              key: 'free',
+              label: t.title.freeSandbox,
+              figure: glyph(ChevronRight, h),
+              message: TitleMessage.FreeSandboxStarted(),
+            }),
+          ),
+      ),
   ]
 }
 
@@ -865,7 +707,7 @@ const legacyBody = (
   model: TitleModel,
   t: Messages,
 ): ReadonlyArray<View.Content<TitleMessage>> => [
-  h.div.class(S.BUS).children(
+  h.div.class(cx(S.BUS, 'is-screen')).children(
     ...PERK_IDS.map((id) => {
       const def = localized(PERKS[id], t.catalog.perks[id])
       const price = perkPrice(model.founder, id)
@@ -896,7 +738,7 @@ const historyBody = (
 ): ReadonlyArray<View.Content<TitleMessage>> => {
   if (model.founder.history.length === 0) return [note(h, t.title.noExitsYet)]
   return [
-    h.ol.class(S.BUS).children(
+    h.ol.class(cx(S.BUS, 'is-screen')).children(
       ...model.founder.history
         .map((entry, index) => {
           const exit = t.catalog.exits[entry.exit].name
@@ -919,14 +761,11 @@ const achievementsBody = (
   t: Messages,
 ): ReadonlyArray<View.Content<TitleMessage>> => {
   const earned = model.founder.achievements
+  /* An annunciator panel: one window per achievement, lit once earned. The
+     page's figure already counts them, so the panel needs no meter. */
   return [
-    progressBar(
-      h,
-      Math.round((earned.length / ACHIEVEMENT_IDS.length) * 100),
-      t.title.achievements,
-    ),
     h.div
-      .class(S.GRID)
+      .class(cx(S.GRID, 'is-annunciator'))
       .attr('data-grid', '')
       .children(
         ...[...ACHIEVEMENT_IDS]
@@ -974,7 +813,7 @@ export type SettingRow =
     }>
 
 export type SettingsPart = Readonly<{
-  id: SettingsSection
+  id: string
   label: string
   rows: ReadonlyArray<SettingRow>
 }>
@@ -1105,152 +944,65 @@ export const settingsSections = (model: TitleModel, t: Messages): ReadonlyArray<
   ]
 }
 
-const settingLabel = (section: SettingsSection, t: Messages): string =>
-  section === 'sound'
-    ? t.panels.sound
-    : section === 'play'
-      ? t.panels.play
-      : section === 'display'
-        ? t.panels.display
-        : section === 'privacy'
-          ? t.panels.privacy
-          : t.panels.save
+/* The arc a knob's ring follows: 270°, open at the bottom. */
+const KNOB_ARC = 'M12.2 51.8 A28 28 0 1 1 51.8 51.8'
 
-const switchClass = cx(
-  'peer-control',
-  'group-switch',
-  S.FOCUS_OUTLINE,
-  css({
-    flexShrink: '0',
-    borderRadius: 'full',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'transparent',
-    position: 'relative',
-    display: 'inline-flex',
-    alignItems: 'center',
-    outlineStyle: 'none',
-    transitionProperty: 'all',
-    transitionDuration: 'fast',
-    transitionTimingFunction: 'out',
-    '&[data-checked]': { layerStyle: 'primaryFill', boxShadow: 'insetTop' },
-    '&[data-unchecked]': { backgroundColor: 'well', boxShadow: 'well' },
-    '&[data-size="default"]': { height: '5', width: '34px' },
-  }),
+/* A knob turns by dragging up or down or by the wheel. Each turn sets the
+   hidden range input, whose input event carries the new level. */
+const KnobDrag = Mount.make('TitleKnobDrag', {}, (knob: HTMLElement) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const input = knob.querySelector('input')!
+          const set = (next: number) => {
+            const level = Math.max(0, Math.min(100, Math.round(next / 5) * 5))
+            if (input.disabled || String(level) === input.value) return
+            input.value = String(level)
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+          let from: { y: number; level: number } | null = null
+          const onDown = (event: PointerEvent) => {
+            if (input.disabled) return
+            event.preventDefault()
+            knob.focus({ preventScroll: true })
+            knob.setPointerCapture(event.pointerId)
+            from = { y: event.clientY, level: Number(input.value) }
+          }
+          const onMove = (event: PointerEvent) => {
+            if (from) set(from.level + (from.y - event.clientY) / 1.5)
+          }
+          const onUp = () => {
+            from = null
+          }
+          const onWheel = (event: WheelEvent) => {
+            if (input.disabled) return
+            event.preventDefault()
+            set(Number(input.value) + (event.deltaY < 0 ? 5 : -5))
+          }
+          knob.addEventListener('pointerdown', onDown)
+          knob.addEventListener('pointermove', onMove)
+          knob.addEventListener('pointerup', onUp)
+          knob.addEventListener('pointercancel', onUp)
+          knob.addEventListener('wheel', onWheel, { passive: false })
+          return () => {
+            knob.removeEventListener('pointerdown', onDown)
+            knob.removeEventListener('pointermove', onMove)
+            knob.removeEventListener('pointerup', onUp)
+            knob.removeEventListener('pointercancel', onUp)
+            knob.removeEventListener('wheel', onWheel)
+          }
+        }),
+        (cleanup) => Effect.sync(cleanup),
+      )
+      return yield* Effect.never
+    }),
+  ).pipe(Effect.as(Component.noop)),
 )
 
-const switchThumbClass = css({
-  layerStyle: 'raised',
-  boxShadow: 'raised',
-  borderRadius: 'full',
-  pointerEvents: 'none',
-  display: 'block',
-  transitionProperty: 'transform',
-  transitionDuration: 'fast',
-  transitionTimingFunction: 'out',
-  '.group-switch[data-size="default"] &': {
-    width: '4',
-    height: '4',
-    '&[data-checked]': { transform: 'translateX(calc(100% - 1px))' },
-    '&[data-unchecked]': { transform: 'translateX(1px)' },
-  },
-})
-
-const switchTextClass = css({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '1',
-  flex: '1 1 0%',
-  minWidth: '0',
-})
-
-const settingLabelClass = css({ fontSize: 'type.13', fontWeight: 'medium', lineHeight: 'snug' })
-
-const settingSwitch = (
-  config: Readonly<{ id: string; label: string; isChecked: boolean; message: TitleMessage }>,
-  h: H<TitleMessage>,
-): View.Content<TitleMessage> =>
-  h.div
-    .class(
-      cx(S.SWITCH_ROW, css({ display: 'flex', alignItems: 'center', gap: '3', width: '100%' })),
-    )
-    .children(
-      h.button
-        .attr('type', 'button')
-        .attr('role', 'switch')
-        .attr('aria-checked', config.isChecked ? 'true' : 'false')
-        .attr('aria-labelledby', `${config.id}-label`)
-        .attr('data-checked', config.isChecked ? '' : undefined)
-        .attr('data-slot', 'switch')
-        .attr('data-size', 'default')
-        .attr('data-unchecked', config.isChecked ? undefined : '')
-        .class(switchClass)
-        .on('click', () => config.message)
-        .children(
-          h.span
-            .attr('data-slot', 'switch-thumb')
-            .attr(config.isChecked ? 'data-checked' : 'data-unchecked', '')
-            .class(switchThumbClass)
-            .children(),
-        ),
-      h.div.class(switchTextClass).children(
-        h.label
-          .attr('id', `${config.id}-label`)
-          .class(settingLabelClass)
-          .on('click', () => config.message)
-          .children(config.label),
-      ),
-    )
-
-const sliderRootClass = css({
-  position: 'relative',
-  display: 'flex',
-  width: '100%',
-  touchAction: 'none',
-  alignItems: 'center',
-  userSelect: 'none',
-})
-
-const sliderTrackClass = css({
-  backgroundColor: 'well',
-  boxShadow: 'well',
-  borderRadius: 'full',
-  height: '1.5',
-  width: '100%',
-  position: 'relative',
-  flexGrow: '1',
-  overflow: 'hidden',
-  userSelect: 'none',
-})
-
-const sliderFilledClass = css({
-  layerStyle: 'primaryFill',
-  borderRadius: 'full',
-  height: '100%',
-  userSelect: 'none',
-})
-
-const sliderThumbClass = css({
-  position: 'relative',
-  width: '4',
-  height: '4',
-  borderRadius: 'full',
-  layerStyle: 'raised',
-  boxShadow: 'raised',
-  transitionProperty: 'color, box-shadow',
-  transitionTimingFunction: 'default',
-  transitionDuration: 'fast',
-  '&::after': { position: 'absolute', inset: '-0.5rem' },
-  _hover: { boxShadow: 'selected' },
-  _focusVisible: { boxShadow: 'selected', outlineStyle: 'hidden' },
-  '&:active': { boxShadow: 'selectedStrong' },
-  '&[data-disabled]': { pointerEvents: 'none', opacity: 0.5 },
-  display: 'block',
-  flexShrink: '0',
-  userSelect: 'none',
-})
-
-const volumeSlider = (
+/* A level is a knob: the cap turns through 270° and the lit ring shows how
+   far, with the level in a readout under it. */
+const knob = (
   model: TitleModel,
   id: 'volume' | 'music',
   name: string,
@@ -1262,223 +1014,166 @@ const volumeSlider = (
     id === 'music'
       ? TitleMessage.MusicChanged({ music: next })
       : TitleMessage.VolumeChanged({ volume: next })
-  const fraction = Math.max(0, Math.min(1, value / 100))
   return h.div
-    .class(css({ display: 'flex', flexDirection: 'column', gap: '2', width: '100%' }))
+    .key(id)
+    .class('qm-cell')
     .children(
       h.div
-        .class(css({ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }))
+        .attr('id', `${id}-knob`)
+        .attr('role', 'slider')
+        .attr('tabindex', '0')
+        .attr('aria-valuemin', '0')
+        .attr('aria-valuemax', '100')
+        .attr('aria-valuenow', String(value))
+        .attr('aria-valuetext', `${value}%`)
+        .attr('aria-labelledby', `${id}-label`)
+        .attr('aria-disabled', isDisabled ? 'true' : undefined)
+        .attr('data-first', id === 'volume' ? '' : undefined)
+        .class(S.KNOB)
+        .style({ '--turn': `${-135 + value * 2.7}deg` })
+        .onMount(KnobDrag({}))
+        .on(
+          'keydown',
+          ({ key }) => {
+            if (isDisabled) return undefined
+            const next =
+              key === 'ArrowRight' || key === 'PageUp'
+                ? Math.min(100, value + 5)
+                : key === 'ArrowLeft' || key === 'PageDown'
+                  ? Math.max(0, value - 5)
+                  : key === 'Home'
+                    ? 0
+                    : key === 'End'
+                      ? 100
+                      : null
+            return next === null ? undefined : changed(next)
+          },
+          { preventDefault: true },
+        )
         .children(
-          h.label.attr('id', `${id}-label`).class(settingLabelClass).children(name),
-          h.span
-            .class(
-              css({
-                fontSize: 'type.14',
-                lineHeight: 'fine',
-                fontVariantNumeric: 'tabular-nums',
-                color: 'mutedForeground',
-              }),
-            )
-            .children(`${value}%`),
-        ),
-      h.div
-        .attr('data-slider-id', id)
-        .attr('data-orientation', 'horizontal')
-        .attr('data-horizontal', '')
-        .attr('data-disabled', isDisabled ? '' : undefined)
-        .attr('data-slot', 'slider')
-        .class(sliderRootClass)
-        .children(
-          h.div
-            .attr('data-slider-track-id', id)
-            .attr('data-orientation', 'horizontal')
-            .attr('data-horizontal', '')
-            .attr('data-disabled', isDisabled ? '' : undefined)
-            .style({ position: 'relative', touchAction: 'none' })
-            .attr('data-slot', 'slider-track')
-            .class(sliderTrackClass)
+          h.svg
+            .class('qm-knob-ring')
+            .attr('viewBox', '0 0 64 64')
+            .attr('aria-hidden', 'true')
             .children(
-              h.div
-                .style({
-                  position: 'absolute',
-                  left: '0',
-                  top: '0',
-                  bottom: '0',
-                  width: `calc((100% - 0.75rem) * ${fraction} + 0.375rem)`,
-                  pointerEvents: 'none',
-                })
-                .attr('data-disabled', isDisabled ? '' : undefined)
-                .attr('data-slot', 'slider-range')
-                .class(sliderFilledClass)
+              h.path
+                .class('qm-knob-track')
+                .attr('d', KNOB_ARC)
+                .attr('pathLength', '100')
+                .children(),
+              h.path
+                .class('qm-knob-level')
+                .attr('d', KNOB_ARC)
+                .attr('pathLength', '100')
+                .style({ strokeDasharray: `${value} 100` })
                 .children(),
             ),
-          h.div
-            .attr('id', `${id}-thumb`)
-            .attr('role', 'slider')
-            .attr('tabindex', '0')
-            .attr('aria-orientation', 'horizontal')
-            .attr('aria-valuemin', '0')
-            .attr('aria-valuemax', '100')
-            .attr('aria-valuenow', String(value))
-            .attr('aria-valuetext', `${value}%`)
-            .attr('aria-labelledby', `${id}-label`)
-            .attr('aria-disabled', isDisabled ? 'true' : undefined)
-            .attr('data-disabled', isDisabled ? '' : undefined)
-            .style({
-              position: 'absolute',
-              left: `calc((100% - 0.75rem) * ${fraction})`,
-              touchAction: 'none',
-            })
-            .attr('data-slot', 'slider-thumb')
-            .class(cx(sliderThumbClass, S.THUMB_FOCUS))
-            .on(
-              'keydown',
-              ({ key }) => {
-                if (isDisabled) return undefined
-                const next =
-                  key === 'ArrowRight' || key === 'ArrowUp'
-                    ? Math.min(100, value + 5)
-                    : key === 'ArrowLeft' || key === 'ArrowDown'
-                      ? Math.max(0, value - 5)
-                      : key === 'Home'
-                        ? 0
-                        : key === 'End'
-                          ? 100
-                          : null
-                return next === null ? undefined : changed(next)
-              },
-              { preventDefault: true },
-            )
-            .children(),
+          h.span.class('qm-knob-cap').attr('aria-hidden', 'true').children(),
           h.input
             .attr('type', 'range')
             .attr('min', '0')
             .attr('max', '100')
             .attr('step', '5')
+            .attr('hidden', '')
+            .attr('tabindex', '-1')
+            .attr('aria-hidden', 'true')
             .value(String(value))
             .disabled(isDisabled)
-            .attr('aria-label', name)
-            .style({
-              position: 'absolute',
-              left: '0',
-              right: '0',
-              top: '-0.5rem',
-              height: 'calc(100% + 1rem)',
-              opacity: '0',
-              cursor: 'pointer',
-            })
-            .class(css({ margin: '0' }))
             .on('input', ({ value: next }) => changed(Number(next))),
         ),
+      h.span.class('qm-readout').attr('aria-hidden', 'true').children(`${value}`),
+      h.span.attr('id', `${id}-label`).class('qm-cell-label').children(name),
     )
 }
 
-const languagePicker = (
-  locale: Locale,
-  label: string,
+/* An on/off setting is a rocker, like a light switch: the top pressed is
+   on, and the slot in the paddle lights. */
+const rocker = (
+  row: Extract<SettingRow, { kind: 'toggle' }>,
   h: H<TitleMessage>,
 ): View.Content<TitleMessage> =>
-  h.div.attr('data-language-picker', '').children(
-    h.div
-      .class(css({ position: 'relative', display: 'inline-flex', alignItems: 'center' }))
-      .children(
-        h.select
-          .value(locale)
-          .attr('lang', locale)
-          .attr('aria-label', label)
-          .class(
-            css({
-              display: 'flex',
-              height: '8',
-              minWidth: '32',
-              cursor: 'pointer',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '3',
-              borderRadius: 'lg',
-              backgroundColor: 'well',
-              paddingInline: '2.5',
-              paddingRight: '8',
-              fontSize: 'type.14',
-              lineHeight: 'fine',
-              color: 'foreground',
-              boxShadow: 'well',
-              outlineStyle: 'none',
-              appearance: 'none',
-              _hover: { backgroundColor: 'muted' },
-              _focusVisible: {
-                boxShadow:
-                  'var(--elev-well), 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent)',
-              },
-            }),
-          )
-          .on('change', ({ value }) => TitleMessage.LocaleChosen({ locale: value as Locale }))
-          .children(
-            ...supportedLocales.map((choice) =>
-              h.option
-                .attr('value', choice.value)
-                .attr('lang', choice.value)
-                .selected(choice.value === locale)
-                .children(choice.label),
-            ),
-          ),
-        icon(
-          h,
-          ChevronDown,
-          css({
-            position: 'absolute',
-            right: '2.5',
-            width: '4',
-            height: '4',
-            pointerEvents: 'none',
-            color: 'mutedForeground',
-          }),
+  h.div
+    .key(row.id)
+    .class('qm-cell')
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('role', 'switch')
+        .attr('aria-checked', row.isOn ? 'true' : 'false')
+        .attr('aria-labelledby', `${row.id}-label`)
+        .class(S.ROCKER)
+        .on('click', () => row.message)
+        .children(
+          h.span
+            .class('qm-rocker-paddle')
+            .attr('aria-hidden', 'true')
+            .children(h.span.class('qm-rocker-led').children()),
         ),
-      ),
-  )
+      h.span
+        .attr('id', `${row.id}-label`)
+        .class('qm-cell-label')
+        .on('click', () => row.message)
+        .children(row.label),
+    )
 
-const settingRow = (
-  setting: SettingRow,
+/* The language is a bank of interlocking preset keys: pressing one releases
+   the one that was in. */
+const presets = (locale: Locale, label: string, h: H<TitleMessage>): View.Content<TitleMessage> =>
+  h.div
+    .key('language')
+    .class(cx('qm-cell', 'is-wide'))
+    .children(
+      h.div
+        .attr('role', 'radiogroup')
+        .attr('aria-labelledby', 'language-label')
+        .class(S.PRESETS)
+        .children(
+          ...supportedLocales.map((choice) =>
+            h.button
+              .key(`locale-${choice.value}`)
+              .attr('type', 'button')
+              .attr('role', 'radio')
+              .attr('lang', choice.value)
+              .attr('aria-checked', choice.value === locale ? 'true' : 'false')
+              .on('click', () => TitleMessage.LocaleChosen({ locale: choice.value }))
+              .children(
+                h.span.class('qm-preset-led').attr('aria-hidden', 'true').children(),
+                h.span.children(choice.label),
+              ),
+          ),
+        ),
+      h.span.attr('id', 'language-label').class('qm-cell-label').children(label),
+    )
+
+/* A one-shot action is a function key with its name printed under it. */
+const functionKey = (
+  row: Extract<SettingRow, { kind: 'action' }>,
+  h: H<TitleMessage>,
+): View.Content<TitleMessage> =>
+  h.button
+    .key(row.id)
+    .attr('type', 'button')
+    .class(cx('qm-cell', S.FKEY))
+    .on('click', () => row.message)
+    .children(
+      h.span.class('qm-fkey-cap').attr('aria-hidden', 'true').children(glyph(row.glyph, h)),
+      h.span.class('qm-cell-label').children(row.label),
+    )
+
+const control = (
+  row: SettingRow,
   model: TitleModel,
-  t: Messages,
   h: H<TitleMessage>,
 ): View.Content<TitleMessage> => {
-  switch (setting.kind) {
+  switch (row.kind) {
     case 'volume':
-      return h.div
-        .key(setting.id)
-        .class(cx(S.SETTING, 'is-volume'))
-        .children(volumeSlider(model, setting.id, setting.label, h))
+      return knob(model, row.id, row.label, h)
     case 'toggle':
-      return h.div
-        .key(setting.id)
-        .class(S.SETTING)
-        .children(
-          settingSwitch(
-            {
-              id: setting.id,
-              label: setting.label,
-              isChecked: setting.isOn,
-              message: setting.message,
-            },
-            h,
-          ),
-        )
+      return rocker(row, h)
     case 'language':
-      return h.div
-        .key('language')
-        .class(cx(S.SETTING, 'is-split'))
-        .children(
-          h.span.class(S.LABEL).children(t.panels.language),
-          languagePicker(model.prefs.locale, t.panels.language, h),
-        )
+      return presets(model.prefs.locale, row.label, h)
     case 'action':
-      return line(h, {
-        key: setting.id,
-        label: setting.label,
-        figure: glyph(setting.glyph, h),
-        message: setting.message,
-      })
+      return functionKey(row, h)
   }
 }
 
@@ -1502,42 +1197,34 @@ const pwaSection = (
   return [section(h, t.pwa.app, rows)]
 }
 
+/* Settings is one device: each section a module plate set into the rack,
+   its controls named on the plate. */
 const settingsBody = (
   h: H<TitleMessage>,
   model: TitleModel,
   t: Messages,
 ): ReadonlyArray<View.Content<TitleMessage>> => [
   h.div
-    .key('sections')
-    .class(S.BUS)
+    .key('panel')
+    .class(S.PANEL)
+    .attr('data-grid', '')
     .children(
-      ...settingsSections(model, t).map((part) =>
-        line(h, {
-          key: `section-${part.id}`,
-          label: part.label,
-          message: TitleMessage.SettingsSectionChosen({ section: part.id }),
-          branch: true,
-          open: model.settingsOpen && part.id === model.settingsSection,
-        }),
+      ...settingsSections(model, t).map((part, index) =>
+        h.section
+          .key(part.id)
+          .class(S.MODULE)
+          .attr('aria-labelledby', `module-${part.id}`)
+          .style({ '--i': `${index}` })
+          .children(
+            h.h2.attr('id', `module-${part.id}`).class('qm-module-name').children(part.label),
+            h.div
+              .class('qm-module-row')
+              .children(...part.rows.map((row) => control(row, model, h))),
+          ),
       ),
     ),
   ...pwaSection(h, model, t),
 ]
-
-const settingBody = (
-  h: H<TitleMessage>,
-  model: TitleModel,
-  t: Messages,
-): ReadonlyArray<View.Content<TitleMessage>> => {
-  const sections = settingsSections(model, t)
-  const open = sections.find((part) => part.id === model.settingsSection) ?? sections[0]!
-  return [
-    h.div
-      .key(`rows-${open.id}`)
-      .class(S.BUS)
-      .children(...open.rows.map((setting) => settingRow(setting, model, t, h))),
-  ]
-}
 
 /* New company */
 
@@ -1818,40 +1505,16 @@ const foundFoot = (
 /* Pages */
 
 export const pageOf = (model: TitleModel, menu: MenuChoice): Page =>
-  menu === 'companies' && model.saveFocus !== null
-    ? 'save'
-    : menu === 'settings' && model.settingsOpen
-      ? 'setting'
-      : menu
+  menu === 'companies' && model.saveFocus !== null ? 'save' : menu
 
 export const trailOf = (page: Page): ReadonlyArray<Page> =>
-  page === 'main'
-    ? ['main']
-    : page === 'save'
-      ? ['main', 'companies', 'save']
-      : page === 'setting'
-        ? ['main', 'settings', 'setting']
-        : ['main', page]
+  page === 'main' ? ['main'] : page === 'save' ? ['main', 'companies', 'save'] : ['main', page]
 
 export const memoryOf = (model: TitleModel, page: Page): string =>
-  page === 'save'
-    ? `save-${model.saveFocus}`
-    : page === 'setting'
-      ? `setting-${model.settingsSection}`
-      : page === 'found'
-        ? 'found'
-        : page
+  page === 'save' ? `save-${model.saveFocus}` : page === 'found' ? 'found' : page
 
 export const fromOf = (model: TitleModel, page: Page): string | null =>
-  page === 'main'
-    ? null
-    : page === 'save'
-      ? model.saveFocus
-      : page === 'setting'
-        ? `section-${model.settingsSection}`
-        : page === 'found'
-          ? 'new'
-          : page
+  page === 'main' ? null : page === 'save' ? model.saveFocus : page === 'found' ? 'new' : page
 
 export const pageTitle = (t: Messages, page: Page, model: TitleModel): string => {
   switch (page) {
@@ -1862,8 +1525,6 @@ export const pageTitle = (t: Messages, page: Page, model: TitleModel): string =>
         savesOf(model.saves).companies.find((file) => file.id === model.saveFocus)?.name ??
         t.title.company
       )
-    case 'setting':
-      return settingLabel(model.settingsSection, t)
     case 'achievements':
       return t.title.achievements
     case 'challenges':
@@ -1900,7 +1561,6 @@ export const pageFigure = (model: TitleModel, page: Page, t: Messages): string |
       return `${SANDBOX_IDS.filter((id) => model.passed.includes(id)).length}/${SANDBOX_IDS.length}`
     case 'main':
     case 'save':
-    case 'setting':
     case 'settings':
       return undefined
   }
@@ -1929,13 +1589,16 @@ const pageBody = (
       return achievementsBody(h, model, t)
     case 'settings':
       return settingsBody(h, model, t)
-    case 'setting':
-      return settingBody(h, model, t)
     case 'found':
       return foundBody(h, model, t)
   }
 }
 
+/* The message that closes a page and shows its parent. */
+export const backOf = (page: Exclude<Page, 'main'>): TitleMessage =>
+  page === 'save' ? TitleMessage.CompanyClosed() : TitleMessage.MenuChosen({ menu: 'main' })
+
+/* A page's way back is the tab of its parent sheet, above it on the deck. */
 export const subPage = (
   h: H<TitleMessage>,
   model: TitleModel,
@@ -1944,30 +1607,19 @@ export const subPage = (
   active: boolean,
 ): View.Content<TitleMessage> => {
   const figure = pageFigure(model, page, t)
-  const back =
-    page === 'save' ? t.title.companies : page === 'setting' ? t.title.settings : t.title.back
-  return h.div.class(S.SUB).children(
-    h.header.class(S.SUB_HEAD).children(
-      h.button
-        .class(buttonClass('ghost', 'lg', S.BACK))
-        .attr('type', 'button')
-        .attr('data-back', '')
-        .attr('aria-keyshortcuts', 'Escape')
-        .on('click', () =>
-          page === 'save'
-            ? TitleMessage.CompanyClosed()
-            : page === 'setting'
-              ? TitleMessage.SettingsSectionClosed()
-              : TitleMessage.MenuChosen({ menu: 'main' }),
-        )
-        .children(glyph(ChevronLeft, h), h.span.children(back)),
-      h.h1.class(S.SUB_TITLE).children(pageTitle(t, page, model)),
-      figure === undefined ? null : h.span.class(S.SUB_FIGURE).children(figure),
-    ),
-    h.div.class(S.SUB_BODY).children(...pageBody(h, model, page, t)),
-    page === 'found' ? foundFoot(h, model, t) : null,
-    notice(h, model, active),
-  )
+  return h.div
+    .class(S.SUB)
+    .children(
+      h.header
+        .class(S.SUB_HEAD)
+        .children(
+          h.h1.class(S.SUB_TITLE).children(pageTitle(t, page, model)),
+          figure === undefined ? null : h.span.class(S.SUB_FIGURE).children(figure),
+        ),
+      h.div.class(S.SUB_BODY).children(...pageBody(h, model, page, t)),
+      page === 'found' ? foundFoot(h, model, t) : null,
+      notice(h, model, active),
+    )
 }
 
 /* The focus lands on the first choice of a column when it appears, or on the
@@ -1977,7 +1629,7 @@ export const FocusFirst = Mount.make('TitleFocusFirst', {}, (node: HTMLElement) 
     if (node.querySelector('[data-nav]:focus')) return
     const stops = [
       ...node.querySelectorAll<HTMLElement>(
-        '[data-nav], .qm-setting :is([role="switch"], [role="slider"], button)',
+        '[data-nav], .qm-panel :is([role="switch"], [role="slider"], [role="radio"], button)',
       ),
     ].filter((stop) => stop.getClientRects().length > 0)
     const target =

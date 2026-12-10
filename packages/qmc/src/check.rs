@@ -36,6 +36,7 @@ const PASSES: &[Pass] = &[
     gates,
     states,
     crate::sandbox::check,
+    crate::sandbox::check_designs,
 ];
 
 pub fn run(catalog: &Catalog) -> Sink {

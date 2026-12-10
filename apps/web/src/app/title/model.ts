@@ -13,9 +13,6 @@ import { today } from './data.ts'
 export const FoundStep = Schema.Literals(['company', 'venture', 'mutators'])
 export type FoundStep = typeof FoundStep.Type
 
-export const SettingsSection = Schema.Literals(['sound', 'play', 'display', 'privacy', 'save'])
-export type SettingsSection = typeof SettingsSection.Type
-
 /* What the title reads off the current Company: the figures the old readout
    showed, taken from the save when it loads. */
 export const CurrentCompany = Schema.Struct({
@@ -43,8 +40,8 @@ export const TitleModel = Schema.Struct({
   foundStep: FoundStep,
   saveFocus: Schema.NullOr(Schema.String),
   saveConfirm: ConfirmDelete,
-  settingsOpen: Schema.Boolean,
-  settingsSection: SettingsSection,
+  /* The Sandbox theme its chips show; null shows the theme with the next unpassed Sandbox. */
+  sandboxTheme: Schema.NullOr(Schema.String),
   pwa: PwaInstall,
   notice: Schema.NullOr(Schema.String),
 })
@@ -61,8 +58,7 @@ export const initialTitle = (): TitleModel => ({
   foundStep: 'company',
   saveFocus: null,
   saveConfirm: { _tag: 'List' },
-  settingsOpen: false,
-  settingsSection: 'sound',
+  sandboxTheme: null,
   pwa: { _tag: 'Unavailable' },
   notice: null,
 })

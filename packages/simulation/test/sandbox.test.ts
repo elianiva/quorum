@@ -18,12 +18,14 @@ import {
   GUIDED,
   START,
   advanceSandbox,
+  designGame,
   freeSandbox,
   passedAll,
   sandboxOf,
   type Progress,
 } from '../src/sandbox.ts'
 import { SANDBOX_IDS, type SandboxId } from '../src/sandbox-ids.ts'
+import { DESIGNS } from '../src/generated/designs.ts'
 import { solve, solveFlow } from '../src/solve.ts'
 import { addIndex } from '../src/work.ts'
 import { step } from '../src/step.ts'
@@ -641,4 +643,22 @@ describe('the free Sandbox', () => {
     expect(copy.users).toBe(Math.round(company.users))
     expect(company.sandbox).toBe(false)
   })
+})
+
+describe('content Designs', () => {
+  test.each(Object.keys(DESIGNS) as ReadonlyArray<keyof typeof DESIGNS>)(
+    '%s links like a player could build it and serves its Users',
+    (id) => {
+      const design = designGame(id)
+      const refusals = design.links.flatMap((link, index) => {
+        const before = { ...design, links: design.links.slice(0, index) }
+        const refusal = Actions.linkRefusalOf(before, link.from, link.to)
+        return refusal === null ? [] : [`${link.from} -> ${link.to}: ${refusal}`]
+      })
+      expect(refusals).toEqual([])
+      const ledger = solveFlow(design)
+      expect(ledger.served / ledger.demand).toBeGreaterThan(0.95)
+      expect(ledger.apdex).toBeGreaterThan(0.9)
+    },
+  )
 })

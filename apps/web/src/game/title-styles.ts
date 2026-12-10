@@ -1,4 +1,4 @@
-/* Styles for the title screen (src/game/title.ts): the clock-in splash and the menu, drawn as a runbook index on the board's canvas, with the shared Panda tokens only. */
+/* Styles for the title screen (src/game/title.ts): the clock-in splash and the menu, drawn as a device of molded keys and sheets, with the shared Panda tokens only. */
 import { css, cx } from '@quorum/styled-system/css'
 
 export const ROOT = css({
@@ -11,6 +11,16 @@ export const ROOT = css({
 })
 
 export const ICON = cx('qm-icon', css({ width: '16px', height: '16px', flexShrink: '0' }))
+
+const RIM = '0 0 0 2px var(--lcd), 0 0 16px color-mix(in oklab, var(--lcd) 35%, transparent)'
+
+/* What lights when the panel powers on: each module a beat after the last. */
+const POWER = {
+  animation: 'qm-power 520ms var(--ease-out) both',
+  animationDelay: 'calc(160ms + var(--i, 0) * 70ms)',
+  '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+  ':root[data-motion="reduce"] &': { animation: 'none' },
+}
 
 export const MARK = cx(
   'qm-mark',
@@ -163,296 +173,371 @@ export const CLOCK = css({
   textAlign: 'right',
 })
 
-/* ---- The tree: a stage, the world the camera moves, a column a page ------
-   The camera centres the open column, then shifts right as far as it needs to
-   keep the line it grew from readable. A column's left edge follows its depth,
-   set as --d. */
+/* The deck: the main menu, then one sheet per page
+   The main menu stands alone on the stage. A page opens as a sheet that
+   slides up over it; the pages it came from stay above it as tabs, each a
+   little narrower the further back it sits, and a tab is the way back to
+   its page. Only the open sheet scrolls. */
 
 export const STAGE = css({
-  position: 'relative',
-  minHeight: '0',
-  marginInline:
-    'calc(-1 * max(16px, env(safe-area-inset-left))) calc(-1 * max(16px, env(safe-area-inset-right)))',
-  overflow: 'clip',
-  containerType: 'size',
-  /* A column that slides off the left fades out instead of ending mid-word. */
-  '@media (min-width: 901px) and (min-aspect-ratio: 1 / 1)': {
-    '&:has(> .qm-world:not([data-depth="0"]))': {
-      maskImage: 'linear-gradient(to right, transparent, #000 64px)',
-    },
+  /* Every surface on the menu is one of the device's materials: a module
+     is a molded key standing on the chassis, a well is pressed into it, and
+     the keyboard's module is pushed in with a lit signal rim. */
+  '--lip': 'oklch(0.26 0.01 260 / 0.1)',
+  '--raise': 'var(--key)',
+  '--sheet': 'var(--well)',
+  '--sunk': 'var(--glass)',
+  '--depth': 'var(--key-edge)',
+  '--depth-lifted':
+    'inset 0 1px 0 oklch(1 0 0), 0 0 0 1px oklch(0.4 0.02 255 / 0.06), 0 2px 4px oklch(0.4 0.02 255 / 0.1), 0 14px 26px -10px oklch(0.4 0.03 255 / 0.35)',
+  '--depth-well': 'var(--glass-edge)',
+  '--focus-face': 'var(--key-pressed)',
+  '--focus-ink': 'var(--foreground)',
+  '--focus-edge':
+    'var(--key-pressed-edge), 0 0 0 2px var(--lcd), 0 0 16px color-mix(in oklab, var(--lcd) 35%, transparent)',
+  /* Device materials: one molded shell per theme. Light is pale plastic with
+     soft wells pressed into it; dark is graphite with deep wells. Displays
+     are wells in the same shell, so nothing on the device changes material
+     between themes, and the readouts are lit ink on that well. */
+  '--steel': 'linear-gradient(180deg, oklch(0.975 0.003 255), oklch(0.945 0.004 255))',
+  '--steel-edge':
+    'inset 0 1px 0 oklch(1 0 0), 0 0 0 1px oklch(0.4 0.02 255 / 0.05), 0 2px 4px oklch(0.4 0.02 255 / 0.06), 0 22px 44px -22px oklch(0.4 0.03 255 / 0.35)',
+  '--key': 'linear-gradient(180deg, oklch(0.99 0.002 255), oklch(0.955 0.004 255))',
+  '--key-edge':
+    'inset 0 1px 0 oklch(1 0 0), 0 0 0 1px oklch(0.4 0.02 255 / 0.06), 0 1px 2px oklch(0.4 0.02 255 / 0.1), 0 8px 16px -8px oklch(0.4 0.03 255 / 0.3)',
+  '--key-pressed': 'linear-gradient(180deg, oklch(0.92 0.004 255), oklch(0.95 0.004 255))',
+  '--key-pressed-edge': 'inset 0 2px 4px oklch(0.4 0.02 255 / 0.18), inset 0 -1px 0 oklch(1 0 0)',
+  '--glass': 'linear-gradient(180deg, oklch(0.925 0.005 255), oklch(0.948 0.004 255))',
+  '--glass-edge':
+    'inset 0 2px 6px oklch(0.4 0.02 255 / 0.16), inset 0 0 0 1px oklch(0.4 0.02 255 / 0.05), 0 1px 0 oklch(1 0 0)',
+  '--glass-rule': 'oklch(0.4 0.02 255 / 0.08)',
+  '--glass-ink': 'var(--foreground)',
+  '--glass-dim': 'var(--muted-foreground)',
+  '--lcd': 'oklch(0.58 0.14 238)',
+  '--lcd-glow': '0 0 10px oklch(0.7 0.14 238 / 0.3)',
+  '--lcd-ok': 'oklch(0.56 0.14 155)',
+  '--led-amber': 'oklch(0.72 0.16 65)',
+  '--skirt': 'oklch(0.84 0.006 255)',
+  _dark: {
+    '--steel': 'linear-gradient(180deg, oklch(0.27 0.006 260), oklch(0.215 0.005 260))',
+    '--steel-edge':
+      'inset 0 1px 0 oklch(1 0 0 / 0.09), 0 0 0 1px oklch(0 0 0 / 0.5), 0 2px 4px oklch(0 0 0 / 0.4), 0 24px 48px -20px oklch(0 0 0 / 0.85)',
+    '--key': 'linear-gradient(180deg, oklch(0.32 0.006 260), oklch(0.26 0.005 260))',
+    '--key-edge':
+      'inset 0 1px 0 oklch(1 0 0 / 0.1), 0 0 0 1px oklch(0 0 0 / 0.55), 0 8px 16px -8px oklch(0 0 0 / 0.8)',
+    '--key-pressed': 'linear-gradient(180deg, oklch(0.18 0.004 260), oklch(0.22 0.005 260))',
+    '--key-pressed-edge': 'inset 0 2px 4px oklch(0 0 0 / 0.6), 0 1px 0 oklch(1 0 0 / 0.06)',
+    '--glass': 'linear-gradient(180deg, oklch(0.165 0.004 260), oklch(0.195 0.005 260))',
+    '--glass-top': 'oklch(0.165 0.004 260)',
+    '--glass-bottom': 'oklch(0.195 0.005 260)',
+    '--glass-edge':
+      'inset 0 2px 6px oklch(0 0 0 / 0.6), inset 0 0 0 1px oklch(0 0 0 / 0.35), 0 1px 0 oklch(1 0 0 / 0.06)',
+    '--glass-rule': 'oklch(1 0 0 / 0.05)',
+    '--glass-ink': 'oklch(0.94 0.002 260)',
+    '--glass-dim': 'oklch(0.66 0.004 260)',
+    '--lcd': 'var(--signal)',
+    '--lcd-glow': '0 0 8px oklch(0.8 0.12 225 / 0.55)',
+    '--lcd-ok': 'oklch(0.78 0.15 155)',
+    '--led-amber': 'oklch(0.78 0.15 70)',
+    '--skirt': 'oklch(0.17 0.004 260)',
+    '--lip': 'oklch(0 0 0 / 0.35)',
+    '--sheet': 'var(--card)',
+    '--depth-lifted':
+      'inset 0 1px 0 oklch(1 0 0 / 0.12), 0 0 0 1px oklch(0 0 0 / 0.55), 0 14px 26px -10px oklch(0 0 0 / 0.85)',
   },
+  position: 'relative',
+  display: 'flex',
+  justifyContent: 'center',
+  minHeight: '0',
+  overflow: 'clip',
 })
 
-export const WORLD = cx(
-  'qm-world',
+export const DECK = cx(
+  'qm-deck',
   css({
-    '--pad': '24px',
-    '--gap': 'clamp(48px, 7cqw, 96px)',
-    '--col': 'min(400px, 100cqw - 2 * var(--pad))',
-    '--root': 'var(--col)',
-    '--leaf': 'min(680px, 100cqw - 2 * var(--pad))',
-    '--w1': 'var(--leaf)',
-    position: 'absolute',
-    inset: '0',
-    transform: 'translateX(calc((100cqw - var(--root)) / 2))',
-    translate: '0 var(--camera-y, 0px)',
-    transition: 'transform 380ms var(--ease-drawer), translate 380ms var(--ease-drawer)',
-    /* Opening a branch slides across to the new column, which always starts
-       at the top. */
-    '&[data-pan="open"]': {
-      transition: 'transform 340ms var(--ease-drawer), translate 260ms var(--ease-drawer)',
+    '--col': 'min(400px, 100%)',
+    display: 'flex',
+    flexDirection: 'column',
+    width: 'min(760px, 100%)',
+    height: '100%',
+    paddingTop: '12px',
+    /* The main menu is centred on the stage when it fits, and scrolls when it does not. */
+    '&[data-depth="0"]': {
+      width: 'min(1120px, 100%)',
+      paddingTop: '0',
+      overflowY: 'auto',
+      overscrollBehavior: 'contain',
+      scrollbarWidth: 'none',
     },
-    /* A wheel notch or a moving focus: the camera follows quickly. A trackpad
-       or a finger: it follows 1:1, with no easing to lag behind the hand. */
-    '&[data-pan="step"]': {
-      transition: 'transform 380ms var(--ease-drawer), translate 160ms var(--ease-out)',
+    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { paddingTop: '4px' },
+  }),
+)
+
+export const PAGE = cx(
+  'qm-page',
+  css({
+    '&.is-main': {
+      flexShrink: '0',
+      marginBlock: 'auto',
+      animation: 'qm-fade 200ms var(--ease-out) both',
     },
-    '&[data-pan="track"]': { transition: 'transform 380ms var(--ease-drawer)' },
-    '&&.is-still': { transition: 'none' },
-    /* A list that opens a further branch (Settings, Companies) is as narrow as
-       the root, so it still shows beside the branch it opened. */
-    '&:has(> .qm-page.is-list[data-depth="1"])': { '--w1': 'var(--col)' },
-    /* An open column and the column it grew from are centred as a pair, so
-       the parent reads whole beside it. When the pair is too wide, the open
-       column keeps to the right edge and the parent slides off the left. On
-       the root, the parent is the index, the root's last column. */
-    '&[data-depth="1"]': {
-      transform:
-        'translateX(calc(min((100cqw - var(--w1) + var(--col) + var(--gap)) / 2, 100cqw - var(--pad) - var(--w1)) - var(--root) - var(--gap)))',
-    },
-    '&[data-depth="2"]': {
-      transform:
-        'translateX(calc(min((100cqw - var(--leaf) + var(--w1) + var(--gap)) / 2, 100cqw - var(--pad) - var(--leaf)) - var(--root) - 2 * var(--gap) - var(--w1)))',
-    },
-    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { '--pad': '16px' },
-    /* Wide screens put the hero beside the menu, so the root is two columns,
-       and a leaf gives up width so its parent still fits beside it. */
-    '@media (min-width: 901px) and (min-aspect-ratio: 1 / 1)': {
-      '--root': 'min(864px, 100cqw - 2 * var(--pad))',
-      '--leaf': 'clamp(480px, 100cqw - 2 * var(--pad) - var(--col) - var(--gap), 680px)',
-    },
-    /* Only the open column and its parent show; the root steps away. */
-    '&[data-depth="2"] > .qm-page[data-depth="0"]': {
-      opacity: '0',
-      visibility: 'hidden',
-      transition: 'opacity 160ms ease, visibility 0s 160ms',
-    },
-    '@media (prefers-reduced-motion: reduce)': {
-      transition: 'none',
-      '&[data-pan]': { transition: 'none' },
+    /* Uncovered by a closing sheet, the board was there all along. */
+    '&.is-main.is-under, &.is-main.is-under :is(.qm-menu, .qm-mark path)': {
+      animation: 'none',
     },
   }),
 )
 
-/* Columns take their full height on the canvas; the camera scrolls, not the
-   column. The open branch's line stays lit in the parent while the rest dims.
-   A branch grows out of its wire; a closed one draws back toward it. */
-export const PAGE = cx(
-  'qm-page',
+/* A parent page, folded to its title. The nearer the open sheet, the wider. */
+export const PEEK = css({
+  position: 'relative',
+  display: 'flex',
+  flexShrink: '0',
+  alignItems: 'center',
+  gap: '12px',
+  height: '44px',
+  marginBottom: '-10px',
+  marginInline: 'calc(var(--k) * 14px)',
+  padding: '0 20px 10px',
+  border: '0',
+  borderRadius: '14px 14px 0 0',
+  background: 'color-mix(in oklab, var(--sheet), var(--canvas))',
+  boxShadow: 'inset 0 1px 0 var(--highlight)',
+  color: 'var(--muted-foreground)',
+  font: 'inherit',
+  fontSize: 'var(--type-13)',
+  textAlign: 'left',
+  cursor: 'pointer',
+  animation: 'qm-fade 200ms var(--ease-out) both',
+  '& .qm-peek-figure': {
+    marginLeft: 'auto',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-11)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  '& .qm-peek-brand': {
+    color: 'var(--foreground)',
+    fontWeight: 'var(--quorum-font-weights-semibold)',
+    letterSpacing: '-0.03em',
+  },
+  '@media (hover: hover) and (pointer: fine)': {
+    '&:hover': { color: 'var(--foreground)', background: 'var(--card)' },
+  },
+  '&:focus-visible': {
+    outline: '2px solid var(--foreground)',
+    outlineOffset: '-4px',
+    color: 'var(--foreground)',
+  },
+  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+    height: '40px',
+    marginInline: 'calc(var(--k) * 10px)',
+    paddingInline: '16px',
+  },
+})
+
+/* The open page. It rises when it opens; a sheet uncovered by closing the
+   one above it was there all along, so it does not. */
+export const SHEET = cx(
+  'qm-sheet',
+  css({
+    position: 'relative',
+    flex: '1',
+    minHeight: '0',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    padding: '4px 20px 0',
+    borderRadius: '16px 16px 0 0',
+    background: 'var(--steel)',
+    boxShadow: 'var(--steel-edge)',
+    animation: 'qm-sheet-in 280ms var(--ease-drawer) both',
+    '&.is-under': { animation: 'none' },
+    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { padding: '2px 10px 0' },
+    '@media (prefers-reduced-motion: reduce)': { animationName: 'qm-fade' },
+    ':root[data-motion="reduce"] &': { animationName: 'qm-fade' },
+  }),
+)
+
+/* A closed sheet drops away over the page it uncovers. */
+export const GHOSTS = cx(
+  'qm-ghosts',
   css({
     position: 'absolute',
-    top: '0',
-    left: 'calc(var(--root) + var(--gap) + (var(--d) - 1) * (var(--w1) + var(--gap)))',
-    width: 'var(--leaf)',
-    '&.is-list': { width: 'var(--col)' },
-    '&.is-main': { left: '0', width: 'var(--root)' },
-    '&:not(.is-active) .qm-hero-title': { opacity: '0.4', transition: 'opacity 200ms ease' },
-    /* Beside the hero, the index is the parent an open column needs; the
-       hero steps aside so the pair has the room. */
-    '@media (min-width: 901px) and (min-aspect-ratio: 1 / 1)': {
-      '&.is-main .qm-hero': {
-        transition: 'opacity 200ms ease, visibility 0s',
-      },
-      '&.is-main:not(.is-active) .qm-hero': {
-        opacity: '0',
-        visibility: 'hidden',
-        transition: 'opacity 160ms ease, visibility 0s 160ms',
-      },
+    inset: '0',
+    pointerEvents: 'none',
+    '& > .qm-sheet': {
+      position: 'absolute',
+      animation: 'qm-sheet-out 220ms var(--ease-out) both',
+      '@media (prefers-reduced-motion: reduce)': { animationName: 'qm-leave-fade' },
     },
-    '&:not(.is-active) .qm-readout > :not(.is-open)': {
-      opacity: '0.4',
-      transition: 'opacity 200ms ease',
-    },
-    '&:not(.is-active) .qm-eyebrow': { opacity: '0.4', transition: 'opacity 200ms ease' },
-    '&:not(.is-active) .qm-line:not(.is-open)': {
-      opacity: '0.4',
-      transition: 'opacity 200ms ease',
-    },
-    '&:not(.is-active) .qm-sub-head': { opacity: '0.4', transition: 'opacity 200ms ease' },
-    '&:not(.is-active) .qm-note': { opacity: '0.4', transition: 'opacity 200ms ease' },
-    '@media (hover: hover) and (pointer: fine)': {
-      '&:not(.is-active):hover .qm-hero-title': { opacity: '0.8' },
-      '&:not(.is-active):hover .qm-readout > :not(.is-open)': { opacity: '0.8' },
-      '&:not(.is-active):hover .qm-eyebrow': { opacity: '0.8' },
-      '&:not(.is-active):hover .qm-line:not(.is-open)': { opacity: '0.8' },
-      '&:not(.is-active):hover .qm-sub-head': { opacity: '0.8' },
-      '&:not(.is-active):hover .qm-note': { opacity: '0.8' },
-    },
-    '&[data-enter="fade"]': { animation: 'qm-fade 200ms var(--ease-out) both' },
-    '&[data-enter="branch"] > *': { animation: 'qm-branch 280ms var(--ease-out) 60ms both' },
-    '&.is-leaving': { animation: 'qm-leave 160ms var(--ease-out) both' },
-    /* The first reveal after clocking in: the lines arrive down the wire. */
-    '&[data-enter="first"]': { animation: 'none' },
-    '&[data-enter="first"] .qm-hero': { animation: 'qm-rise 320ms var(--ease-out) both' },
-    '&[data-enter="first"] .qm-section': { animation: 'qm-rise 320ms var(--ease-out) both' },
-    '&[data-enter="first"] .qm-section:nth-child(2)': { animationDelay: '50ms' },
-    '&[data-enter="first"] .qm-section:nth-child(3)': { animationDelay: '100ms' },
-    '&[data-enter="first"] .qm-section:nth-child(4)': { animationDelay: '150ms' },
-    '&[data-enter="first"] .qm-hero .qm-mark path': {
+  }),
+)
+
+/* Four screws, one in each corner of a section. */
+const SCREWS =
+  'radial-gradient(circle at 9px 9px, var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at calc(100% - 9px) 9px, var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at 9px calc(100% - 9px), var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), var(--screw) 0 2px, transparent 2.6px)'
+
+/* Root: the main menu
+   As Factorio draws it: the world fills the screen, and one framed column
+   stands in front of it. The world is the Company's server room, which grows
+   with its Era and drifts slowly. The column holds the wordmark, the save you
+   play on, the one coloured key that plays, and a button for every page. */
+
+export const CONSOLE = cx(
+  'qm-console',
+  css({
+    display: 'flex',
+    justifyContent: 'center',
+    width: '100%',
+    padding: '12px 0 16px',
+  }),
+)
+
+/* The demo board behind the menu: a live Company, drifting and out of
+   focus. It fills the screen under the toolbar, the deck and the dock. */
+export const BACKDROP = css({
+  position: 'absolute',
+  inset: '-12px',
+  pointerEvents: 'none',
+  filter: 'blur(2.5px) saturate(0.85)',
+  '& canvas': { animation: 'qm-fade 1200ms var(--ease-out) both' },
+  /* A wash behind the column and along the toolbar and the dock, so text
+     reads over the busiest part of the board. */
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    inset: '0',
+    background:
+      'radial-gradient(ellipse 30% 60% at 50% 50%, color-mix(in oklab, var(--canvas) 65%, transparent), transparent 80%), linear-gradient(180deg, var(--canvas) 0, transparent 120px, transparent calc(100% - 110px), var(--canvas) 100%), color-mix(in oklab, var(--canvas) 15%, transparent)',
+  },
+})
+
+/* The framed column. */
+export const MENU = cx(
+  'qm-menu',
+  css({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    width: 'min(380px, 100%)',
+    padding: '14px',
+    borderRadius: 'var(--radius-2xl)',
+    background: 'var(--card)',
+    boxShadow: 'var(--elev-card)',
+    animation: 'qm-rise 420ms var(--ease-out) both',
+    '@media (prefers-reduced-motion: reduce)': { animationName: 'qm-fade' },
+    ':root[data-motion="reduce"] &': { animationName: 'qm-fade' },
+  }),
+)
+
+/* The wordmark, drawn in at the head of the column. */
+export const BRAND = cx(
+  'qm-hero-title',
+  css({
+    display: 'grid',
+    placeItems: 'center',
+    margin: '0',
+    padding: '2px 0 4px',
+    '& .qm-mark': { width: '112px', color: 'var(--foreground)' },
+    '& .qm-mark path': {
       strokeDasharray: '1',
       animation: 'qm-draw 520ms var(--ease-out) both',
       animationDelay: 'calc(var(--i) * 45ms)',
     },
-    /* Reduced motion, from the system or from Settings: fades stay, movement goes. */
-    '@media (prefers-reduced-motion: reduce)': {
-      '&[data-enter="branch"] > *': { animationName: 'qm-fade' },
-      '&.is-leaving': { animationName: 'qm-fade' },
-      '&[data-enter="first"] .qm-hero': { animationName: 'qm-fade' },
-      '&[data-enter="first"] .qm-section': { animationName: 'qm-fade' },
-    },
-    ':root[data-motion="reduce"] &': {
-      '&[data-enter="branch"] > *': { animationName: 'qm-fade' },
-      '&.is-leaving': { animationName: 'qm-fade' },
-      '&[data-enter="first"] .qm-hero': { animationName: 'qm-fade' },
-      '&[data-enter="first"] .qm-section': { animationName: 'qm-fade' },
-    },
   }),
 )
 
-export const GHOSTS = cx(
-  'qm-ghosts',
-  css({ position: 'absolute', inset: '0', pointerEvents: 'none' }),
-)
+/* The save Continue opens, on one line like a save slot. */
+export const SLOT = css({
+  display: 'grid',
+  gridTemplateColumns: 'auto minmax(0, 1fr)',
+  gridTemplateRows: 'auto auto',
+  columnGap: '10px',
+  alignItems: 'center',
+  margin: '0',
+  padding: '6px 10px',
+  borderRadius: 'var(--radius-xl)',
+  background: 'var(--well)',
+  boxShadow: 'var(--elev-well)',
+  '& .qm-logo': { gridRow: 'span 2' },
+  '& .qm-slot-name, & .qm-slot-line': {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  '& .qm-slot-name': {
+    fontSize: 'var(--type-14)',
+    fontWeight: 'var(--quorum-font-weights-semibold)',
+  },
+  '& .qm-slot-line': { color: 'var(--muted-foreground)', fontSize: 'var(--type-12)' },
+})
 
-/* The wire from a parent line to the column it opened, drawn as it opens.
-   TreeCamera draws each wire as `.qm-wire` with its `.qm-tip` and `.qm-packet`;
-   while a packet runs, it draws the stroke and the tip waits for it. */
-export const WIRES = cx(
-  'qm-wires',
+/* The one primary button, the width of the column. Its fill, edge and
+   press are the game's primary button; only its size is the menu's own. */
+export const PLAY = cx(
+  'qm-play',
   css({
-    position: 'absolute',
-    top: '0',
-    left: '0',
-    width: '1px',
-    height: '1px',
-    overflow: 'visible',
-    pointerEvents: 'none',
-    '& .qm-wire path': {
-      fill: 'none',
-      stroke: 'var(--foreground)',
-      strokeWidth: '2',
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-      strokeDasharray: '1',
-      animation: 'qm-draw 300ms var(--ease-out) 40ms both',
+    '&&': {
+      width: '100%',
+      height: '46px',
+      gap: '10px',
+      borderRadius: '12px',
+      fontSize: 'var(--type-16)',
+      fontWeight: 'var(--quorum-font-weights-semibold)',
     },
-    '& .qm-wire .qm-spine': {
-      fill: 'none',
-      strokeDasharray: 'none',
-      stroke: 'var(--foreground)',
-      strokeWidth: '1.5',
-      strokeLinecap: 'round',
-      animation: 'qm-fade 220ms var(--ease-out) 260ms both',
-    },
-    '& .qm-wire .qm-tip': {
-      fill: 'var(--canvas)',
-      stroke: 'var(--foreground)',
-      strokeWidth: '3',
-      animation: 'qm-fade 120ms var(--ease-out) 300ms both',
-    },
-    '& .qm-wire.is-sending path': { animation: 'none' },
-    '& .qm-wire.is-sending .qm-tip': { opacity: '0', animation: 'none' },
-    '& .qm-packet': { fill: 'var(--signal)', stroke: 'var(--foreground)', strokeWidth: '1.5' },
-    '& .qm-wire.is-hit .qm-tip': {
-      transformBox: 'fill-box',
-      transformOrigin: 'center',
-      animation: 'qm-ping 420ms var(--ease-out) both',
-    },
-    '& .qm-wire.is-leaving': { animation: 'qm-leave-fade 140ms var(--ease-out) both' },
+    '&& .qm-icon': { width: '14px', height: '14px', fill: 'currentColor' },
   }),
 )
 
-/* Root: the wordmark, the readout, the index */
-
-export const MAIN = css({
+/* A group of buttons. The second group sits under a rule. */
+export const ENTRIES = css({
   display: 'flex',
   flexDirection: 'column',
-  gap: '32px',
-  width: '100%',
-  padding: '16px 0',
-  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { gap: '22px', padding: '8px 0 20px' },
-  '@media (max-height: 800px)': { gap: '20px', padding: '8px 0' },
-  '@media (min-width: 901px) and (min-aspect-ratio: 1 / 1)': {
+  gap: '6px',
+  '& + &': { paddingTop: '10px', borderTop: '1px solid var(--hairline-soft)' },
+  /* The Company buttons pair up, so the column stays short; an odd one out
+     takes the whole row. */
+  '&.is-pairs': {
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) var(--col)',
-    columnGap: '64px',
-    alignItems: 'start',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    '& > :last-child:nth-child(odd)': { gridColumn: '1 / -1' },
+    '& .qm-entry': { gap: '8px', fontSize: 'var(--type-13)' },
+    '& .qm-entry-key': { display: 'none' },
   },
 })
 
-export const HERO = cx(
-  'qm-hero',
+/* A menu button: the game's raised outline button at row height, with its
+   glyph, its name, its count and the keycap that jumps to it. The recipe
+   gives it its surface, edge, hover, press and focus ring. */
+export const ENTRY = cx(
+  'qm-entry',
   css({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '28px',
-    minWidth: '0',
-    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { gap: '18px' },
-    '@media (max-height: 800px)': { gap: '14px' },
-  }),
-)
-
-export const HERO_TITLE = cx(
-  'qm-hero-title',
-  css({
-    margin: '0',
-    '& .qm-mark': { width: 'min(100%, 300px)', color: 'var(--foreground)' },
-    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
-      '& .qm-mark': { width: 'min(62vw, 240px)' },
+    '&&': {
+      display: 'grid',
+      gridTemplateColumns: 'auto minmax(0, 1fr) auto auto',
+      justifyContent: 'stretch',
+      gap: '10px',
+      width: '100%',
+      height: '38px',
+      paddingInline: '12px 8px',
+      textAlign: 'left',
     },
-    '@media (max-height: 800px)': { '& .qm-mark': { width: 'min(100%, 220px)' } },
+    '& .qm-icon': { color: 'var(--muted-foreground)' },
+    '& .qm-entry-name': { overflow: 'hidden', textOverflow: 'ellipsis' },
+    '& .qm-entry-count': {
+      color: 'var(--muted-foreground)',
+      fontFamily: 'var(--mono)',
+      fontSize: 'var(--type-12)',
+      fontVariantNumeric: 'tabular-nums',
+    },
+    '& .qm-entry-key': {
+      '@media (pointer: coarse), (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+        display: 'none',
+      },
+    },
+    '@media (pointer: coarse)': { '&&': { height: '44px' } },
   }),
 )
-
-export const READOUT = cx(
-  'qm-readout',
-  css({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '14px',
-    maxWidth: '420px',
-    '& .qm-cta': { width: '100%' },
-    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { maxWidth: 'none' },
-  }),
-)
-
-export const PITCH = css({
-  margin: '0',
-  color: 'var(--muted-foreground)',
-  fontSize: 'var(--type-15)',
-  lineHeight: '1.4',
-  textWrap: 'balance',
-})
-
-export const READOUT_HEAD = css({ display: 'flex', alignItems: 'center', gap: '12px' })
-
-export const READOUT_TITLE = css({ display: 'flex', flexDirection: 'column', minWidth: '0' })
-
-export const READOUT_NAME = css({
-  overflow: 'hidden',
-  fontSize: 'var(--type-18)',
-  fontWeight: 'var(--quorum-font-weights-semibold)',
-  letterSpacing: 'var(--quorum-letter-spacings-title)',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-})
-
-export const READOUT_ERA = css({
-  color: 'var(--muted-foreground)',
-  fontFamily: 'var(--mono)',
-  fontSize: 'var(--type-11-5)',
-  fontVariantNumeric: 'tabular-nums',
-})
 
 /* A company mark is a node on the canvas: a hairline ring around the glyph,
    no plate. The glyph keeps its hue, pulled toward the ink so it reads on
@@ -506,71 +591,90 @@ export const VITAL = css({
   },
 })
 
-export const VITAL_OF = css({ color: 'var(--muted-foreground)', fontSize: 'var(--type-11)' })
+/* Sections and their rows
+   On a sheet, as on the board, every choice is a raised card: lit on top,
+   with a darker lip below. A row lifts under the mouse, turns
+   to the primary fill under the keyboard, and sinks when pressed. */
+/* A glass list: each line a row on the screen, the one under the keyboard
+   or mouse lit with a signal edge. */
+const SCREEN_ROWS = {
+  gap: '0',
+  padding: '4px 0',
+  borderRadius: '12px',
+  background: 'var(--glass)',
+  boxShadow: 'var(--glass-edge)',
+  '& > .qm-line.qm-line': {
+    minHeight: '44px',
+    borderRadius: '0',
+    background: 'transparent',
+    boxShadow: 'none',
+    color: 'var(--glass-ink)',
+    transform: 'none',
+    transition: 'background-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out)',
+  },
+  '& > .qm-line + .qm-line': { borderTop: '1px solid var(--glass-rule)' },
+  '& > .qm-line.qm-line :is(.qm-detail, .qm-figure)': { color: 'var(--glass-dim)' },
+  '& > .qm-line.qm-line:hover': {
+    transform: 'none',
+    background: 'color-mix(in oklab, var(--foreground) 4%, transparent)',
+    boxShadow: 'none',
+  },
+  '& > .qm-line.qm-line:focus-visible': {
+    transform: 'none',
+    background: 'color-mix(in oklab, var(--lcd) 12%, transparent)',
+    boxShadow: 'inset 3px 0 0 var(--lcd)',
+    color: 'var(--glass-ink)',
+  },
+  '& > .qm-line.qm-line:focus-visible .qm-label': {
+    color: 'var(--lcd)',
+    textShadow: 'var(--lcd-glow)',
+  },
+  '& > .qm-line.qm-line:focus-visible :is(.qm-detail, .qm-figure)': {
+    color: 'var(--glass-ink)',
+  },
+  '& > .qm-line.qm-line:active:not([aria-disabled="true"])': {
+    transform: 'none',
+    background: 'color-mix(in oklab, var(--lcd) 18%, transparent)',
+    boxShadow: 'inset 3px 0 0 var(--lcd)',
+  },
+  '& > .qm-line.qm-line[aria-disabled="true"]': { boxShadow: 'none' },
+  '& > .qm-line.qm-line.is-danger:focus-visible': {
+    background: 'color-mix(in oklab, var(--danger) 14%, transparent)',
+    boxShadow: 'inset 3px 0 0 var(--danger)',
+  },
+  '& > .qm-line.qm-line.is-danger:focus-visible .qm-label': {
+    color: 'var(--danger)',
+    textShadow: 'none',
+  },
+} as const
 
-/* The bus and its lines */
-
-export const INDEX = css({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '18px',
-  padding: '4px 4px 4px 0',
-  '@media (max-height: 800px)': { gap: '10px' },
-})
-
-/* A section title sits on its own trunk with a solid node, and the items
-   below hang from the same line; the bus trunk climbs from its first line to
-   the title's node. The logo grid has no trunk, so its label sits at the same
-   edge as the rows, not indented over a wire. */
+/* A section is a plate screwed to the sheet, its name engraved, holding a
+   glass screen. */
 export const SECTION = cx(
   'qm-section',
   css({
+    '--screw': 'color-mix(in oklab, var(--foreground) 22%, transparent)',
     display: 'flex',
     flexDirection: 'column',
-    gap: '6px',
-    '& > .qm-eyebrow': { paddingLeft: '26px' },
-    /* The title's node sits over the rails that climb into it. */
-    '&:not(:has(.qm-grid .qm-logo)) > .qm-eyebrow': {
-      position: 'relative',
-      zIndex: '1',
-      color: 'var(--foreground)',
-    },
-    '&:not(:has(.qm-grid .qm-logo)) > .qm-eyebrow::before': {
-      content: '""',
-      position: 'absolute',
-      top: '50%',
-      left: '4px',
-      width: '9px',
-      height: '9px',
-      marginTop: '-4.5px',
-      borderRadius: '50%',
-      background: 'var(--foreground)',
-    },
-    '& > .qm-bus::before': { top: '-12.5px' },
-    '&:has(.qm-grid > .qm-tile .qm-logo) > .qm-eyebrow': { paddingLeft: '0' },
+    gap: '8px',
+    padding: '10px 12px 12px',
+    borderRadius: '14px',
+    background: `${SCREWS}, var(--key)`,
+    boxShadow: 'var(--key-edge)',
+    '& > .qm-eyebrow': { paddingLeft: '14px', fontSize: 'var(--type-10-5)' },
   }),
 )
 
 export const BUS = cx(
   'qm-bus',
   css({
-    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
-    gap: '2px',
+    gap: '6px',
     margin: '0',
-    padding: '0 0 0 26px',
+    padding: '0',
     listStyle: 'none',
-    /* The wire every line hangs from. */
-    '&::before': {
-      content: '""',
-      position: 'absolute',
-      top: '10px',
-      bottom: '10px',
-      left: '8px',
-      width: '1px',
-      background: 'var(--edge-solid)',
-    },
+    '&.is-screen': SCREEN_ROWS,
   }),
 )
 
@@ -583,93 +687,189 @@ export const LINE = cx(
     alignItems: 'center',
     gap: '10px',
     width: '100%',
-    minHeight: '48px',
-    padding: '7px 12px 7px 10px',
-    '@media (max-height: 800px)': { minHeight: '38px', paddingBlock: '4px' },
-    borderRadius: 'var(--radius-lg)',
+    minHeight: '44px',
+    padding: '6px 14px 6px 10px',
+    '@media (max-height: 800px)': { minHeight: '40px', paddingBlock: '4px' },
+    border: '0',
+    borderRadius: '14px',
+    background: 'var(--raise)',
+    boxShadow: 'var(--depth)',
     color: 'var(--foreground)',
+    font: 'inherit',
     textAlign: 'left',
     cursor: 'pointer',
-    transition: 'background-color 100ms ease, color 100ms ease',
-    '&.is-bare': { gridTemplateColumns: 'minmax(0, 1fr) auto', paddingLeft: '14px' },
-    /* Its node on the wire. */
-    '&::before': {
-      content: '""',
-      position: 'absolute',
-      top: '50%',
-      left: '-22px',
-      width: '9px',
-      height: '9px',
-      marginTop: '-4.5px',
-      borderRadius: '50%',
-      background: 'var(--canvas)',
-      boxShadow: 'inset 0 0 0 1.5px var(--edge-solid)',
-      transition: 'background-color 120ms ease, box-shadow 120ms ease',
-    },
-    /* And the stub that joins node to line when the line holds the focus. */
-    '&::after': {
-      content: '""',
-      position: 'absolute',
-      top: '50%',
-      left: '-13px',
-      width: '13px',
-      height: '1.5px',
-      marginTop: '-0.75px',
-      background: 'var(--foreground)',
-      transform: 'scaleX(0)',
-      transformOrigin: 'left center',
-      transition: 'transform 140ms var(--ease-out)',
-    },
+    transition: 'transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out)',
+    '&.is-bare': { gridTemplateColumns: 'minmax(0, 1fr) auto', paddingLeft: '16px' },
     '&:focus-visible': {
       outline: 'none',
-      background: 'linear-gradient(var(--primary-fill-top), var(--primary-fill-bottom))',
-      color: 'var(--on-primary-fill)',
-      boxShadow: 'var(--elev-primary)',
+      transform: 'translateY(-1px)',
+      background: 'var(--focus-face)',
+      color: 'var(--focus-ink)',
+      boxShadow: 'var(--focus-edge)',
     },
-    '&:focus-visible::before': {
-      background: 'var(--signal)',
-      boxShadow:
-        'inset 0 0 0 1.5px var(--foreground), 0 0 0 4px color-mix(in oklab, var(--signal) 35%, transparent)',
+    '&:active:not([aria-disabled="true"])': {
+      transform: 'translateY(0) scale(0.99)',
+      boxShadow: 'var(--depth-well)',
     },
-    '&:focus-visible::after': { transform: 'scaleX(1)' },
-    '&:active:not([aria-disabled="true"])': { transform: 'scale(0.99)' },
     '@media (hover: hover) and (pointer: fine)': {
-      '&:hover:not(:focus-visible)': { background: 'var(--primary-soft)' },
-      '&:hover:not(:focus-visible)::before': { boxShadow: 'inset 0 0 0 1.5px var(--foreground)' },
+      '&:not([aria-disabled="true"], .is-record):hover:not(:focus-visible)': {
+        transform: 'translateY(-1px)',
+        boxShadow: 'var(--depth-lifted)',
+      },
     },
-    '&[aria-disabled="true"]': { cursor: 'default' },
+    '&[aria-disabled="true"]': { cursor: 'default', boxShadow: 'var(--depth-well)' },
     '&[aria-disabled="true"]:not(:focus-visible) .qm-label': { color: 'var(--muted-foreground)' },
     '&.is-danger': { color: 'var(--danger)' },
     '&.is-danger:focus-visible': {
       background: 'var(--danger)',
       color: 'var(--destructive-foreground)',
-      boxShadow: 'none',
     },
     '&.is-record': { cursor: 'default' },
-    '&:focus-visible .qm-num': {
-      color: 'color-mix(in oklab, var(--on-primary-fill) 72%, transparent)',
-    },
-    '&:focus-visible .qm-detail': {
-      color: 'color-mix(in oklab, var(--on-primary-fill) 72%, transparent)',
-    },
-    '&:focus-visible .qm-figure': {
-      color: 'color-mix(in oklab, var(--on-primary-fill) 72%, transparent)',
+    '&:focus-visible :is(.qm-num, .qm-detail, .qm-figure)': {
+      color: 'color-mix(in oklab, var(--focus-ink) 72%, transparent)',
     },
     '&:focus-visible .qm-pips > span': {
-      background: 'color-mix(in oklab, var(--on-primary-fill) 30%, transparent)',
+      background: 'color-mix(in oklab, var(--focus-ink) 30%, transparent)',
     },
-    '&:focus-visible .qm-pips > span.is-on': { background: 'var(--on-primary-fill)' },
+    '&:focus-visible .qm-pips > span.is-on': { background: 'var(--focus-ink)' },
     '&:focus-visible[aria-checked="true"] .qm-tick': {
-      background: 'var(--on-primary-fill)',
-      color: 'var(--primary-fill-bottom)',
+      background: 'var(--focus-ink)',
+      color: 'var(--background)',
     },
-    '@media (prefers-reduced-motion: reduce)': {
-      '&::after': { transition: 'none' },
-      '&:active:not([aria-disabled="true"])': { transform: 'none' },
+    '@media (prefers-reduced-motion: reduce)': { transition: 'none', transform: 'none !important' },
+    ':root[data-motion="reduce"] &': { transform: 'none !important' },
+  }),
+)
+
+/* The Sandbox instrument: a brushed steel plate screwed together like the
+   clock-in reader, holding a glass tuning band, a glass screen, and a key. */
+export const DEVICE = css({
+  position: 'relative',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '10px',
+  padding: '18px 18px 16px',
+  borderRadius: '20px',
+  background: 'var(--steel)',
+  boxShadow: 'var(--steel-edge)',
+  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { padding: '14px 10px 12px' },
+})
+
+/* The tuning band: every theme printed on the glass, its passed count under
+   the name. The needle slides to the theme tuned in; the amber LED marks the
+   theme that holds the next unpassed Sandbox; a full theme's count is green. */
+export const BAND = css({
+  position: 'relative',
+  display: 'grid',
+  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+  gridAutoRows: '48px',
+  padding: '4px',
+  borderRadius: '12px',
+  background: 'var(--glass)',
+  boxShadow: 'var(--glass-edge)',
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    top: 'calc(4px + var(--row) * 48px + 7px)',
+    left: 'calc(4px + var(--col) * (100% - 8px) / 4 + 10px)',
+    width: '2px',
+    height: '34px',
+    borderRadius: '1px',
+    background: 'var(--lcd)',
+    boxShadow: 'var(--lcd-glow)',
+    transition: 'top 280ms var(--ease-out), left 280ms var(--ease-out)',
+    pointerEvents: 'none',
+  },
+  '@media (prefers-reduced-motion: reduce)': { '&::after': { transition: 'none' } },
+  /* A phone tunes along one row that scrolls; each station draws its own needle. */
+  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+    gridTemplateColumns: 'none',
+    gridAutoFlow: 'column',
+    gridAutoColumns: '140px',
+    contain: 'inline-size',
+    overflowX: 'auto',
+    scrollbarWidth: 'none',
+    '&::after': { display: 'none' },
+  },
+})
+
+export const STATION = css({
+  position: 'relative',
+  display: 'flex',
+  flexDirection: 'column',
+  justifyContent: 'center',
+  gap: '3px',
+  minWidth: '0',
+  padding: '0 14px 0 20px',
+  border: '0',
+  borderRadius: '8px',
+  background: 'transparent',
+  color: 'var(--glass-dim)',
+  font: 'inherit',
+  fontFamily: 'var(--mono)',
+  fontSize: 'var(--type-11)',
+  letterSpacing: '0.06em',
+  textTransform: 'uppercase',
+  textAlign: 'left',
+  cursor: 'pointer',
+  transition: 'color 160ms var(--ease-out), background-color 160ms var(--ease-out)',
+  '& .qm-station-name': { lineHeight: '1.2', lineClamp: '2' },
+  '& .qm-station-count': {
+    color: 'color-mix(in oklab, var(--glass-dim) 70%, transparent)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  '&.is-done .qm-station-count': { color: 'var(--lcd-ok)' },
+  '&.is-next::after': {
+    content: '""',
+    position: 'absolute',
+    top: '50%',
+    right: '10px',
+    width: '5px',
+    height: '5px',
+    marginTop: '-2.5px',
+    borderRadius: '50%',
+    background: 'var(--led-amber)',
+    boxShadow: '0 0 6px var(--led-amber)',
+  },
+  '&[aria-selected="true"]': { color: 'var(--lcd)', textShadow: 'var(--lcd-glow)' },
+  '@media (hover: hover) and (pointer: fine)': {
+    '&[aria-selected="false"]:hover': { color: 'var(--glass-ink)' },
+  },
+  '&:focus-visible': {
+    outline: 'none',
+    background: 'color-mix(in oklab, var(--lcd) 12%, transparent)',
+    color: 'var(--glass-ink)',
+  },
+  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+    '&[aria-selected="true"]::before': {
+      content: '""',
+      position: 'absolute',
+      top: '8px',
+      bottom: '8px',
+      left: '12px',
+      width: '2px',
+      background: 'var(--lcd)',
+      boxShadow: 'var(--lcd-glow)',
     },
-    ':root[data-motion="reduce"] &': {
-      '&:active:not([aria-disabled="true"])': { transform: 'none' },
-    },
+  },
+})
+
+/* The Free Sandbox key along the plate's foot. */
+export const DEVICE_KEY = css({
+  '& .qm-line': { background: 'var(--key)', boxShadow: 'var(--key-edge)' },
+})
+
+/* A passed line's readout, lit green on the glass. */
+export const STAMP = cx(
+  'qm-stamp',
+  css({
+    color: 'var(--lcd-ok)',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-10-5)',
+    letterSpacing: 'var(--quorum-letter-spacings-stamp)',
+    textTransform: 'uppercase',
+    textShadow: '0 0 8px oklch(0.78 0.15 155 / 0.6)',
+    pointerEvents: 'none',
   }),
 )
 
@@ -728,14 +928,18 @@ export const PIPS = cx(
     display: 'flex',
     flexWrap: 'wrap',
     gap: '2px',
-    width: '28px',
+    width: '30px',
     '& > span': {
       width: '4px',
-      height: '8px',
-      borderRadius: '1px',
-      background: 'var(--hairline)',
+      height: '9px',
+      borderRadius: '1.5px',
+      background: 'color-mix(in oklab, var(--foreground) 12%, transparent)',
+      boxShadow: 'inset 0 1px 1px oklch(0 0 0 / 0.2)',
     },
-    '& > span.is-on': { background: 'var(--ok)' },
+    '& > span.is-on': {
+      background: 'var(--lcd-ok)',
+      boxShadow: '0 0 5px color-mix(in oklab, var(--lcd-ok) 70%, transparent)',
+    },
   }),
 )
 
@@ -766,15 +970,12 @@ export const SUB = css({ display: 'flex', flexDirection: 'column', width: '100%'
 export const SUB_HEAD = cx(
   'qm-sub-head',
   css({
-    /* The way back docks on the wire's ring; the page's title sits under
-       it, with its figure on the same line. */
+    /* The page's title, with its figure on the same line. */
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr) auto',
     alignItems: 'baseline',
     columnGap: '12px',
-    padding: '8px 0 14px',
-    '& > button': { gridColumn: '1 / -1', justifySelf: 'start' },
-    '& > h1': { paddingLeft: '8px' },
+    padding: '12px 0 8px 6px',
   }),
 )
 
@@ -800,156 +1001,159 @@ export const SUB_FIGURE = css({
 export const SUB_BODY = css({
   display: 'flex',
   flexDirection: 'column',
-  gap: '22px',
-  padding: '4px 4px 24px 2px',
+  gap: '10px',
+  padding: '2px 2px 14px',
 })
 
 /* Tiles */
 
-/* A group of tiles is a subtree drawn as an org chart: the trunk comes down
-   the left, each row hangs from a rail off it, and each tile drops from the
-   rail onto its node. Three to a row, one on a narrow stage. The first tile of
-   a row draws the trunk beside its row and the rail across it, as far as the
-   row's last node. Logos stay a swatch grid: each choice is a row on the
-   canvas, its swatch, its name, its mark, with no card around it. */
+/* A grid of raised cards, as many to a row as fit. Logos stay a swatch grid:
+   each choice is its mark and its name, with no card around it. */
 export const GRID = cx(
   'qm-grid',
   css({
-    '--cols': '3',
-    '--col-gap': '12px',
-    '--row-gap': '18px',
     display: 'grid',
-    gridTemplateColumns: 'repeat(var(--cols), minmax(0, 1fr))',
-    gap: 'var(--row-gap) var(--col-gap)',
-    padding: 'calc(var(--row-gap) / 2) 0 0 26px',
-    /* No box of its own: the node carries the state. */
-    '&:not(:has(.qm-logo)) > .qm-tile': {
-      '--node': '17px',
-      position: 'relative',
-      gap: '2px',
-      padding: '8px 10px 8px 28px',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 200px), 1fr))',
+    gap: '8px',
+    /* The tuned theme's Sandboxes read out as numbered lines on one glass
+       screen: name, goal, and a green PASSED or the amber LED of the next
+       one. The line under the keyboard or mouse lights a signal edge. */
+    '&.is-screen': {
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '0',
+      padding: '6px 0',
+      borderRadius: '12px',
+      background: 'var(--glass)',
+      boxShadow: 'var(--glass-edge)',
+      counterReset: 'line',
+    },
+    '&.is-screen > .qm-tile': {
+      display: 'grid',
+      gridTemplateColumns: '24px minmax(0, 12em) minmax(0, 1fr) 64px',
+      alignItems: 'baseline',
+      columnGap: '14px',
+      minHeight: '0',
+      padding: '7px 14px',
+      borderRadius: '0',
       background: 'transparent',
       boxShadow: 'none',
+      color: 'var(--glass-ink)',
+      transform: 'none',
+      transition: 'background-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out)',
+      counterIncrement: 'line',
     },
-    /* The stem ends at the choice itself: the tick is the node on the line,
-       so a row holds one circle, not a node beside a mark. */
-    '&:not(:has(.qm-logo)) > .qm-tile::after': {
+    '&.is-screen > .qm-tile + .qm-tile': {
+      borderTop: '1px solid var(--glass-rule)',
+    },
+    '&.is-screen > .qm-tile::before': {
+      content: 'counter(line, decimal-leading-zero)',
+      gridColumn: '1',
+      color: 'var(--glass-dim)',
+      fontFamily: 'var(--mono)',
+      fontSize: 'var(--type-11)',
+    },
+    '&.is-screen .qm-tile-head': { display: 'contents' },
+    '&.is-screen .qm-tile-state': { display: 'none' },
+    '&.is-screen .qm-tile-name': { gridColumn: '2', color: 'var(--glass-ink)' },
+    '&.is-screen .qm-tile-detail': {
+      gridColumn: '3',
+      overflow: 'hidden',
+      color: 'var(--glass-dim)',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+    },
+    '&.is-screen .qm-stamp': { gridColumn: '4', gridRow: '1', justifySelf: 'end' },
+    '&.is-screen > .qm-tile.is-next::after': {
       content: '""',
-      position: 'absolute',
-      top: 'calc(var(--row-gap) / -2)',
-      left: '4px',
-      width: '9px',
-      height: 'calc(var(--row-gap) / 2 + 9px)',
-      backgroundImage: 'linear-gradient(var(--edge-solid), var(--edge-solid))',
-      backgroundPosition: '4.5px 0',
-      backgroundSize: '1px 100%',
-      backgroundRepeat: 'no-repeat',
-    },
-    '&:not(:has(.qm-logo)) > .qm-tile > .qm-tile-head > .qm-tile-state': {
-      position: 'absolute',
-      top: '9px',
-      left: '0.5px',
-    },
-    /* An open tile has no mark, so it gets the hollow node a bus line wears,
-       and its stem runs down to it. */
-    '&:not(:has(.qm-logo)) > .qm-tile.is-open:not([aria-checked])::after': {
-      height: 'calc(var(--row-gap) / 2 + 12.5px)',
-    },
-    '&:not(:has(.qm-logo)) > .qm-tile.is-open:not([aria-checked]) .qm-tile-state::before': {
-      content: '""',
-      width: '9px',
-      height: '9px',
-      margin: '3.5px',
+      gridColumn: '4',
+      gridRow: '1',
+      justifySelf: 'end',
+      alignSelf: 'center',
+      width: '6px',
+      height: '6px',
       borderRadius: '50%',
-      background: 'var(--canvas)',
-      boxShadow: 'inset 0 0 0 1.5px var(--edge-solid)',
+      background: 'var(--led-amber)',
+      boxShadow: '0 0 8px var(--led-amber)',
+      animation: 'reader-blink 1.6s steps(1, end) infinite',
     },
-    '&:not(:has(.qm-logo)) > .qm-tile:nth-child(3n + 1)::before': {
-      '--n': '3',
-      content: '""',
-      position: 'absolute',
-      top: 'calc(var(--row-gap) / -2 - var(--up))',
-      bottom: 'calc(var(--row-gap) / -2)',
-      left: '-18px',
-      width: 'calc(26.5px + (var(--n) - 1) * (100% + var(--col-gap)))',
-      backgroundImage:
-        'linear-gradient(var(--edge-solid), var(--edge-solid)), linear-gradient(var(--edge-solid), var(--edge-solid))',
-      backgroundPosition: '0 var(--up), 0 0',
-      backgroundSize: '100% 1px, 1px 100%',
-      backgroundRepeat: 'no-repeat',
+    '&.is-screen > .qm-tile:focus-visible': {
+      transform: 'none',
+      background: 'color-mix(in oklab, var(--lcd) 12%, transparent)',
+      boxShadow: 'inset 3px 0 0 var(--lcd)',
+      color: 'var(--glass-ink)',
     },
-    '&:not(:has(.qm-logo)) > .qm-tile:nth-child(3n + 1):nth-last-child(2)::before': {
-      '--n': '2',
+    '&.is-screen > .qm-tile:focus-visible .qm-tile-name': {
+      color: 'var(--lcd)',
+      textShadow: 'var(--lcd-glow)',
     },
-    '&:not(:has(.qm-logo)) > .qm-tile:nth-child(3n + 1):nth-last-child(1)::before': {
-      '--n': '1',
-    },
-    /* The last row ends the trunk at its rail. */
-    '&:not(:has(.qm-logo)) > .qm-tile:nth-child(3n + 1):nth-last-child(-n + 3)::before': {
-      bottom: 'auto',
-      height: 'calc(var(--up) + 1px)',
-    },
-    '@container (max-width: 560px)': {
-      '--cols': '1',
-      '&:not(:has(.qm-logo)) > .qm-tile:nth-child(n)::before': {
-        '--n': '1',
-        content: '""',
-        position: 'absolute',
-        top: 'calc(var(--row-gap) / -2 - var(--up))',
-        bottom: 'calc(var(--row-gap) / -2)',
-        left: '-18px',
-        width: 'calc(26.5px + (var(--n) - 1) * (100% + var(--col-gap)))',
-        backgroundImage:
-          'linear-gradient(var(--edge-solid), var(--edge-solid)), linear-gradient(var(--edge-solid), var(--edge-solid))',
-        backgroundPosition: '0 var(--up), 0 0',
-        backgroundSize: '100% 1px, 1px 100%',
-        backgroundRepeat: 'no-repeat',
+    '&.is-screen > .qm-tile:focus-visible .qm-tile-detail': { color: 'var(--glass-ink)' },
+    '&.is-screen > .qm-tile:active': { transform: 'none' },
+    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
+      '&.is-screen > .qm-tile': {
+        gridTemplateColumns: '22px minmax(0, 1fr) auto',
+        rowGap: '3px',
+        padding: '10px 12px',
       },
-      '&:not(:has(.qm-logo)) > .qm-tile:nth-child(n):nth-last-child(n + 2)::before': {
-        bottom: 'calc(var(--row-gap) / -2)',
-        height: 'auto',
-      },
-      '&:not(:has(.qm-logo)) > .qm-tile:nth-child(n):last-child::before': {
-        bottom: 'auto',
-        height: 'calc(var(--up) + 1px)',
-      },
+      '&.is-screen .qm-tile-detail': { gridColumn: '2 / -1', gridRow: '2', whiteSpace: 'normal' },
+      '&.is-screen .qm-stamp, &.is-screen > .qm-tile.is-next::after': { gridColumn: '3' },
     },
-    /* The trunk starts under the group's label. */
-    '& > .qm-tile': { '--up': '0px' },
-    '& > .qm-tile:first-child': { '--up': '14px' },
-    '& > .qm-tile.is-next': { '--node-fill': 'var(--signal)', '--node-ring': 'var(--foreground)' },
-    '& > .qm-tile.is-done': { '--node-fill': 'var(--ok)', '--node-ring': 'var(--ok)' },
-    '& > .qm-tile.is-on': {
-      '--node-fill': 'var(--foreground)',
-      '--node-ring': 'var(--foreground)',
+    '@media (prefers-reduced-motion: reduce)': {
+      '&.is-screen > .qm-tile.is-next::after': { animation: 'none' },
     },
-    /* A flat tile keeps its ground on focus: the ring, the lit node and ink
-       text mark it, so the detail stays readable. */
-    '&:not(:has(.qm-logo)) > .qm-tile:focus-visible': {
-      '--node-fill': 'var(--signal)',
-      '--node-ring': 'var(--foreground)',
-      background: 'transparent',
-      boxShadow: 'none',
-      color: 'var(--foreground)',
-      outline: '2px solid var(--foreground)',
-      outlineOffset: '2px',
+    /* Achievements: an annunciator panel. Each window is engraved with its
+       name and lights green once earned; an unearned one stays dark glass. */
+    '&.is-annunciator': {
+      gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 176px), 1fr))',
+      gap: '4px',
+      padding: '5px',
+      borderRadius: '12px',
+      background: 'var(--glass)',
+      boxShadow: 'var(--glass-edge)',
     },
-    '&:not(:has(.qm-logo)) > .qm-tile:focus-visible .qm-tile-name': {
-      color: 'var(--foreground)',
+    '&.is-annunciator > .qm-tile': {
+      gap: '3px',
+      minHeight: '64px',
+      padding: '9px 10px',
+      borderRadius: '6px',
+      background: 'color-mix(in oklab, var(--foreground) 3%, transparent)',
+      boxShadow: 'inset 0 0 0 1px var(--glass-rule)',
+      color: 'var(--glass-dim)',
+      transform: 'none',
+      textAlign: 'center',
+      justifyContent: 'center',
     },
-    '&:not(:has(.qm-logo)) > .qm-tile:focus-visible .qm-tile-detail': {
-      color: 'var(--muted-foreground)',
+    '&.is-annunciator .qm-tile-head': { justifyContent: 'center' },
+    '&.is-annunciator .qm-tile-state': { display: 'none' },
+    '&.is-annunciator .qm-tile-name': {
+      color: 'var(--glass-dim)',
+      fontFamily: 'var(--mono)',
+      fontSize: 'var(--type-11)',
+      letterSpacing: '0.06em',
+      textTransform: 'uppercase',
     },
-    '&:not(:has(.qm-logo)) > .qm-tile:focus-visible .qm-tile-figure': {
-      color: 'var(--muted-foreground)',
+    '&.is-annunciator .qm-tile-detail': {
+      color: 'color-mix(in oklab, var(--glass-dim) 80%, transparent)',
+      fontSize: 'var(--type-11)',
     },
-    '&:not(:has(.qm-logo)) > .qm-tile:focus-visible .qm-tile-state': {
-      color: 'var(--muted-foreground)',
+    '&.is-annunciator > .qm-tile.is-done': {
+      background: 'color-mix(in oklab, var(--lcd-ok) 16%, transparent)',
+      boxShadow:
+        'inset 0 0 0 1px color-mix(in oklab, var(--lcd-ok) 45%, transparent), inset 0 0 14px color-mix(in oklab, var(--lcd-ok) 30%, transparent)',
+    },
+    '&.is-annunciator > .qm-tile.is-done .qm-tile-name': {
+      color: 'var(--lcd-ok)',
+      textShadow: '0 0 8px color-mix(in oklab, var(--lcd-ok) 55%, transparent)',
+    },
+    '&.is-annunciator > .qm-tile.is-done .qm-tile-detail': { color: 'var(--glass-ink)' },
+    '&.is-annunciator > .qm-tile:focus-visible': {
+      transform: 'none',
+      boxShadow: 'inset 0 0 0 2px var(--lcd)',
+      color: 'var(--glass-ink)',
     },
     '&:has(.qm-logo)': {
-      gridTemplateColumns: 'repeat(auto-fit, minmax(72px, 1fr))',
-      gap: '10px 6px',
-      padding: '0',
+      gridTemplateColumns: 'repeat(auto-fill, minmax(64px, 1fr))',
+      gap: '4px',
     },
     '&:has(.qm-logo) > .qm-tile': {
       alignItems: 'center',
@@ -960,6 +1164,7 @@ export const GRID = cx(
       background: 'transparent',
       boxShadow: 'none',
       textAlign: 'center',
+      transform: 'none',
     },
     '&:has(.qm-logo) > .qm-tile .qm-tile-head': {
       flexDirection: 'column',
@@ -968,43 +1173,50 @@ export const GRID = cx(
     },
     /* The chosen mark carries the state, so the tick has no job here. */
     '&:has(.qm-logo) > .qm-tile .qm-tile-state': { display: 'none' },
-    '&:has(.qm-logo) .qm-logo': { width: '40px', height: '40px', padding: '9px' },
+    '&:has(.qm-logo) .qm-logo': {
+      width: '40px',
+      height: '40px',
+      padding: '9px',
+      background: 'var(--raise)',
+      boxShadow: 'var(--depth)',
+    },
     '&:has(.qm-logo) > .qm-tile .qm-tile-name': {
       color: 'var(--muted-foreground)',
       fontSize: 'var(--type-12)',
     },
-    /* Chosen: a flat signal ring around the mark, as the open station wears. */
+    /* Chosen: the mark sits pressed in, with a signal dot of light around it. */
     '&:has(.qm-logo) > .qm-tile.is-on .qm-logo': {
-      boxShadow:
-        'inset 0 0 0 1px var(--foreground), 0 0 0 3px var(--canvas), 0 0 0 5px var(--signal)',
+      background: 'var(--sunk)',
+      boxShadow: 'var(--depth-well), 0 0 0 3px color-mix(in oklab, var(--signal) 55%, transparent)',
     },
     '&:has(.qm-logo) > .qm-tile.is-on .qm-tile-name': {
       color: 'var(--foreground)',
       fontWeight: 'var(--quorum-font-weights-semibold)',
     },
     '&:has(.qm-logo) > .qm-tile:focus-visible': {
-      outline: '2px solid var(--foreground)',
-      outlineOffset: '2px',
+      outline: 'none',
       background: 'transparent',
       boxShadow: 'none',
       color: 'var(--foreground)',
     },
+    '&:has(.qm-logo) > .qm-tile:focus-visible .qm-logo': {
+      background: 'var(--focus-face)',
+      boxShadow: 'var(--focus-edge)',
+    },
+    '&:has(.qm-logo) > .qm-tile:focus-visible .qm-tile-name': { color: 'var(--foreground)' },
     '@media (hover: hover) and (pointer: fine)': {
-      '&:not(:has(.qm-logo)) > .qm-tile.is-open:not([aria-checked]):hover .qm-tile-state::before': {
-        boxShadow: 'inset 0 0 0 1.5px var(--foreground)',
+      '&.is-screen > .qm-tile:hover:not(:focus-visible)': {
+        transform: 'none',
+        background: 'color-mix(in oklab, var(--lcd) 7%, transparent)',
+        boxShadow: 'inset 2px 0 0 color-mix(in oklab, var(--lcd) 60%, transparent)',
       },
-      '&:not(:has(.qm-logo)) > .qm-tile:not(.is-badge, [aria-disabled="true"]):hover:not(:focus-visible)':
-        {
-          '--node-ring': 'var(--foreground)',
-          background: 'var(--primary-soft)',
-          boxShadow: 'none',
-        },
-      '&:has(.qm-logo) > .qm-tile:hover:not(.is-on) .qm-logo': {
-        boxShadow: 'inset 0 0 0 1px var(--foreground)',
+      '&:has(.qm-logo) > .qm-tile:hover:not(.is-on, :focus-visible) .qm-logo': {
+        boxShadow: 'var(--depth-lifted)',
       },
       '&:has(.qm-logo) > .qm-tile:hover:not(:focus-visible)': {
-        background: 'var(--primary-soft)',
+        background: 'transparent',
         boxShadow: 'none',
+        transform: 'none',
       },
       '&:has(.qm-logo) > .qm-tile:hover .qm-tile-name': { color: 'var(--foreground)' },
     },
@@ -1017,48 +1229,51 @@ export const TILE = cx(
     display: 'flex',
     flexDirection: 'column',
     gap: '4px',
-    minHeight: '48px',
+    minHeight: '44px',
     padding: '10px 12px',
-    borderRadius: 'var(--radius-lg)',
-    background: 'var(--card)',
-    boxShadow: '0 0 0 1px var(--hairline)',
+    border: '0',
+    borderRadius: '14px',
+    background: 'var(--raise)',
+    boxShadow: 'var(--depth)',
     color: 'var(--foreground)',
+    font: 'inherit',
     textAlign: 'left',
     cursor: 'pointer',
-    transition: 'background-color 100ms ease, box-shadow 100ms ease',
+    transition: 'transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out)',
     '&.is-done .qm-tile-state': { color: 'var(--ok)' },
-    '&.is-locked': { background: 'transparent', boxShadow: 'inset 0 0 0 1px var(--hairline)' },
+    /* Locked or chosen: pressed into the sheet. */
+    '&.is-locked': { background: 'var(--sunk)', boxShadow: 'var(--depth-well)' },
     '&.is-locked .qm-tile-name': { color: 'var(--muted-foreground)' },
-    '&.is-on': { boxShadow: '0 0 0 1.5px var(--foreground)' },
+    '&.is-on': { background: 'var(--sunk)', boxShadow: 'var(--depth-well)' },
     '&.is-badge': { cursor: 'default' },
     '@media (hover: hover) and (pointer: fine)': {
-      '&:not(.is-badge, [aria-disabled="true"]):hover:not(:focus-visible)': {
-        background: 'var(--surface-nested)',
-        boxShadow: '0 0 0 1px var(--foreground)',
+      '&:not(.is-badge, .is-locked, .is-on, [aria-disabled="true"]):hover:not(:focus-visible)': {
+        transform: 'translateY(-1px)',
+        boxShadow: 'var(--depth-lifted)',
       },
     },
     '&:focus-visible': {
       outline: 'none',
-      background: 'linear-gradient(var(--primary-fill-top), var(--primary-fill-bottom))',
-      boxShadow:
-        'var(--elev-primary), 0 0 0 3px color-mix(in oklab, var(--signal) 45%, transparent)',
-      color: 'var(--on-primary-fill)',
+      transform: 'translateY(-1px)',
+      background: 'var(--focus-face)',
+      boxShadow: 'var(--focus-edge)',
+      color: 'var(--focus-ink)',
     },
-    '&:focus-visible .qm-tile-detail': {
-      color: 'color-mix(in oklab, var(--on-primary-fill) 80%, transparent)',
+    '&:focus-visible :is(.qm-tile-detail, .qm-tile-figure, .qm-tile-state)': {
+      color: 'color-mix(in oklab, var(--focus-ink) 80%, transparent)',
     },
-    '&:focus-visible .qm-tile-figure': {
-      color: 'color-mix(in oklab, var(--on-primary-fill) 80%, transparent)',
-    },
-    '&:focus-visible .qm-tile-state': {
-      color: 'color-mix(in oklab, var(--on-primary-fill) 80%, transparent)',
-    },
-    '&:focus-visible .qm-tile-name': { color: 'var(--on-primary-fill)' },
+    '&:focus-visible .qm-tile-name': { color: 'var(--focus-ink)' },
     '&:focus-visible[aria-checked="true"] .qm-tick': {
-      background: 'var(--on-primary-fill)',
-      color: 'var(--primary-fill-bottom)',
+      background: 'var(--focus-ink)',
+      color: 'var(--background)',
+    },
+    '&:active:not(.is-badge, [aria-disabled="true"])': {
+      transform: 'translateY(0) scale(0.99)',
+      boxShadow: 'var(--depth-well)',
     },
     '&[aria-disabled="true"]': { cursor: 'default' },
+    '@media (prefers-reduced-motion: reduce)': { transition: 'none', transform: 'none !important' },
+    ':root[data-motion="reduce"] &': { transform: 'none !important' },
   }),
 )
 
@@ -1103,11 +1318,15 @@ export const TILE_FIGURE = cx(
   }),
 )
 
-/* Founding form: three stations on one trunk */
+/* Founding form: three keys on the chassis
+   A closed step is a key on the sheet's chassis; the open step stands out as
+   a larger module holding its fields. Each step carries an LED: dark ahead,
+   signal blue where you are, green once done. */
 
 export const PHASES = css({
   display: 'flex',
   flexDirection: 'column',
+  gap: '6px',
   margin: '0',
   padding: '0',
   listStyle: 'none',
@@ -1115,39 +1334,21 @@ export const PHASES = css({
 
 export const PHASE = css({
   position: 'relative',
-  '&:not(:last-child)': { paddingBottom: '18px' },
-  /* The trunk runs from this station's node to the next one's. */
-  '&:not(:last-child)::before': {
-    content: '""',
-    position: 'absolute',
-    top: '22px',
-    bottom: '-11px',
-    left: '10.5px',
-    width: '1px',
-    background: 'var(--edge-solid)',
+  borderRadius: '16px',
+  '&.is-open': {
+    padding: '10px 12px 12px',
+    background: 'var(--raise)',
+    boxShadow: 'var(--depth)',
   },
-  '&&.is-done::before': { background: 'var(--foreground)' },
-  '&.is-open .qm-phase-head': { position: 'relative', cursor: 'default' },
-  /* The open station's title sits on a rail of its own, run out of the node,
-     so the heading is part of the drawing. */
-  '&.is-open > .qm-phase-head::after': {
-    content: '""',
-    position: 'absolute',
-    right: '0',
-    bottom: '-6px',
-    left: '11px',
-    height: '1px',
-    background: 'var(--edge-solid)',
-  },
+  '&.is-open .qm-phase-head': { cursor: 'default' },
   '&.is-done .qm-phase-node': {
-    background: 'var(--foreground)',
-    boxShadow: 'none',
+    background: 'var(--lcd-ok)',
+    boxShadow: '0 0 8px color-mix(in oklab, var(--lcd-ok) 60%, transparent)',
     color: 'var(--background)',
   },
-  /* This station: an ink node with a flat signal ring, no glow. */
   '&.is-open .qm-phase-node': {
-    background: 'var(--foreground)',
-    boxShadow: '0 0 0 2px var(--canvas), 0 0 0 4px var(--signal)',
+    background: 'var(--lcd)',
+    boxShadow: 'var(--lcd-glow)',
     color: 'var(--background)',
   },
   '&.is-open .qm-phase-label': { color: 'var(--foreground)' },
@@ -1158,15 +1359,31 @@ export const PHASE_HEAD = cx(
   css({
     display: 'flex',
     alignItems: 'center',
-    gap: '10px',
+    gap: '12px',
     width: '100%',
-    minHeight: '22px',
+    minHeight: '28px',
     padding: '0',
-    borderRadius: '4px',
+    border: '0',
     background: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
     textAlign: 'left',
-    cursor: 'pointer',
-    '&:focus-visible': { outline: '2px solid var(--foreground)', outlineOffset: '4px' },
+    /* A closed step is a key. */
+    '&:is(button)': {
+      minHeight: '42px',
+      padding: '0 12px 2px',
+      borderRadius: '14px',
+      background: 'var(--key)',
+      boxShadow: 'var(--key-edge)',
+      cursor: 'pointer',
+      transition: 'transform 90ms var(--ease-out)',
+    },
+    '&:is(button):active': { transform: 'translateY(1px)' },
+    '&:is(button):focus-visible': {
+      outline: 'none',
+      boxShadow:
+        'var(--key-edge), 0 0 0 2px var(--lcd), 0 0 16px color-mix(in oklab, var(--lcd) 35%, transparent)',
+    },
   }),
 )
 
@@ -1179,12 +1396,13 @@ export const PHASE_NODE = cx(
     width: '22px',
     height: '22px',
     borderRadius: '50%',
-    background: 'var(--canvas)',
-    boxShadow: 'inset 0 0 0 1.5px var(--edge-solid)',
+    background: 'var(--glass)',
+    boxShadow: 'var(--glass-edge)',
     color: 'var(--muted-foreground)',
     fontFamily: 'var(--mono)',
     fontSize: 'var(--type-11)',
     fontVariantNumeric: 'tabular-nums',
+    transition: 'background-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out)',
     '& .qm-icon': { width: '12px', height: '12px', strokeWidth: '3' },
   }),
 )
@@ -1200,10 +1418,11 @@ export const PHASE_LABEL = cx(
   }),
 )
 
-/* What the station holds, on the line: the value, not a second label. */
+/* What the step holds, on the key: the value, not a second label. */
 export const PHASE_VALUE = css({
+  flex: '1',
   minWidth: '0',
-  marginLeft: 'auto',
+  textAlign: 'right',
   overflow: 'hidden',
   color: 'var(--foreground)',
   fontSize: 'var(--type-13-5)',
@@ -1214,29 +1433,28 @@ export const PHASE_VALUE = css({
 export const PHASE_GO = css({
   display: 'inline-flex',
   flex: '0 0 auto',
+  marginLeft: 'auto',
   color: 'var(--muted-foreground)',
   '& .qm-icon': { width: '14px', height: '14px' },
 })
 
-/* The open station's fields hang off the trunk on a short branch. The grid's
-   top rail is the title's rail: the body starts where that rail runs, so the
-   title sits on it. A grid under a station puts its trunk on the station's
-   own line, so the two read as one spine. */
+/* The open step's fields. Its choices sit as keys in a well. */
 export const PHASE_BODY = cx(
   'qm-phase-body',
   css({
     position: 'relative',
     display: 'flex',
     flexDirection: 'column',
-    gap: '18px',
-    margin: '14px 0 0 32px',
-    '&:has(> .qm-grid)': { marginTop: '5px' },
-    /* The trunk leaves the rail below the node's ring, not through its number. */
-    '& > .qm-grid > .qm-tile:first-child': { '--up': '0px' },
-    '&& > .qm-grid:not(:has(.qm-logo)) > .qm-tile::before': {
-      left: '-47.5px',
-      width: 'calc(56px + (var(--n, 1) - 1) * (100% + var(--col-gap)))',
+    gap: '10px',
+    marginTop: '10px',
+    '& > .qm-grid': {
+      padding: '6px',
+      borderRadius: '14px',
+      background: 'var(--glass)',
+      boxShadow: 'var(--glass-edge)',
+      gap: '6px',
     },
+    '& > .qm-grid > .qm-tile': { borderRadius: '10px' },
     '&[data-enter="branch"] > *': { animation: 'qm-branch 280ms var(--ease-out) 60ms both' },
     '@media (prefers-reduced-motion: reduce)': {
       '&[data-enter="branch"] > *': { animationName: 'qm-fade' },
@@ -1244,15 +1462,19 @@ export const PHASE_BODY = cx(
   }),
 )
 
-export const FIELD = css({ display: 'flex', flexDirection: 'column', gap: '8px' })
+export const FIELD = css({ display: 'flex', flexDirection: 'column', gap: '4px' })
 
+/* The founding strip: the company as it stands, and the key that goes on. */
 export const FOOT = css({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  gap: '16px',
-  padding: '12px 0 4px',
-  borderTop: '1px solid var(--hairline)',
+  gap: '12px',
+  margin: '8px 0 12px',
+  padding: '8px 8px 8px 12px',
+  borderRadius: '18px',
+  background: 'var(--raise)',
+  boxShadow: 'var(--depth)',
   '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
     flexDirection: 'column',
     alignItems: 'stretch',
@@ -1288,63 +1510,280 @@ export const FILE = css({
 
 /* Settings */
 
-export const SETTING = cx(
-  'qm-setting',
+/* Settings is one device: a rack of module plates that swings open, then
+   powers on. */
+export const PANEL = cx(
+  'qm-panel',
   css({
-    position: 'relative',
-    display: 'flex',
-    alignItems: 'center',
-    minHeight: '48px',
-    padding: '7px 12px 7px 14px',
-    borderRadius: 'var(--radius-lg)',
-    '&::before': {
-      content: '""',
-      position: 'absolute',
-      top: '50%',
-      left: '-22px',
-      width: '9px',
-      height: '9px',
-      marginTop: '-4.5px',
-      borderRadius: '50%',
-      background: 'var(--canvas)',
-      boxShadow: 'inset 0 0 0 1.5px var(--edge-solid)',
-    },
-    '&:focus-within': { background: 'var(--primary-soft)' },
-    '&:has(:focus-visible)::before': {
-      background: 'var(--signal)',
-      boxShadow:
-        'inset 0 0 0 1.5px var(--foreground), 0 0 0 4px color-mix(in oklab, var(--signal) 35%, transparent)',
-    },
-    '&.is-split': { justifyContent: 'space-between', gap: '12px' },
-    '&.is-volume > *': { width: '100%' },
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))',
+    alignItems: 'start',
+    gap: '8px',
+    transformOrigin: '50% 0',
+    animation: 'qm-lid 380ms var(--ease-drawer) both',
+    '@media (prefers-reduced-motion: reduce)': { animationName: 'qm-fade' },
+    ':root[data-motion="reduce"] &': { animationName: 'qm-fade' },
   }),
 )
 
-/* The switch's own wrapper keeps its gap: the label sits across from the switch. */
-export const SWITCH_ROW = css({
+/* A module plate, screwed to the rack at its corners, its name engraved. */
+export const MODULE = css({
+  '--screw': 'color-mix(in oklab, var(--foreground) 22%, transparent)',
+  position: 'relative',
+  padding: '8px 14px 12px',
+  borderRadius: '14px',
+  background:
+    'radial-gradient(circle at 9px 9px, var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at calc(100% - 9px) 9px, var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at 9px calc(100% - 9px), var(--screw) 0 2px, transparent 2.6px), radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), var(--screw) 0 2px, transparent 2.6px), var(--key)',
+  boxShadow: 'var(--key-edge)',
+  /* The plate with the preset bank runs the width of the rack. */
+  '&:has(.is-wide)': { gridColumn: '1 / -1' },
+  '& .qm-module-name': {
+    margin: '0 0 10px',
+    paddingInline: '10px',
+    color: 'var(--muted-foreground)',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-10-5)',
+    fontWeight: 'var(--quorum-font-weights-medium)',
+    letterSpacing: 'var(--quorum-letter-spacings-stamp)',
+    textTransform: 'uppercase',
+  },
+  '& .qm-module-row': {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    gap: '12px 18px',
+  },
+  /* A control with its name printed under it. */
+  '& .qm-cell': {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: '5px',
+    minWidth: '64px',
+    maxWidth: '96px',
+  },
+  '& .qm-cell.is-wide': { flexBasis: '100%', maxWidth: 'none' },
+  '& .qm-cell-label': {
+    color: 'var(--muted-foreground)',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-10-5)',
+    letterSpacing: '0.04em',
+    lineHeight: '1.25',
+    textAlign: 'center',
+    textTransform: 'uppercase',
+    cursor: 'default',
+  },
+  '& .qm-readout': {
+    minWidth: '36px',
+    padding: '1px 6px',
+    borderRadius: '4px',
+    background: 'var(--glass)',
+    boxShadow: 'var(--glass-edge)',
+    color: 'var(--lcd)',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-11)',
+    fontVariantNumeric: 'tabular-nums',
+    textAlign: 'center',
+    ...POWER,
+  },
+})
+
+/* A level is a knob: the knurled cap turns through 270°, and a lit ring
+   shows how far. Drag up or down, scroll, or press left and right. */
+export const KNOB = css({
+  position: 'relative',
+  width: '64px',
+  height: '64px',
+  borderRadius: '50%',
+  cursor: 'ns-resize',
+  outline: 'none',
+  touchAction: 'none',
+  userSelect: 'none',
+  '& .qm-knob-ring': {
+    position: 'absolute',
+    inset: '0',
+    width: '100%',
+    height: '100%',
+    fill: 'none',
+    strokeWidth: '3.5',
+    strokeLinecap: 'round',
+    overflow: 'visible',
+  },
+  '& .qm-knob-track': { stroke: 'color-mix(in oklab, var(--foreground) 12%, transparent)' },
+  '& .qm-knob-level': {
+    stroke: 'var(--lcd)',
+    filter: 'drop-shadow(0 0 3px color-mix(in oklab, var(--lcd) 55%, transparent))',
+    transition: 'stroke-dasharray 120ms var(--ease-out)',
+    ...POWER,
+  },
+  '& .qm-knob-cap': {
+    position: 'absolute',
+    inset: '10px',
+    borderRadius: '50%',
+    background:
+      'repeating-conic-gradient(color-mix(in oklab, var(--foreground) 6%, transparent) 0 4deg, transparent 4deg 10deg), var(--key)',
+    boxShadow: 'var(--key-edge)',
+    transform: 'rotate(var(--turn))',
+    transition: 'transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out)',
+  },
+  /* The pointer line milled into the cap. */
+  '& .qm-knob-cap::after': {
+    content: '""',
+    position: 'absolute',
+    top: '4px',
+    left: 'calc(50% - 1.5px)',
+    width: '3px',
+    height: '10px',
+    borderRadius: '2px',
+    background: 'var(--foreground)',
+    opacity: '0.7',
+  },
+  '&:focus-visible .qm-knob-cap': { boxShadow: `var(--key-edge), ${RIM}` },
+  '&[aria-disabled="true"]': { cursor: 'default' },
+  '&[aria-disabled="true"] .qm-knob-level': { stroke: 'var(--muted-foreground)', filter: 'none' },
+  '&[aria-disabled="true"] .qm-knob-cap': { opacity: '0.6' },
+  '@media (prefers-reduced-motion: reduce)': {
+    '& :is(.qm-knob-cap, .qm-knob-level)': { transition: 'none' },
+  },
+})
+
+/* An on/off setting is a rocker, like a wall light switch: a paddle in a
+   shallow frame that tips toward the half pressed in. The top pressed is
+   on, and the slot in the paddle's top half lights. */
+export const ROCKER = css({
+  display: 'block',
+  width: '40px',
+  height: '56px',
+  padding: '3px',
+  border: '0',
+  borderRadius: '11px',
+  background: 'var(--glass)',
+  boxShadow: 'var(--glass-edge)',
+  cursor: 'pointer',
+  outline: 'none',
+  perspective: '120px',
+  '& .qm-rocker-paddle': {
+    position: 'relative',
+    display: 'block',
+    width: '100%',
+    height: '100%',
+    borderRadius: '8px',
+    /* Off: the bottom half is in, so the top catches the light. */
+    background:
+      'linear-gradient(180deg, color-mix(in oklab, var(--foreground) 0%, transparent) 0 48%, color-mix(in oklab, var(--foreground) 9%, transparent) 52% 100%), var(--key)',
+    boxShadow: 'var(--key-edge)',
+    transform: 'rotateX(-14deg)',
+    transformOrigin: '50% 50%',
+    transition:
+      'transform 120ms var(--ease-out), background 120ms var(--ease-out), box-shadow 120ms var(--ease-out)',
+  },
+  '&[aria-checked="true"] .qm-rocker-paddle': {
+    background:
+      'linear-gradient(180deg, color-mix(in oklab, var(--foreground) 9%, transparent) 0 48%, color-mix(in oklab, var(--foreground) 0%, transparent) 52% 100%), var(--key)',
+    transform: 'rotateX(14deg)',
+  },
+  '& .qm-rocker-led': {
+    position: 'absolute',
+    top: '9px',
+    left: 'calc(50% - 6px)',
+    width: '12px',
+    height: '3px',
+    borderRadius: '2px',
+    background: 'color-mix(in oklab, var(--foreground) 16%, transparent)',
+    boxShadow: 'inset 0 1px 1px oklch(0 0 0 / 0.25)',
+    transition: 'background-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out)',
+  },
+  '&[aria-checked="true"] .qm-rocker-led': {
+    background: 'var(--lcd)',
+    boxShadow: 'var(--lcd-glow), 0 0 6px var(--lcd)',
+    ...POWER,
+  },
+  '&:focus-visible': { boxShadow: `var(--glass-edge), ${RIM}` },
+  '@media (prefers-reduced-motion: reduce)': { '& .qm-rocker-paddle': { transition: 'none' } },
+})
+
+/* The language is a bank of interlocking preset keys in a well: one stays
+   down, and pressing another releases it. */
+export const PRESETS = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '4px',
   width: '100%',
-  flexDirection: 'row-reverse',
-  justifyContent: 'space-between',
-})
-
-/* The kit's switch and slider thumb keep their own outline style (none and
-   hidden), as they did when this was a components-layer rule under them. */
-export const FOCUS_OUTLINE = css({
-  '&:focus-visible': {
-    outlineWidth: '2px',
-    outlineColor: 'var(--foreground)',
-    outlineOffset: '2px',
+  padding: '4px',
+  borderRadius: '10px',
+  background: 'var(--glass)',
+  boxShadow: 'var(--glass-edge)',
+  '& > button': {
+    display: 'flex',
+    flex: '1 1 auto',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '7px',
+    height: '34px',
+    paddingInline: '10px',
+    border: '0',
+    borderRadius: '7px',
+    background: 'var(--key)',
+    boxShadow: 'var(--key-edge)',
+    color: 'var(--muted-foreground)',
+    font: 'inherit',
+    fontSize: 'var(--type-12-5)',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: 'none',
+    transition: 'transform 90ms var(--ease-out), box-shadow 120ms var(--ease-out)',
+  },
+  '& .qm-preset-led': {
+    width: '5px',
+    height: '5px',
+    flexShrink: '0',
+    borderRadius: '50%',
+    background: 'color-mix(in oklab, var(--foreground) 16%, transparent)',
+  },
+  '& > button[aria-checked="true"]': {
+    transform: 'translateY(1px)',
+    background: 'var(--key-pressed)',
+    boxShadow: 'var(--key-pressed-edge)',
+    color: 'var(--foreground)',
+  },
+  '& > button[aria-checked="true"] .qm-preset-led': {
+    background: 'var(--lcd)',
+    boxShadow: 'var(--lcd-glow), 0 0 5px var(--lcd)',
+    ...POWER,
+  },
+  '& > button:active': { transform: 'translateY(1px)' },
+  '& > button:focus-visible': { boxShadow: `var(--key-edge), ${RIM}` },
+  '& > button[aria-checked="true"]:focus-visible': {
+    boxShadow: `var(--key-pressed-edge), ${RIM}`,
   },
 })
 
-/* The volume thumb draws the whole ring: the old rule beat the kit's hidden outline. */
-export const THUMB_FOCUS = css({
-  '&&:focus-visible': {
-    outlineStyle: 'solid',
-    outlineWidth: '2px',
-    outlineColor: 'var(--foreground)',
-    outlineOffset: '2px',
+/* A one-shot action is a function key with its name printed under it. */
+export const FKEY = css({
+  padding: '0',
+  border: '0',
+  background: 'transparent',
+  color: 'var(--foreground)',
+  font: 'inherit',
+  cursor: 'pointer',
+  outline: 'none',
+  '& .qm-fkey-cap': {
+    display: 'grid',
+    placeItems: 'center',
+    width: '52px',
+    height: '40px',
+    borderRadius: '9px',
+    background: 'var(--key)',
+    boxShadow: 'var(--key-edge)',
+    transition: 'transform 90ms var(--ease-out), box-shadow 120ms var(--ease-out)',
   },
+  '&:active .qm-fkey-cap': {
+    transform: 'translateY(1px)',
+    background: 'var(--key-pressed)',
+    boxShadow: 'var(--key-pressed-edge)',
+  },
+  '&:focus-visible .qm-fkey-cap': { boxShadow: `var(--key-edge), ${RIM}` },
+  '&:focus-visible .qm-cell-label': { color: 'var(--foreground)' },
 })
 
 /* Connecting */
@@ -1405,7 +1844,7 @@ export const CONNECT_OK = css({
 
 /* A wall badge reader. The badge hangs out of the slot; on a click it slides
    in, the LED turns green, the screen says so, and the reader steps back for
-   the menu. The plastic follows the theme; the screen stays dark glass. */
+   the menu. The plastic and the screen pressed into it follow the theme. */
 export const SPLASH = css({
   position: 'absolute',
   inset: '0',
@@ -1430,6 +1869,13 @@ export const READER = css({
     'inset 1px 0 0 oklch(1 0 0 / 0.9), inset -1px 0 0 oklch(0 0 0 / 0.06), inset 0 -2px 0 oklch(0 0 0 / 0.08), 0 14px 22px -8px oklch(0.3 0.01 260 / 0.35)',
   '--reader-card-ink': 'oklch(0.3 0.006 260)',
   '--reader-card-name': 'oklch(0.52 0.008 260)',
+  '--reader-glass': 'linear-gradient(180deg, oklch(0.9 0.005 255), oklch(0.93 0.004 255))',
+  '--reader-glass-edge':
+    'inset 0 2px 6px oklch(0.4 0.02 255 / 0.2), inset 0 0 0 1px oklch(0.4 0.02 255 / 0.06), 0 1px 0 oklch(1 0 0)',
+  '--reader-ink': 'oklch(0.52 0.14 238)',
+  '--reader-glow': '0 0 10px oklch(0.7 0.14 238 / 0.3)',
+  '--reader-ok': 'oklch(0.52 0.14 155)',
+  '--reader-ok-glow': '0 0 10px oklch(0.6 0.14 155 / 0.3)',
   position: 'relative',
   width: '240px',
   height: '440px',
@@ -1447,26 +1893,19 @@ export const READER = css({
       'inset 1px 0 0 oklch(1 0 0 / 0.08), inset -1px 0 0 oklch(0 0 0 / 0.3), inset 0 -2px 0 oklch(0 0 0 / 0.35), 0 14px 22px -8px oklch(0 0 0 / 0.85)',
     '--reader-card-ink': 'oklch(0.88 0.004 260)',
     '--reader-card-name': 'oklch(0.7 0.006 260)',
+    '--reader-glass':
+      'repeating-linear-gradient(0deg, oklch(1 0 0 / 0.025) 0 1px, transparent 1px 3px), radial-gradient(ellipse at 50% 40%, oklch(0.24 0.04 220), oklch(0.13 0.02 230))',
+    '--reader-glass-edge': 'inset 0 2px 8px oklch(0 0 0 / 0.8), 0 1px 0 oklch(1 0 0 / 0.1)',
+    '--reader-ink': 'var(--signal)',
+    '--reader-glow': '0 0 10px oklch(0.8 0.12 225 / 0.55)',
+    '--reader-ok': 'oklch(0.74 0.15 155)',
+    '--reader-ok-glow': '0 0 10px oklch(0.74 0.15 155 / 0.6)',
   },
   '&.is-in': { animation: 'reader-out 240ms var(--ease-out) 700ms both' },
-  '&.is-in + .reader-hint': { animation: 'reader-out 240ms var(--ease-out) 700ms both' },
   '@media (hover: hover)': {
     '&:not(.is-in) .reader-card:hover': { transform: 'translateY(-24px)' },
   },
 })
-
-export const READER_HINT = cx(
-  'reader-hint',
-  css({
-    margin: '0',
-    color: 'var(--muted-foreground)',
-    fontFamily: 'var(--mono)',
-    fontSize: 'var(--type-11)',
-    letterSpacing: 'var(--quorum-letter-spacings-badge-wide)',
-    textTransform: 'uppercase',
-    animation: 'reader-in 500ms var(--ease-out) 200ms both',
-  }),
-)
 
 export const READER_BODY = css({
   position: 'absolute',
@@ -1501,12 +1940,11 @@ export const READER_SCREEN = css({
   justifyContent: 'center',
   gap: '6px',
   borderRadius: '12px',
-  background:
-    'repeating-linear-gradient(0deg, oklch(1 0 0 / 0.025) 0 1px, transparent 1px 3px), radial-gradient(ellipse at 50% 40%, oklch(0.24 0.04 220), oklch(0.13 0.02 230))',
-  boxShadow: 'inset 0 2px 8px oklch(0 0 0 / 0.8), 0 1px 0 oklch(1 0 0 / 0.1)',
-  color: 'var(--signal)',
+  background: 'var(--reader-glass)',
+  boxShadow: 'var(--reader-glass-edge)',
+  color: 'var(--reader-ink)',
   fontFamily: 'var(--mono)',
-  textShadow: '0 0 10px oklch(0.8 0.12 225 / 0.55)',
+  textShadow: 'var(--reader-glow)',
 })
 
 export const READER_TIME = css({
@@ -1530,8 +1968,8 @@ export const READER_STATUS_OUT = css({
 
 export const READER_STATUS_IN = css({
   visibility: 'hidden',
-  color: 'oklch(0.74 0.15 155)',
-  textShadow: '0 0 10px oklch(0.74 0.15 155 / 0.6)',
+  color: 'var(--reader-ok)',
+  textShadow: 'var(--reader-ok-glow)',
   '.is-in &': { animation: 'reader-show 0s 320ms forwards' },
 })
 
@@ -1636,7 +2074,7 @@ export const READER_CARD_NAME = css({
   textTransform: 'uppercase',
 })
 
-/* ---- The kit's primitives, sized for the menu --------------------------
+/* The kit's primitives, sized for the menu
    Their own atomic classes set the same properties, so these win on a
    tripled class: a 48px main action, a 44px way back, a founding name field
    that is a rule on the canvas rather than a well, and the same ink outline
@@ -1646,9 +2084,9 @@ export const CTA = cx(
   'qm-cta',
   css({
     '&&&': {
-      height: '48px',
+      height: '40px',
       gap: '10px',
-      paddingInline: '18px',
+      paddingInline: '14px',
       justifyContent: 'space-between',
       fontSize: 'var(--type-15)',
     },
@@ -1656,32 +2094,18 @@ export const CTA = cx(
   }),
 )
 
-export const BACK = css({
-  '&&&': {
-    height: '44px',
-    gap: '4px',
-    paddingInline: '8px 12px',
-    color: 'var(--muted-foreground)',
-  },
-  '&&&:focus-visible': {
-    outline: '2px solid var(--foreground)',
-    outlineOffset: '3px',
-    color: 'var(--foreground)',
-  },
-})
-
 export const NAME_INPUT = css({
   '&&&': {
-    height: '56px',
-    paddingInline: '2px',
-    borderRadius: '0',
-    background: 'transparent',
-    boxShadow: 'inset 0 -1px 0 var(--edge-solid)',
-    fontSize: 'var(--type-22)',
+    height: '44px',
+    paddingInline: '14px',
+    borderRadius: '10px',
+    background: 'var(--glass)',
+    boxShadow: 'var(--glass-edge)',
+    fontSize: 'var(--type-18)',
     fontWeight: 'var(--quorum-font-weights-medium)',
   },
   '&&&:focus-visible': {
     borderColor: 'transparent',
-    boxShadow: 'inset 0 -2px 0 var(--foreground)',
+    boxShadow: `var(--glass-edge), ${RIM}`,
   },
 })

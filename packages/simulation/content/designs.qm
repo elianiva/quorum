@@ -1,0 +1,134 @@
+; Fixed Designs with no objectives. The free Sandbox loads one as its big board, and the title
+; screen runs it behind the menu.
+;
+; A food delivery marketplace at IPO scale. Each box is one team's service, and each owns its data.
+; Video comes off the CDN and pages render at the edge. The API gateway routes every other kind to
+; the team that owns it: logins, uploads, and exports to the web API; reads, checkout, webhooks,
+; and notifications to Orders; courier status writes to Dispatch and live tracking to its
+; realtime hub; search, the feed, and ad bids to Catalog; and AI prompts to the support assistant.
+(design delivery
+  :name  "Food Delivery Marketplace"
+  :era   public
+  :users 250_000
+  :node  (:id users :component users :x 0 :y 1500)
+  :node  (:id dns :component dns :x 300 :y 1500)
+  :node  (:id cdn :component cdn :x 600 :y 1420)
+  :node  (:id waf1 :component waf :x 900 :y 1300 :zone a)
+  :node  (:id waf2 :component waf :x 900 :y 1560 :zone b)
+  :node  (:id gw :component gw :x 1200 :y 1480)
+  :node  (:id edge :component edge :x 1200 :y 1160 :runtime node)
+  :node  (:id ci :component ci :x 1500 :y -560)
+  :node  (:id flags :component ff :x 1800 :y -560)
+  :node  (:id secrets :component pki :x 2150 :y -560)
+  :node  (:id k8s :component cluster :x 2500 :y -560)
+  :node  (:id scaler :component autoscaler :x 2850 :y -580)
+  :node  (:id mesh :component mesh :x 3200 :y -560)
+  :node  (:id lb-web :component lb :x 1500 :y 80)
+  :node  (:id web1 :component server :x 1800 :y 0 :size 5 :runtime node_cluster :zone a)
+  :node  (:id web2 :component server :x 1800 :y 340 :size 5 :runtime node_cluster :zone b)
+  :node  (:id sessions :component cache :x 2150 :y 0 :size 5)
+  :node  (:id auth :component auth :x 2150 :y 240)
+  :node  (:id exports :component queue :x 2150 :y 430)
+  :node  (:id          exporter1
+          :component   worker
+          :x           2500
+          :y           260
+          :size        6
+          :runtime     go
+          :zone        a
+          :concurrency 100)
+  :node  (:id          exporter2
+          :component   worker
+          :x           2500
+          :y           500
+          :size        6
+          :runtime     go
+          :zone        b
+          :concurrency 100)
+  :node  (:id accounts :component dsql :x 2850 :y 0)
+  :node  (:id media :component storage :x 2850 :y 360)
+  :node  (:id lb-orders :component lb :x 1500 :y 1000)
+  :node  (:id orders1 :component server :x 1800 :y 800 :size 5 :runtime go :zone a)
+  :node  (:id orders2 :component server :x 1800 :y 1140 :size 5 :runtime go :zone b)
+  :node  (:id orders3 :component server :x 1800 :y 1480 :size 5 :runtime go :zone c)
+  :node  (:id order-cache :component cache :x 2150 :y 800 :size 6)
+  :node  (:id psp :component psp :x 2150 :y 1040)
+  :node  (:id webhooks :component queue :x 2150 :y 1260)
+  :node  (:id pooler :component pooler :x 2500 :y 820)
+  :node  (:id          fulfil1
+          :component   worker
+          :x           2500
+          :y           1100
+          :size        3
+          :runtime     go
+          :zone        a
+          :concurrency 250)
+  :node  (:id          fulfil2
+          :component   worker
+          :x           2500
+          :y           1340
+          :size        3
+          :runtime     go
+          :zone        b
+          :concurrency 250)
+  :node  (:id orders-db :component database :x 2850 :y 780 :size 8)
+  :node  (:id push :component msgp :x 2850 :y 1420)
+  :node  (:id replica1 :component replica :x 3200 :y 760 :size 5 :zone b)
+  :node  (:id replica2 :component replica :x 3200 :y 1080 :size 5 :zone c)
+  :node  (:id lb-dispatch :component lb :x 1500 :y 2050)
+  :node  (:id tracking :component ws :x 1500 :y 2300 :runtime beam :clustering true)
+  :node  (:id dispatch1 :component server :x 1800 :y 1950 :size 4 :runtime go :zone a)
+  :node  (:id dispatch2 :component server :x 1800 :y 2290 :size 4 :runtime go :zone c)
+  :node  (:id geo-cache :component cache :x 2150 :y 1950 :size 5)
+  :node  (:id positions :component wide :x 2500 :y 1950)
+  :node  (:id cdc :component cdc :x 2850 :y 1950)
+  :node  (:id events :component log :x 3200 :y 1950)
+  :node  (:id warehouse :component warehouse :x 3550 :y 1960)
+  :node  (:id analytics :component analytics :x 3550 :y 2150)
+  :node  (:id lb-catalog :component lb :x 1500 :y 2900)
+  :node  (:id catalog1 :component server :x 1800 :y 2750 :size 5 :runtime go :zone a)
+  :node  (:id catalog2 :component server :x 1800 :y 3090 :size 5 :runtime go :zone b)
+  :node  (:id support :component server :x 1800 :y 3430 :size 6 :runtime go :zone c)
+  :node  (:id menu-cache :component cache :x 2150 :y 2750 :size 6 :ttl 3600)
+  :node  (:id search :component search :x 2150 :y 3000 :size 4)
+  :node  (:id assistant :component llm :x 2150 :y 3460 :size 4)
+  :node  (:id menus :component doc :x 2500 :y 2750 :size 4)
+  :link  (users -> dns -> cdn -> waf1 waf2 -> gw)
+  :link  (cdn -> media)
+  :link  (gw -> edge :kinds (page bot))
+  :link  (gw -> lb-web :kinds (login upload job report))
+  :link  (gw -> lb-orders :kinds (read buy hook push))
+  :link  (gw -> lb-dispatch :kinds (write))
+  :link  (gw -> lb-catalog :kinds (search feed bid))
+  :link  (gw -> support :kinds (ai))
+  :link  (gw -> tracking :kinds (rt))
+  :link  (edge -> sessions)
+  :link  (lb-web -> web1 web2 -> sessions auth exports warehouse)
+  :link  (sessions -> accounts)
+  :link  (exports -> exporter1 exporter2 -> accounts media)
+  :link  (lb-orders -> orders1 orders2 orders3 -> order-cache psp webhooks replica1 replica2)
+  :link  (order-cache -> pooler -> orders-db -> replica1 replica2)
+  :link  (webhooks -> fulfil1 fulfil2 -> pooler push)
+  :link  (orders-db -> cdc -> events -> warehouse analytics)
+  :link  (lb-dispatch -> dispatch1 dispatch2 -> geo-cache -> positions)
+  :link  (lb-catalog -> catalog1 catalog2 -> menu-cache search)
+  :link  (menu-cache -> menus)
+  :link  (support -> assistant)
+  :link  (web1 web2 orders1 orders2 orders3 dispatch1 dispatch2 catalog1 catalog2 support -> k8s)
+  :link  (orders1 orders2 orders3 dispatch1 dispatch2 -> scaler mesh)
+  :box   (:id edge-box :name "Edge" :nodes (dns cdn waf1 waf2 gw edge))
+  :box   (:id platform-box :name "Platform" :nodes (ci flags secrets k8s scaler mesh))
+  :box   (:id    web-box
+          :name  "Web and mobile API"
+          :nodes (lb-web web1 web2 sessions auth exports exporter1 exporter2 accounts media))
+  :box   (:id    orders-box
+          :name  "Orders"
+          :nodes (lb-orders orders1 orders2 orders3 order-cache psp webhooks pooler fulfil1 fulfil2
+                  orders-db push replica1 replica2))
+  :box   (:id    dispatch-box
+          :name  "Dispatch"
+          :nodes (lb-dispatch tracking dispatch1 dispatch2 geo-cache positions))
+  :box   (:id data-box :name "Data platform" :nodes (events cdc warehouse analytics))
+  :box   (:id    catalog-box
+          :name  "Catalog and support"
+          :nodes (lb-catalog catalog1 catalog2 support menu-cache search assistant menus)))

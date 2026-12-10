@@ -2,6 +2,8 @@ import { Schema } from 'effect'
 import { link, node } from './company.ts'
 import { forceIncident } from './director.ts'
 import { SANDBOXES } from './generated/sandboxes.ts'
+import { DESIGNS } from './generated/designs.ts'
+import { normalizeOrdinals } from './labels.ts'
 
 export { SANDBOX_RESEARCH } from './generated/sandboxes.ts'
 import type { Ledger } from './ledger.ts'
@@ -18,6 +20,7 @@ import {
   INCIDENT_AFTER_SIM_SECONDS,
   type GuidedSandbox,
   type Objective,
+  type DesignDef,
   type SandboxDef,
   type SandboxObjectiveDef,
 } from './sandbox-kit.ts'
@@ -73,6 +76,21 @@ export const freeSandbox = (): Game =>
     undefined,
     false,
   )
+
+export type DesignId = keyof typeof DESIGNS
+
+/* A content Design on the free Sandbox: everything researched, unlimited Cash. */
+export const designGame = (id: DesignId): Game => {
+  const def: DesignDef = DESIGNS[id]
+  return normalizeOrdinals({
+    ...freeSandbox(),
+    stage: def.era,
+    users: def.users,
+    nodes: def.nodes.map((entry) => node(entry.id, entry.type, entry.x, entry.y, entry.fields)),
+    links: def.links.map((entry) => ({ ...link(entry.from, entry.to), ...entry.fields })),
+    boxes: def.boxes.map((box) => ({ ...box, nodes: [...box.nodes] })),
+  })
+}
 
 export const sandboxOf = (game: Game): Game => ({
   ...freeSandbox(),

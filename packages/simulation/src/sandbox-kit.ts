@@ -59,6 +59,17 @@ export type SandboxDef = Readonly<{
   objectives: ReadonlyArray<SandboxObjectiveDef>
 }>
 
+/* A fixed Design with no objectives, generated from `content/designs.qm`. It places its own
+   Users Node. */
+export type DesignDef = Readonly<{
+  name: string
+  era: number
+  users: number
+  nodes: ReadonlyArray<SandboxNodeDef>
+  links: ReadonlyArray<SandboxLinkDef>
+  boxes: ReadonlyArray<Readonly<{ id: string; name: string; nodes: ReadonlyArray<string> }>>
+}>
+
 export type SandboxNodeDef = Readonly<{
   id: string
   type: ComponentId

@@ -148,6 +148,7 @@ pub fn compile(inputs: Vec<(String, String)>) -> Compiled {
             Box::new(move || ("research.ts", emit_ts::research(catalog))),
             Box::new(move || ("sandboxes.ts", sandbox::emit(catalog))),
             Box::new(move || ("sandbox-ids.ts", sandbox::emit_ids(catalog))),
+            Box::new(move || ("designs.ts", sandbox::emit_designs(catalog))),
         ];
         let mut outputs: Vec<(String, String)> = par::join_all(jobs)
             .into_iter()

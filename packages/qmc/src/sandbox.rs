@@ -70,6 +70,29 @@ pub enum FieldValue {
     List(Vec<Name>),
 }
 
+/// `(design …)`: a fixed Design with no objectives, such as the big board the free Sandbox loads
+/// and the title screen shows behind its menu. It places its own Users.
+#[derive(Debug)]
+pub struct Design {
+    pub id: Name,
+    pub name: String,
+    pub era: Name,
+    pub users: Number,
+    pub nodes: Vec<Node>,
+    pub links: Vec<Link>,
+    pub boxes: Vec<DesignBox>,
+    pub span: Span,
+}
+
+/// `:box (:id ID :name "Name" :nodes (…))`: a named group drawn around Nodes.
+#[derive(Debug)]
+pub struct DesignBox {
+    pub id: Name,
+    pub name: String,
+    pub nodes: Vec<Name>,
+    pub span: Span,
+}
+
 #[derive(Debug)]
 pub struct SandboxResearch {
     pub name: Name,
@@ -543,6 +566,73 @@ pub fn lower_sandbox(form: &Sexp, sink: &mut Sink) -> Option<Sandbox> {
         cash,
         objectives,
         span: form.span,
+    })
+}
+
+pub fn lower_design(form: &Sexp, sink: &mut Sink) -> Option<Design> {
+    const KEYS: &[&str] = &["name", "era", "users", "node", "link", "box"];
+    const REPEAT: &[&str] = &["node", "link", "box"];
+    let items = form.list()?;
+    let Some(id) = items.get(1).and_then(|s| name(s, "a Design id", sink)) else {
+        sink.push(fail(
+            "bad-form",
+            form.span,
+            "write (design ID :name … :era … :users …)",
+        ));
+        return None;
+    };
+    let fields = pairs(items, 2, KEYS, REPEAT, "a Design", sink)?;
+    let title = required(&fields, "name", "a Design", form.span, sink)
+        .and_then(|v| string(v, "a Design name", sink))?;
+    let era = required(&fields, "era", "a Design", form.span, sink)
+        .and_then(|v| name(v, "a Design Era", sink))?;
+    let users = required(&fields, "users", "a Design", form.span, sink)
+        .and_then(|v| count(v, "Design users", 1, sink))?;
+    let nodes = many(&fields, "node")
+        .into_iter()
+        .filter_map(|node| node_of(node, sink))
+        .collect();
+    let links = many(&fields, "link")
+        .into_iter()
+        .flat_map(|link| links_of(link, sink))
+        .collect();
+    let boxes = many(&fields, "box")
+        .into_iter()
+        .filter_map(|group| box_of(group, sink))
+        .collect();
+    Some(Design {
+        id,
+        name: title,
+        era,
+        users,
+        nodes,
+        links,
+        boxes,
+        span: form.span,
+    })
+}
+
+fn box_of(sexp: &Sexp, sink: &mut Sink) -> Option<DesignBox> {
+    let Some(items) = sexp.list() else {
+        sink.push(fail(
+            "bad-form",
+            sexp.span,
+            "write :box (:id ID :name \"Name\" :nodes (…))",
+        ));
+        return None;
+    };
+    let fields = pairs(items, 0, &["id", "name", "nodes"], &[], "a box", sink)?;
+    let id = required(&fields, "id", "a box", sexp.span, sink)
+        .and_then(|v| name(v, "a box id", sink))?;
+    let title = required(&fields, "name", "a box", sexp.span, sink)
+        .and_then(|v| string(v, "a box name", sink))?;
+    let nodes = required(&fields, "nodes", "a box", sexp.span, sink)
+        .map(|v| names(v, "a box's Nodes", sink))?;
+    Some(DesignBox {
+        id,
+        name: title,
+        nodes,
+        span: sexp.span,
     })
 }
 
@@ -1191,62 +1281,14 @@ pub fn check(catalog: &Catalog) -> Sink {
                 ));
             }
         }
-        let mut node_seen: BTreeMap<&str, Span> = BTreeMap::new();
-        for node in &sandbox.nodes {
-            if let Some(first) = node_seen.insert(&node.id, node.span) {
-                sink.push(
-                    fail(
-                        "duplicate",
-                        node.span,
-                        format!("the Node `{}` is placed twice on this Board", node.id),
-                    )
-                    .note(first, "first placed here"),
-                );
-            }
-            if node.id == "users" {
-                sink.push(fail(
-                    "reserved-node",
-                    node.span,
-                    "`users` is the Sandbox's built-in Users Node",
-                ));
-            }
-            if !components.contains(node.component.text.as_str()) {
-                sink.push(unknown(
-                    "unknown-component",
-                    &node.component,
-                    "Component",
-                    components.iter().copied(),
-                ));
-            }
-            for field in &node.fields {
-                check_field(field, &request_kinds, &mut sink);
-            }
-        }
-        let mut link_seen: BTreeMap<(&str, &str), Span> = BTreeMap::new();
-        for link in &sandbox.links {
-            for end in [&link.from, &link.to] {
-                if end != "users" && !node_seen.contains_key(end.as_str()) {
-                    sink.push(fail(
-                        "unknown-endpoint",
-                        link.span,
-                        format!("the Link endpoint `{end}` is not a Node on this Board"),
-                    ));
-                }
-            }
-            if let Some(first) = link_seen.insert((&link.from, &link.to), link.span) {
-                sink.push(
-                    fail(
-                        "duplicate",
-                        link.span,
-                        format!("the Link {} → {} is drawn twice", link.from, link.to),
-                    )
-                    .note(first, "first drawn here"),
-                );
-            }
-            for field in &link.fields {
-                check_field(field, &request_kinds, &mut sink);
-            }
-        }
+        check_board(
+            &sandbox.nodes,
+            &sandbox.links,
+            Users::Builtin,
+            &components,
+            &request_kinds,
+            &mut sink,
+        );
         if let Some(mix) = &sandbox.mix {
             match mix {
                 MixRef::Named(name) => {
@@ -1318,6 +1360,162 @@ pub fn check(catalog: &Catalog) -> Sink {
                             incidents.iter().copied(),
                         ));
                     }
+                }
+            }
+        }
+    }
+    sink
+}
+
+/// Whether a Board adds its own Users Node (a Sandbox) or places it like any other (a Design).
+#[derive(Clone, Copy, PartialEq)]
+enum Users {
+    Builtin,
+    Placed,
+}
+
+/// The rules every Board's Nodes and Links follow: each Node is placed once and names a real
+/// Component, and each Link joins two Nodes on the Board, once. Returns the Node ids.
+fn check_board<'a>(
+    nodes: &'a [Node],
+    links: &'a [Link],
+    users: Users,
+    components: &BTreeSet<&str>,
+    request_kinds: &BTreeSet<&str>,
+    sink: &mut Sink,
+) -> BTreeMap<&'a str, Span> {
+    let mut node_seen: BTreeMap<&str, Span> = BTreeMap::new();
+    for node in nodes {
+        if let Some(first) = node_seen.insert(&node.id, node.span) {
+            sink.push(
+                fail(
+                    "duplicate",
+                    node.span,
+                    format!("the Node `{}` is placed twice on this Board", node.id),
+                )
+                .note(first, "first placed here"),
+            );
+        }
+        if users == Users::Builtin && node.id == "users" {
+            sink.push(fail(
+                "reserved-node",
+                node.span,
+                "`users` is the Sandbox's built-in Users Node",
+            ));
+        }
+        if !components.contains(node.component.text.as_str()) {
+            sink.push(unknown(
+                "unknown-component",
+                &node.component,
+                "Component",
+                components.iter().copied(),
+            ));
+        }
+        for field in &node.fields {
+            check_field(field, request_kinds, sink);
+        }
+    }
+    let mut link_seen: BTreeMap<(&str, &str), Span> = BTreeMap::new();
+    for link in links {
+        for end in [&link.from, &link.to] {
+            let builtin = users == Users::Builtin && end == "users";
+            if !builtin && !node_seen.contains_key(end.as_str()) {
+                sink.push(fail(
+                    "unknown-endpoint",
+                    link.span,
+                    format!("the Link endpoint `{end}` is not a Node on this Board"),
+                ));
+            }
+        }
+        if let Some(first) = link_seen.insert((&link.from, &link.to), link.span) {
+            sink.push(
+                fail(
+                    "duplicate",
+                    link.span,
+                    format!("the Link {} → {} is drawn twice", link.from, link.to),
+                )
+                .note(first, "first drawn here"),
+            );
+        }
+        for field in &link.fields {
+            check_field(field, request_kinds, sink);
+        }
+    }
+    node_seen
+}
+
+pub fn check_designs(catalog: &Catalog) -> Sink {
+    let mut sink = Sink::default();
+    let components: BTreeSet<&str> = catalog
+        .components
+        .iter()
+        .map(|c| c.id.text.as_str())
+        .collect();
+    let request_kinds: BTreeSet<&str> = catalog
+        .request_kinds
+        .iter()
+        .map(|k| k.text.as_str())
+        .collect();
+    let mut seen: BTreeMap<&str, Span> = BTreeMap::new();
+    for design in &catalog.designs {
+        if let Some(first) = seen.insert(&design.id.text, design.id.span) {
+            sink.push(
+                fail(
+                    "duplicate",
+                    design.id.span,
+                    format!("the Design `{}` is declared twice", design.id.text),
+                )
+                .note(first, "first declared here"),
+            );
+        }
+        if catalog.era_index(&design.era.text).is_none() {
+            sink.push(unknown(
+                "unknown-era",
+                &design.era,
+                "Era",
+                catalog.eras.iter().map(|e| e.id.text.as_str()),
+            ));
+        }
+        let nodes = check_board(
+            &design.nodes,
+            &design.links,
+            Users::Placed,
+            &components,
+            &request_kinds,
+            &mut sink,
+        );
+        let mut boxed: BTreeMap<&str, Span> = BTreeMap::new();
+        let mut box_seen: BTreeMap<&str, Span> = BTreeMap::new();
+        for group in &design.boxes {
+            if let Some(first) = box_seen.insert(&group.id.text, group.id.span) {
+                sink.push(
+                    fail(
+                        "duplicate",
+                        group.id.span,
+                        format!("the box `{}` is drawn twice", group.id.text),
+                    )
+                    .note(first, "first drawn here"),
+                );
+            }
+            for member in &group.nodes {
+                if !nodes.contains_key(member.text.as_str()) {
+                    sink.push(
+                        fail(
+                            "unknown-node",
+                            member.span,
+                            format!("`{}` is not a Node on this Board", member.text),
+                        )
+                        .label("not placed"),
+                    );
+                } else if let Some(first) = boxed.insert(&member.text, member.span) {
+                    sink.push(
+                        fail(
+                            "duplicate",
+                            member.span,
+                            format!("the Node `{}` is in two boxes", member.text),
+                        )
+                        .note(first, "first boxed here"),
+                    );
                 }
             }
         }
@@ -1481,34 +1679,8 @@ pub fn emit(catalog: &Catalog) -> String {
                 .join(", "),
         );
         out.push_str("],\n");
-        out.push_str("    nodes: [\n");
-        for node in &sandbox.nodes {
-            out.push_str(&format!(
-                "      {{ id: {}, type: {}, x: {}, y: {}",
-                crate::data::string(&node.id),
-                crate::data::string(&node.component.text),
-                num(node.x),
-                num(node.y)
-            ));
-            if !node.fields.is_empty() {
-                out.push_str(&format!(", fields: {}", field_value_map(&node.fields)));
-            }
-            out.push_str(" },\n");
-        }
-        out.push_str("    ],\n");
-        out.push_str("    links: [\n");
-        for link in &sandbox.links {
-            out.push_str(&format!(
-                "      {{ from: {}, to: {}",
-                crate::data::string(&link.from),
-                crate::data::string(&link.to)
-            ));
-            if !link.fields.is_empty() {
-                out.push_str(&format!(", fields: {}", field_value_map(&link.fields)));
-            }
-            out.push_str(" },\n");
-        }
-        out.push_str("    ],\n");
+        out.push_str(&nodes_ts(&sandbox.nodes, "    "));
+        out.push_str(&links_ts(&sandbox.links, "    "));
         if let Some(cash) = sandbox.cash {
             out.push_str(&format!("    cash: {},\n", num(cash)));
         }
@@ -1566,6 +1738,80 @@ pub fn emit(catalog: &Catalog) -> String {
         out.push_str("  },\n");
     }
     out.push_str("] as const satisfies ReadonlyArray<SandboxDef>\n");
+    out
+}
+
+fn nodes_ts(nodes: &[Node], indent: &str) -> String {
+    let mut out = format!("{indent}nodes: [\n");
+    for node in nodes {
+        out.push_str(&format!(
+            "{indent}  {{ id: {}, type: {}, x: {}, y: {}",
+            crate::data::string(&node.id),
+            crate::data::string(&node.component.text),
+            num(node.x),
+            num(node.y)
+        ));
+        if !node.fields.is_empty() {
+            out.push_str(&format!(", fields: {}", field_value_map(&node.fields)));
+        }
+        out.push_str(" },\n");
+    }
+    out.push_str(&format!("{indent}],\n"));
+    out
+}
+
+fn links_ts(links: &[Link], indent: &str) -> String {
+    let mut out = format!("{indent}links: [\n");
+    for link in links {
+        out.push_str(&format!(
+            "{indent}  {{ from: {}, to: {}",
+            crate::data::string(&link.from),
+            crate::data::string(&link.to)
+        ));
+        if !link.fields.is_empty() {
+            out.push_str(&format!(", fields: {}", field_value_map(&link.fields)));
+        }
+        out.push_str(" },\n");
+    }
+    out.push_str(&format!("{indent}],\n"));
+    out
+}
+
+pub fn emit_designs(catalog: &Catalog) -> String {
+    let mut out = String::from(super::emit_ts::HEADER);
+    out.push_str("import type { DesignDef } from '../sandbox-kit.ts'\n\n");
+    out.push_str("export const DESIGNS = {\n");
+    for design in &catalog.designs {
+        out.push_str(&format!("  {}: {{\n", crate::data::string(&design.id.text)));
+        out.push_str(&format!(
+            "    name: {},\n",
+            crate::data::string(&design.name)
+        ));
+        out.push_str(&format!(
+            "    era: {},\n",
+            catalog.era_index(&design.era.text).unwrap_or(0)
+        ));
+        out.push_str(&format!("    users: {},\n", num(design.users)));
+        out.push_str(&nodes_ts(&design.nodes, "    "));
+        out.push_str(&links_ts(&design.links, "    "));
+        out.push_str("    boxes: [\n");
+        for group in &design.boxes {
+            out.push_str(&format!(
+                "      {{ id: {}, name: {}, nodes: [{}] }},\n",
+                crate::data::string(&group.id.text),
+                crate::data::string(&group.name),
+                group
+                    .nodes
+                    .iter()
+                    .map(|node| crate::data::string(&node.text))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        out.push_str("    ],\n");
+        out.push_str("  },\n");
+    }
+    out.push_str("} as const satisfies Readonly<Record<string, DesignDef>>\n");
     out
 }
 
@@ -1687,6 +1933,44 @@ mod tests {
         assert!(
             data.contains("condition: { kind: 'serve', apdex: 0.9 }"),
             "{data}"
+        );
+    }
+
+    #[test]
+    fn a_design_places_its_own_users_and_boxes_its_nodes() {
+        let design = "(design shop :name \"Shop\" :era garage :users 100 \
+            :node (:id users :component users :x 0 :y 0) \
+            :node (:id server :component server :x 300 :y 0 :size 2) \
+            :link (users -> server) \
+            :box (:id app :name \"App\" :nodes (server)))\n";
+        let compiled = compile(design);
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{:?}",
+            compiled.diagnostics
+        );
+        let data = compiled
+            .outputs
+            .iter()
+            .find(|(name, _)| name == "designs.ts")
+            .map(|(_, text)| text)
+            .unwrap();
+        assert!(
+            data.contains("{ id: 'users', type: 'users', x: 0, y: 0 }"),
+            "{data}"
+        );
+        assert!(
+            data.contains("{ id: 'app', name: 'App', nodes: ['server'] }"),
+            "{data}"
+        );
+        assert_eq!(
+            codes(
+                "(design shop :name \"Shop\" :era garage :users 100 \
+                :node (:id server :component server :x 0 :y 0) \
+                :link (users -> server) \
+                :box (:id app :name \"App\" :nodes (server nothing)))\n"
+            ),
+            ["unknown-endpoint", "unknown-node"]
         );
     }
 

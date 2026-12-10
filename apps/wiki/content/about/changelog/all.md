@@ -9,6 +9,14 @@ toc: top
 
 Every day that changed Quorum, newest first. The [changelog](/about/changelog) shows only the latest days.
 
+## Wednesday, 9 December 2026
+
+### Changed
+
+- Clean up the typescript pack's small rules and deny them (#91) ([92b9e04](https://github.com/elianiva/quorum/commit/92b9e04921c6dc57ba579569de738f0b0eff97f9))
+- Add semguard rules and raise Effect diagnostics to errors (#90) ([09c3bfe](https://github.com/elianiva/quorum/commit/09c3bfe4b8241129e32c84bb22c185d670d25641))
+- Add the changelog entry for 2026-12-08 ([a89274f](https://github.com/elianiva/quorum/commit/a89274fb958b42e22cf51b3ec3994d7d63ad09e6))
+
 ## Tuesday, 8 December 2026
 
 ### Changed

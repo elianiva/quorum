@@ -9,6 +9,14 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Wednesday, 9 December 2026
+
+### Changed
+
+- Clean up the typescript pack's small rules and deny them (#91) ([92b9e04](https://github.com/elianiva/quorum/commit/92b9e04921c6dc57ba579569de738f0b0eff97f9))
+- Add semguard rules and raise Effect diagnostics to errors (#90) ([09c3bfe](https://github.com/elianiva/quorum/commit/09c3bfe4b8241129e32c84bb22c185d670d25641))
+- Add the changelog entry for 2026-12-08 ([a89274f](https://github.com/elianiva/quorum/commit/a89274fb958b42e22cf51b3ec3994d7d63ad09e6))
+
 ## Tuesday, 8 December 2026
 
 ### Changed
@@ -58,9 +66,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 - Polish the Sandbox menu and compact HUD ([7cefde4](https://github.com/elianiva/quorum/commit/7cefde444c44032dc328e40482da40b83329f904))
 - Declare Sandboxes in the content language ([af02d90](https://github.com/elianiva/quorum/commit/af02d9055d2c995ea6a1b3fa3f85348ddfb285f5))
 - Rebuild the Sandbox as open scenarios, one per incident ([17429b8](https://github.com/elianiva/quorum/commit/17429b8c136a82590fda99c8074bfeaae79d7f19))
-
-## Tuesday, 1 December 2026
-
-### Changed
-
-- Add the changelog entry for 2026-11-30 ([182e0dc](https://github.com/elianiva/quorum/commit/182e0dcea15edc935b275edaf2875ac783a2c177))

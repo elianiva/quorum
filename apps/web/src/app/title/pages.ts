@@ -577,10 +577,11 @@ const teaserOf = (id: SandboxId): number => {
 }
 
 /* Sandbox: a radio tuner. The themes are stations on an FM band, each
-   with a pip per Sandbox, and a needle swings to the one tuned in. The tuned station's Sandboxes read out on a glass screen with
-   their whole goal, and one key starts a Free Sandbox. An amber LED marks
-   the next unpassed Sandbox, and the band opens on its station until the
-   player tunes. */
+   with a pip per Sandbox, and a needle swings to the one tuned in. Below it,
+   the tuned station's Sandboxes sit on a label plate like the achievements:
+   a passed one on tape in its station's colour, the rest as empty slots, and
+   the next one to play with an amber tab. The band opens on that station
+   until the player tunes, and one key starts a Free Sandbox. */
 const sandboxBody = (
   h: H<TitleMessage>,
   model: TitleModel,
@@ -641,24 +642,26 @@ const sandboxBody = (
                 ),
               ),
           ),
-        h.div
+        h.section
           .key(`theme-${shown.key}`)
-          .class(S.SCREEN)
+          .class(S.LABEL_PLATE)
           .attr('id', 'sandbox-theme')
           .attr('role', 'tabpanel')
           .attr('aria-labelledby', 'sandbox-theme-name')
+          .attr('data-grid', '')
           .children(
             h.h2
-              .class('qm-screen-head')
+              .class('qm-board-head')
               .children(
                 h.span.attr('id', 'sandbox-theme-name').children(t.title.sandboxThemes[shown.key]),
                 h.span
-                  .class('qm-screen-count')
+                  .class('qm-board-count')
                   .children(`${passedIn(shown)}/${shown.sandboxes.length}`),
               ),
-            h.div.class('qm-screen-list').children(
+            h.div.class('qm-board-spots').children(
               ...shown.sandboxes.map((id, index) => {
                 const state = stateOf(id)
+                const { name, objectives } = t.catalog.guided[id]
                 return h.button
                   .key(id)
                   .attr('type', 'button')
@@ -666,21 +669,28 @@ const sandboxBody = (
                   .attr('data-key', id)
                   .attr('data-first', state === 'next' ? '' : undefined)
                   .attr('aria-description', state === 'done' ? t.sandbox.passed : undefined)
-                  .class(cx(S.RUN, `is-${state}`))
-                  .style({ '--i': `${index}` })
+                  .class(
+                    cx(
+                      S.LABEL_SPOT,
+                      state === 'done' ? 'is-done' : 'is-locked',
+                      state === 'next' && 'is-next',
+                    ),
+                  )
+                  .style({ '--tilt': `${((index * 37 + at * 11) % 7) - 3}`, '--i': `${index}` })
                   .on('click', () => TitleMessage.GuidedStarted({ id }))
                   .children(
-                    h.span.class('qm-run-no').children(String(index + 1).padStart(2, '0')),
-                    h.span.class('qm-run-name').children(t.catalog.guided[id].name),
                     h.span
-                      .class('qm-run-state')
-                      .attr('aria-hidden', 'true')
+                      .class(cx('qm-tape', `is-tape-${at % 5}`))
                       .children(
-                        state === 'done' ? h.span.class(S.STAMP).children(t.sandbox.passed) : null,
+                        name,
+                        state === 'next'
+                          ? h.span
+                              .class('qm-tape-new')
+                              .attr('aria-hidden', 'true')
+                              .children(t.title.next)
+                          : null,
                       ),
-                    h.span
-                      .class('qm-run-goal')
-                      .children(t.catalog.guided[id].objectives[teaserOf(id)]?.goal ?? ''),
+                    h.span.class('qm-tape-why').children(objectives[teaserOf(id)]?.goal ?? ''),
                   )
               }),
             ),

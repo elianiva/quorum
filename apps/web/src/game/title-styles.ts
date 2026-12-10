@@ -1170,9 +1170,8 @@ export const SUB_BODY = css({
   padding: '2px 2px 14px',
 })
 
-/* Achievements: a label board screwed to the sheet. Each group is a row with
-   its name engraved above it and a rule between rows. */
-export const BOARD = css({
+/* A plate of labels: an engraved name and count above a grid of spots. */
+const PLATE = {
   '--screw': 'color-mix(in oklab, var(--foreground) 22%, transparent)',
   display: 'flex',
   flexDirection: 'column',
@@ -1181,10 +1180,6 @@ export const BOARD = css({
   borderRadius: '14px',
   background: `${SCREWS}, var(--key)`,
   boxShadow: 'var(--key-edge)',
-  '& .qm-board-row + .qm-board-row': {
-    paddingTop: '10px',
-    borderTop: '1px solid color-mix(in oklab, var(--foreground) 8%, transparent)',
-  },
   '& .qm-board-head': {
     display: 'flex',
     justifyContent: 'space-between',
@@ -1204,6 +1199,19 @@ export const BOARD = css({
     gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 210px), 1fr))',
     gap: '0 8px',
   },
+} as const
+
+/* Sandbox: the tuned station's Sandboxes on one plate. */
+export const LABEL_PLATE = css({ ...PLATE, animation: 'qm-fade 200ms var(--ease-out) both' })
+
+/* Achievements: a label board screwed to the sheet. Each group is a row with
+   its name engraved above it and a rule between rows. */
+export const BOARD = css({
+  ...PLATE,
+  '& .qm-board-row + .qm-board-row': {
+    paddingTop: '10px',
+    borderTop: '1px solid color-mix(in oklab, var(--foreground) 8%, transparent)',
+  },
 })
 
 /* One spot on the board. Earned: the name is punched on a strip of label
@@ -1216,8 +1224,15 @@ export const LABEL_SPOT = css({
   gap: '8px',
   minWidth: '0',
   padding: '12px 8px 14px',
+  border: '0',
   borderRadius: '10px',
+  background: 'transparent',
+  color: 'inherit',
+  font: 'inherit',
+  textAlign: 'left',
   outline: 'none',
+  /* A spot that opens something, such as a Sandbox. */
+  '&:is(button)': { cursor: 'pointer' },
   '& .qm-tape': {
     '--tape-color': 'oklch(0.5 0.08 30)',
     '--tape-ink': 'oklch(0.96 0.008 90)',
@@ -1338,7 +1353,18 @@ export const LABEL_SPOT = css({
   '&.is-locked .qm-tape-why': {
     color: 'color-mix(in oklab, var(--muted-foreground) 75%, transparent)',
   },
+  /* The next one to play: its slot inked in, with the amber tab. */
+  '&.is-next .qm-tape': {
+    color: 'var(--foreground)',
+    outlineColor: 'color-mix(in oklab, var(--led-amber) 70%, transparent)',
+  },
+  '&.is-next .qm-tape-why': { color: 'var(--muted-foreground)' },
   '@media (hover: hover) and (pointer: fine)': {
+    '&:is(button):hover': { background: 'color-mix(in oklab, var(--foreground) 4%, transparent)' },
+    '&:is(button).is-locked:hover .qm-tape': {
+      color: 'var(--foreground)',
+      outlineColor: 'color-mix(in oklab, var(--foreground) 40%, transparent)',
+    },
     '&.is-done:hover .qm-tape': {
       transform: 'translateY(-2px) rotate(0deg)',
       boxShadow:

@@ -569,11 +569,11 @@ const teaserOf = (id: SandboxId): number => {
   return fired >= 0 ? fired : Math.min(1, objectives.length - 1)
 }
 
-/* Sandbox: one steel instrument. A glass tuning band lists the themes with
-   their passed counts, and a needle slides to the one tuned in; its
-   Sandboxes read out as lines on a glass screen below, and one key starts a
-   Free Sandbox. An amber LED marks the next unpassed Sandbox and its theme,
-   and the band opens on that theme until the player picks. */
+/* Sandbox: a radio tuner. The themes are stations on an FM band, each
+   with a pip per Sandbox, and a needle swings to the one tuned in. The tuned station's Sandboxes read out on a glass screen with
+   their whole goal, and one key starts a Free Sandbox. An amber LED marks
+   the next unpassed Sandbox, and the band opens on its station until the
+   player tunes. */
 const sandboxBody = (
   h: H<TitleMessage>,
   model: TitleModel,
@@ -585,67 +585,102 @@ const sandboxBody = (
     SANDBOX_THEMES.find((theme) => theme.sandboxes.some((id) => id === next)) ??
     SANDBOX_THEMES[0]!
   const at = SANDBOX_THEMES.indexOf(shown)
+  const count = SANDBOX_THEMES.length
+  const stateOf = (id: SandboxId) =>
+    model.passed.includes(id) ? 'done' : id === next ? 'next' : 'open'
+  const passedIn = (theme: (typeof SANDBOX_THEMES)[number]) =>
+    theme.sandboxes.filter((id) => model.passed.includes(id)).length
   return [
     h.div
       .key('device')
-      .class(S.DEVICE)
+      .class(S.SANDBOX)
+      .attr('data-tuner', '')
       .children(
         ...['is-tl', 'is-tr', 'is-bl', 'is-br'].map((corner) =>
           h.span.class(cx(S.READER_SCREW, corner)).attr('aria-hidden', 'true').children(),
         ),
         h.div
-          .key('themes')
-          .class(S.BAND)
-          .attr('role', 'tablist')
-          .attr('aria-label', t.title.sandbox)
-          .style({ '--col': `${at % 4}`, '--row': `${Math.floor(at / 4)}` })
+          .key('dial')
+          .class(S.DIAL)
           .children(
-            ...SANDBOX_THEMES.map((theme) => {
-              const passed = theme.sandboxes.filter((id) => model.passed.includes(id)).length
-              return h.button
-                .key(`theme-${theme.key}`)
-                .attr('type', 'button')
-                .attr('role', 'tab')
-                .attr('data-nav', '')
-                .attr('data-key', `theme-${theme.key}`)
-                .attr('aria-selected', theme.key === shown.key ? 'true' : 'false')
-                .attr('aria-controls', 'sandbox-theme')
-                .class(
-                  cx(
-                    S.STATION,
-                    theme.sandboxes.some((id) => id === next) && 'is-next',
-                    passed === theme.sandboxes.length && 'is-done',
-                  ),
-                )
-                .on('click', () => TitleMessage.SandboxThemeChosen({ theme: theme.key }))
-                .children(
-                  h.span.class('qm-station-name').children(t.title.sandboxThemes[theme.key]),
-                  h.span.class('qm-station-count').children(`${passed}/${theme.sandboxes.length}`),
-                )
-            }),
+            h.div
+              .class('qm-band')
+              .attr('role', 'tablist')
+              .attr('aria-label', t.title.sandbox)
+              .style({ '--n': `${count}`, '--at': `${at}` })
+              .children(
+                ...SANDBOX_THEMES.map((theme) =>
+                  h.button
+                    .key(`theme-${theme.key}`)
+                    .attr('type', 'button')
+                    .attr('role', 'tab')
+                    .attr('data-nav', '')
+                    .attr('data-key', `theme-${theme.key}`)
+                    .attr('aria-selected', theme.key === shown.key ? 'true' : 'false')
+                    .attr('aria-controls', 'sandbox-theme')
+                    .class(S.STATION)
+                    .on('click', () => TitleMessage.SandboxThemeChosen({ theme: theme.key }))
+                    .children(
+                      h.span.class('qm-station-name').children(t.title.sandboxThemes[theme.key]),
+                      h.span
+                        .class('qm-pips')
+                        .attr('aria-hidden', 'true')
+                        .children(
+                          ...theme.sandboxes.map((id) =>
+                            h.span.class(cx('qm-pip', `is-${stateOf(id)}`)).children(),
+                          ),
+                        ),
+                    ),
+                ),
+              ),
           ),
         h.div
           .key(`theme-${shown.key}`)
-          .class(cx(S.GRID, 'is-screen'))
+          .class(S.SCREEN)
           .attr('id', 'sandbox-theme')
           .attr('role', 'tabpanel')
-          .attr('aria-label', t.title.sandboxThemes[shown.key])
-          .attr('data-grid', '')
+          .attr('aria-labelledby', 'sandbox-theme-name')
           .children(
-            ...shown.sandboxes.map((id) =>
-              tile(h, t, {
-                key: id,
-                label: t.catalog.guided[id].name,
-                detail: t.catalog.guided[id].objectives[teaserOf(id)]?.goal,
-                state: model.passed.includes(id) ? 'done' : id === next ? 'next' : 'open',
-                stamp: model.passed.includes(id) ? t.sandbox.passed : undefined,
-                message: TitleMessage.GuidedStarted({ id }),
+            h.h2
+              .class('qm-screen-head')
+              .children(
+                h.span.attr('id', 'sandbox-theme-name').children(t.title.sandboxThemes[shown.key]),
+                h.span
+                  .class('qm-screen-count')
+                  .children(`${passedIn(shown)}/${shown.sandboxes.length}`),
+              ),
+            h.div.class('qm-screen-list').children(
+              ...shown.sandboxes.map((id, index) => {
+                const state = stateOf(id)
+                return h.button
+                  .key(id)
+                  .attr('type', 'button')
+                  .attr('data-nav', '')
+                  .attr('data-key', id)
+                  .attr('data-first', state === 'next' ? '' : undefined)
+                  .attr('aria-description', state === 'done' ? t.sandbox.passed : undefined)
+                  .class(cx(S.RUN, `is-${state}`))
+                  .style({ '--i': `${index}` })
+                  .on('click', () => TitleMessage.GuidedStarted({ id }))
+                  .children(
+                    h.span.class('qm-run-no').children(String(index + 1).padStart(2, '0')),
+                    h.span.class('qm-run-name').children(t.catalog.guided[id].name),
+                    h.span
+                      .class('qm-run-state')
+                      .attr('aria-hidden', 'true')
+                      .children(
+                        state === 'done' ? h.span.class(S.STAMP).children(t.sandbox.passed) : null,
+                      ),
+                    h.span
+                      .class('qm-run-goal')
+                      .children(t.catalog.guided[id].objectives[teaserOf(id)]?.goal ?? ''),
+                  )
               }),
             ),
           ),
         h.div
           .key('free')
-          .class(cx(S.BUS, S.DEVICE_KEY))
+          .class(cx(S.BUS, S.FREE))
           .children(
             line(h, {
               key: 'free',

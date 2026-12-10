@@ -522,6 +522,11 @@ export const MenuDriver = Mount.make('TitleMenuDriver', {}, (element: HTMLElemen
           }
           const onPointerOver = (event: Event) => {
             if (!(event instanceof PointerEvent) || event.pointerType !== 'mouse') return
+            /* Content that changes under a resting mouse sends pointerover too;
+               only a pointer that moved since the last one is a hover. Before
+               the first move there is nothing to compare, so that one counts
+               as resting. */
+            if (pointerAt === '') pointerAt = spot(event)
             if (spot(event) === pointerAt) return
             const line = event.target instanceof Element ? event.target.closest(NAV) : null
             if (!(line instanceof HTMLElement)) return
@@ -546,6 +551,8 @@ export const MenuDriver = Mount.make('TitleMenuDriver', {}, (element: HTMLElemen
             const rocker = event.target.closest('[role="switch"]')
             if (rocker)
               play(rocker.getAttribute('aria-checked') === 'true' ? 'switchOff' : 'switchOn')
+            /* A station on the tuner clicks into its detent. */
+            else if (event.target.closest('[data-tuner] [role="tab"]')) play('tick')
             else if (event.target.closest('button')) play('choose')
           }
           window.addEventListener('keydown', onKeyDown, true)

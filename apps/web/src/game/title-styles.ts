@@ -766,13 +766,17 @@ export const LINE = cx(
   }),
 )
 
-/* The Sandbox instrument: a brushed steel plate screwed together like the
-   clock-in reader, holding a glass tuning band, a glass screen, and a key. */
-export const DEVICE = css({
+/* The Sandbox instrument is a radio tuner on a brushed steel plate. The
+   themes are stations on a backlit FM band, and a red needle swings to the
+   one tuned in. The station's Sandboxes read out on a glass screen below,
+   and one key along the foot starts a Free Sandbox. */
+export const SANDBOX = css({
   position: 'relative',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '10px',
+  /* One grid column that can shrink to nothing, so the band's width never
+     props open the sheet on a phone; the band scrolls instead. */
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  gap: '12px',
   padding: '18px 18px 16px',
   borderRadius: '20px',
   background: 'var(--steel)',
@@ -780,110 +784,231 @@ export const DEVICE = css({
   '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': { padding: '14px 10px 12px' },
 })
 
-/* The tuning band: every theme printed on the glass, its passed count under
-   the name. The needle slides to the theme tuned in; the amber LED marks the
-   theme that holds the next unpassed Sandbox; a full theme's count is green. */
-export const BAND = css({
+/* The band window: dark glass sunk into the plate, with a glare across
+   its top half and a warm lamp behind the scale. On a phone it scrolls
+   sideways under the glass. */
+export const DIAL = css({
   position: 'relative',
-  display: 'grid',
-  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-  gridAutoRows: '48px',
-  padding: '4px',
-  borderRadius: '12px',
-  background: 'var(--glass)',
-  boxShadow: 'var(--glass-edge)',
-  /* The needle slides on the compositor: 100cqw is the band inside its padding. */
-  containerType: 'inline-size',
-  '&::after': {
+  minWidth: '0',
+  borderRadius: '14px',
+  background:
+    'linear-gradient(180deg, oklch(1 0 0 / 0.5), oklch(1 0 0 / 0) 42%), radial-gradient(ellipse 70% 120% at 50% 0%, oklch(0.97 0.03 80 / 0.55), transparent 70%), var(--glass)',
+  boxShadow:
+    'var(--glass-edge), inset 0 0 0 1px oklch(0.4 0.02 255 / 0.06), inset 0 10px 18px -12px oklch(0.3 0.02 255 / 0.25)',
+  overflowX: 'auto',
+  scrollbarWidth: 'none',
+  _dark: {
+    background:
+      'linear-gradient(180deg, oklch(1 0 0 / 0.05), oklch(1 0 0 / 0) 42%), radial-gradient(ellipse 70% 120% at 50% 0%, oklch(0.75 0.08 70 / 0.08), transparent 70%), var(--glass)',
+  },
+  '& .qm-band': {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: 'repeat(var(--n), minmax(80px, 1fr))',
+    padding: '28px 8px 12px',
+  },
+  /* The scale: a hairline rail with a tick every quarter station. */
+  '& .qm-band::before': {
     content: '""',
     position: 'absolute',
-    top: '11px',
-    left: '14px',
-    width: '2px',
-    height: '34px',
-    borderRadius: '1px',
-    background: 'var(--lcd)',
-    boxShadow: 'var(--lcd-glow)',
-    transform: 'translate(calc(var(--col) * 100cqw / 4), calc(var(--row) * 48px))',
-    transition: 'transform 280ms var(--ease-out)',
+    top: '12px',
+    left: '8px',
+    right: '8px',
+    height: '9px',
+    background:
+      'linear-gradient(var(--glass-dim), var(--glass-dim)) 0 100% / 100% 1px no-repeat, repeating-linear-gradient(90deg, var(--glass-dim) 0 1px, transparent 1px calc(100% / var(--n) / 4)) calc(100% / var(--n) / 8) 0 / 100% 5px no-repeat',
+    opacity: '0.4',
     pointerEvents: 'none',
   },
-  '@media (prefers-reduced-motion: reduce)': { '&::after': { transition: 'none' } },
-  /* A phone tunes along one row that scrolls; each station draws its own needle. */
-  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
-    gridTemplateColumns: 'none',
-    gridAutoFlow: 'column',
-    gridAutoColumns: '140px',
-    contain: 'inline-size',
-    overflowX: 'auto',
-    scrollbarWidth: 'none',
-    '&::after': { display: 'none' },
+  /* The needle: a red hairline from above the scale down past the rail,
+     with a round cap. It swings past the station and settles,
+     like one on a cord. */
+  '& .qm-band::after': {
+    content: '""',
+    position: 'absolute',
+    top: '6px',
+    height: '24px',
+    left: 'calc(8px + (100% - 16px) * (var(--at) + 0.5) / var(--n) - 1px)',
+    width: '2px',
+    borderRadius: '1px',
+    background:
+      'radial-gradient(circle at 50% 2px, oklch(0.63 0.21 28) 0 2px, transparent 2.5px), linear-gradient(oklch(0.63 0.21 28), oklch(0.63 0.21 28 / 0.15))',
+    boxShadow: '0 0 10px oklch(0.63 0.21 28 / 0.45)',
+    transition: 'left 520ms cubic-bezier(0.34, 1.4, 0.64, 1)',
+    pointerEvents: 'none',
+    zIndex: '1',
   },
+  '@media (prefers-reduced-motion: reduce)': { '& .qm-band::after': { transition: 'none' } },
+  ':root[data-motion="reduce"] &': { '& .qm-band::after': { transition: 'none' } },
 })
 
+/* A station: its tick on the scale, its name, and a pip per Sandbox, lit
+   green once passed and amber for the next one. The tuned station's name
+   lights up like the lamp is behind it. */
 export const STATION = css({
   position: 'relative',
   display: 'flex',
   flexDirection: 'column',
-  justifyContent: 'center',
-  gap: '3px',
+  alignItems: 'center',
+  gap: '6px',
   minWidth: '0',
-  padding: '0 14px 0 20px',
+  padding: '4px 6px 6px',
   border: '0',
   borderRadius: '8px',
   background: 'transparent',
   color: 'var(--glass-dim)',
   font: 'inherit',
-  fontFamily: 'var(--mono)',
-  fontSize: 'var(--type-11)',
-  letterSpacing: '0.06em',
-  textTransform: 'uppercase',
-  textAlign: 'left',
+  textAlign: 'center',
   cursor: 'pointer',
-  transition: 'color 160ms var(--ease-out), background-color 160ms var(--ease-out)',
-  '& .qm-station-name': { lineHeight: '1.2', lineClamp: '2' },
-  '& .qm-station-count': {
-    color: 'color-mix(in oklab, var(--glass-dim) 70%, transparent)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  '&.is-done .qm-station-count': { color: 'var(--lcd-ok)' },
-  '&.is-next::after': {
+  outline: 'none',
+  transition: 'color 200ms var(--ease-out)',
+  '&::before': {
     content: '""',
     position: 'absolute',
-    top: '50%',
-    right: '10px',
-    width: '5px',
-    height: '5px',
-    marginTop: '-2.5px',
+    top: '-18px',
+    left: 'calc(50% - 0.5px)',
+    width: '1px',
+    height: '9px',
+    background: 'var(--glass-ink)',
+    opacity: '0.55',
+  },
+  '& .qm-station-name': {
+    fontSize: 'var(--type-12)',
+    lineHeight: 'var(--quorum-line-heights-dense)',
+    lineClamp: '3',
+    textWrap: 'balance',
+  },
+  '& .qm-pips': {
+    display: 'flex',
+    justifyContent: 'center',
+    gap: '3px',
+    width: '100%',
+    marginTop: 'auto',
+    paddingTop: '2px',
+  },
+  '& .qm-pip': {
+    width: '4px',
+    height: '4px',
+    borderRadius: '50%',
+    background: 'color-mix(in oklab, var(--foreground) 14%, transparent)',
+  },
+  '& .qm-pip.is-done': {
+    background: 'var(--lcd-ok)',
+    boxShadow: '0 0 4px color-mix(in oklab, var(--lcd-ok) 60%, transparent)',
+  },
+  '& .qm-pip.is-next': { background: 'var(--led-amber)', boxShadow: '0 0 5px var(--led-amber)' },
+  '&:hover': { color: 'var(--glass-ink)' },
+  '&[aria-selected="true"]': { color: 'var(--glass-ink)' },
+  '&[aria-selected="true"] .qm-station-name': {
+    fontWeight: 'var(--quorum-font-weights-medium)',
+    textShadow: '0 0 12px oklch(0.63 0.21 28 / 0.35)',
+  },
+  '&:focus-visible': { background: 'color-mix(in oklab, var(--lcd) 12%, transparent)' },
+})
+
+/* The glass screen: the theme's name and count, then one line per Sandbox
+   with its number, name, and the whole goal. */
+export const SCREEN = css({
+  display: 'flex',
+  flexDirection: 'column',
+  minWidth: '0',
+  padding: '6px',
+  borderRadius: '12px',
+  background: 'var(--glass)',
+  boxShadow: 'var(--glass-edge)',
+  '& .qm-screen-head': {
+    display: 'flex',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: '12px',
+    margin: '0',
+    padding: '10px 12px 8px',
+    color: 'var(--glass-ink)',
+    fontSize: 'var(--type-16)',
+    fontWeight: 'var(--quorum-font-weights-semibold)',
+    animation: 'qm-fade 200ms var(--ease-out) both',
+  },
+  '& .qm-screen-count': {
+    color: 'var(--glass-dim)',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-12)',
+    fontWeight: 'var(--quorum-font-weights-normal)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  '& .qm-screen-list': { display: 'flex', flexDirection: 'column', gap: '2px' },
+})
+
+export const RUN = css({
+  display: 'grid',
+  gridTemplateColumns: '26px minmax(0, 1fr) auto',
+  gridTemplateRows: 'auto auto',
+  columnGap: '10px',
+  rowGap: '3px',
+  alignItems: 'baseline',
+  padding: '10px 12px',
+  border: '0',
+  borderRadius: '8px',
+  background: 'transparent',
+  color: 'var(--glass-ink)',
+  font: 'inherit',
+  textAlign: 'left',
+  cursor: 'pointer',
+  outline: 'none',
+  animation: 'qm-fade 220ms var(--ease-out) both',
+  animationDelay: 'calc(var(--i, 0) * 30ms)',
+  transition: 'background-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out)',
+  '& .qm-run-no': {
+    gridRow: '1',
+    color: 'var(--glass-dim)',
+    fontFamily: 'var(--mono)',
+    fontSize: 'var(--type-11)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  '& .qm-run-name': {
+    gridColumn: '2',
+    fontSize: 'var(--type-14)',
+    fontWeight: 'var(--quorum-font-weights-medium)',
+  },
+  '& .qm-run-goal': {
+    gridColumn: '2 / -1',
+    color: 'var(--glass-dim)',
+    fontSize: 'var(--type-12-5)',
+    lineHeight: 'var(--quorum-line-heights-body)',
+  },
+  '& .qm-run-state': {
+    gridColumn: '3',
+    gridRow: '1',
+    display: 'flex',
+    alignItems: 'center',
+    alignSelf: 'center',
+  },
+  '&.is-next .qm-run-state::before': {
+    content: '""',
+    width: '6px',
+    height: '6px',
     borderRadius: '50%',
     background: 'var(--led-amber)',
-    boxShadow: '0 0 6px var(--led-amber)',
+    boxShadow: '0 0 8px var(--led-amber)',
+    animation: 'reader-blink 1.6s steps(1, end) infinite',
   },
-  '&[aria-selected="true"]': { color: 'var(--lcd)', textShadow: 'var(--lcd-glow)' },
+  '&.is-done .qm-run-name': { color: 'var(--glass-dim)' },
   '@media (hover: hover) and (pointer: fine)': {
-    '&[aria-selected="false"]:hover': { color: 'var(--glass-ink)' },
+    '&:hover': { background: 'color-mix(in oklab, var(--foreground) 5%, transparent)' },
   },
   '&:focus-visible': {
-    outline: 'none',
     background: 'color-mix(in oklab, var(--lcd) 12%, transparent)',
-    color: 'var(--glass-ink)',
+    boxShadow: 'inset 3px 0 0 var(--lcd)',
   },
-  '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
-    '&[aria-selected="true"]::before': {
-      content: '""',
-      position: 'absolute',
-      top: '8px',
-      bottom: '8px',
-      left: '12px',
-      width: '2px',
-      background: 'var(--lcd)',
-      boxShadow: 'var(--lcd-glow)',
-    },
+  '&:focus-visible .qm-run-name': { color: 'var(--lcd)', textShadow: 'var(--lcd-glow)' },
+  '&:focus-visible .qm-run-goal': { color: 'var(--glass-ink)' },
+  '@media (prefers-reduced-motion: reduce)': {
+    animation: 'none',
+    '&.is-next .qm-run-state::before': { animation: 'none' },
   },
 })
 
 /* The Free Sandbox key along the plate's foot. */
-export const DEVICE_KEY = css({
+export const FREE = css({
   '& .qm-line': { background: 'var(--key)', boxShadow: 'var(--key-edge)' },
 })
 
@@ -1043,92 +1168,6 @@ export const GRID = cx(
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 200px), 1fr))',
     gap: '8px',
-    /* The tuned theme's Sandboxes read out as numbered lines on one glass
-       screen: name, goal, and a green PASSED or the amber LED of the next
-       one. The line under the keyboard or mouse lights a signal edge. */
-    '&.is-screen': {
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '0',
-      padding: '6px 0',
-      borderRadius: '12px',
-      background: 'var(--glass)',
-      boxShadow: 'var(--glass-edge)',
-      counterReset: 'line',
-    },
-    '&.is-screen > .qm-tile': {
-      display: 'grid',
-      gridTemplateColumns: '24px minmax(0, 12em) minmax(0, 1fr) 64px',
-      alignItems: 'baseline',
-      columnGap: '14px',
-      minHeight: '0',
-      padding: '7px 14px',
-      borderRadius: '0',
-      background: 'transparent',
-      boxShadow: 'none',
-      color: 'var(--glass-ink)',
-      transform: 'none',
-      transition: 'background-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out)',
-      counterIncrement: 'line',
-    },
-    '&.is-screen > .qm-tile + .qm-tile': {
-      borderTop: '1px solid var(--glass-rule)',
-    },
-    '&.is-screen > .qm-tile::before': {
-      content: 'counter(line, decimal-leading-zero)',
-      gridColumn: '1',
-      color: 'var(--glass-dim)',
-      fontFamily: 'var(--mono)',
-      fontSize: 'var(--type-11)',
-    },
-    '&.is-screen .qm-tile-head': { display: 'contents' },
-    '&.is-screen .qm-tile-state': { display: 'none' },
-    '&.is-screen .qm-tile-name': { gridColumn: '2', color: 'var(--glass-ink)' },
-    '&.is-screen .qm-tile-detail': {
-      gridColumn: '3',
-      overflow: 'hidden',
-      color: 'var(--glass-dim)',
-      textOverflow: 'ellipsis',
-      whiteSpace: 'nowrap',
-    },
-    '&.is-screen .qm-stamp': { gridColumn: '4', gridRow: '1', justifySelf: 'end' },
-    '&.is-screen > .qm-tile.is-next::after': {
-      content: '""',
-      gridColumn: '4',
-      gridRow: '1',
-      justifySelf: 'end',
-      alignSelf: 'center',
-      width: '6px',
-      height: '6px',
-      borderRadius: '50%',
-      background: 'var(--led-amber)',
-      boxShadow: '0 0 8px var(--led-amber)',
-      animation: 'reader-blink 1.6s steps(1, end) infinite',
-    },
-    '&.is-screen > .qm-tile:focus-visible': {
-      transform: 'none',
-      background: 'color-mix(in oklab, var(--lcd) 12%, transparent)',
-      boxShadow: 'inset 3px 0 0 var(--lcd)',
-      color: 'var(--glass-ink)',
-    },
-    '&.is-screen > .qm-tile:focus-visible .qm-tile-name': {
-      color: 'var(--lcd)',
-      textShadow: 'var(--lcd-glow)',
-    },
-    '&.is-screen > .qm-tile:focus-visible .qm-tile-detail': { color: 'var(--glass-ink)' },
-    '&.is-screen > .qm-tile:active': { transform: 'none' },
-    '@media (max-width: 900px), (max-aspect-ratio: 1 / 1)': {
-      '&.is-screen > .qm-tile': {
-        gridTemplateColumns: '22px minmax(0, 1fr) auto',
-        rowGap: '3px',
-        padding: '10px 12px',
-      },
-      '&.is-screen .qm-tile-detail': { gridColumn: '2 / -1', gridRow: '2', whiteSpace: 'normal' },
-      '&.is-screen .qm-stamp, &.is-screen > .qm-tile.is-next::after': { gridColumn: '3' },
-    },
-    '@media (prefers-reduced-motion: reduce)': {
-      '&.is-screen > .qm-tile.is-next::after': { animation: 'none' },
-    },
     /* Achievements: an annunciator panel. Each window is engraved with its
        name and lights green once earned; an unearned one stays dark glass. */
     '&.is-annunciator': {

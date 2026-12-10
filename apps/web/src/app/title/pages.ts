@@ -4,6 +4,10 @@ import type { H } from 'effect/ui/html/Html'
 import { css, cx } from '@quorum/styled-system/css'
 import {
   ArrowUpRight,
+  FlaskConical,
+  Gem,
+  Target,
+  Trophy,
   Building2,
   History,
   Plus,
@@ -37,7 +41,7 @@ import { levelOf, perkPrice, foundingOf } from '@quorum/simulation/founder'
 import { legacyMultiplier, startEra } from '@quorum/simulation/founding'
 import { SANDBOX_IDS, SANDBOX_THEMES, type SandboxId } from '@quorum/simulation/sandbox-ids'
 import { GUIDED_SUMMARY } from '@quorum/simulation/sandbox-summary'
-import { clock, compact, money, ms } from '@quorum/ui/game/format'
+import { clock, compact } from '@quorum/ui/game/format'
 import { MAX_COMPANY_NAME, nameOr, recent, fileOf, type CompanyFile } from '../../game/saves.ts'
 import { savesOf } from '../../game/saves-machine.ts'
 import { LOGOS, logoOf, type LogoId } from '../../game/logos.ts'
@@ -49,6 +53,7 @@ import { supportedLocales } from '../../i18n/index.ts'
 import * as S from '../../game/title-styles.ts'
 import { buttonClass } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
+import { kbdClass } from '@quorum/ui/primitives/kbd'
 import { TitleMessage, type MenuChoice, type MenuPage } from './messages.ts'
 import type { FoundStep, TitleModel } from './model.ts'
 
@@ -56,6 +61,8 @@ export type Page = MenuPage | 'main' | 'save'
 
 const CTA = buttonClass('default', 'lg', S.CTA)
 const OUTLINE = buttonClass('outline', 'lg', S.CTA)
+const ENTRY = buttonClass('outline', 'row', S.ENTRY)
+const PLAY = buttonClass('default', 'lg', S.PLAY)
 
 const wordmark = <Msg>(h: H<Msg>): View.Content<Msg> => {
   const glyphs: ReadonlyArray<{ at: number; paths: ReadonlyArray<string> }> = [
@@ -293,240 +300,22 @@ const lastFile = (model: TitleModel): CompanyFile | null => {
   return fileOf(index, index.lastPlayed)
 }
 
-/* The raise bar: the Era the Company is in and how near its raise is. */
-const raiseBar = (
-  h: H<TitleMessage>,
-  t: Messages,
-  stage: number,
-  users: number,
-): View.Content<TitleMessage> => {
-  const era = ERAS[Math.min(stage, ERAS.length - 1)]!
-  const name = t.catalog.eras[Math.min(stage, t.catalog.eras.length - 1)]?.name ?? era.name
-  const raise = Number.isFinite(era.raiseAt)
-  return h.div.class(S.RAISE).children(
-    h.span.class('qm-raise-era').children(name),
-    raise
-      ? h.span
-          .class('qm-raise-of')
-          .children(`${compact(users)} / ${compact(era.raiseAt)} ${t.title.users}`)
-      : null,
-    raise
-      ? h.span
-          .class('qm-raise-track')
-          .attr('role', 'progressbar')
-          .attr('aria-label', name)
-          .attr('aria-valuemin', '0')
-          .attr('aria-valuemax', '100')
-          .attr('aria-valuenow', `${Math.round(Math.min(1, users / era.raiseAt) * 100)}`)
-          .children(
-            h.span
-              .class('qm-lit')
-              .style({ width: `${Math.min(1, users / era.raiseAt) * 100}%` })
-              .children(),
-          )
-      : null,
-  )
-}
-
-/* A drawing on a 120 unit square: ink strokes, a soft fill, a lit accent,
-   and the loose parts that drift and glint while the plate is held. */
-type Art = Readonly<{
-  lines: string
-  fills?: string | undefined
-  accent?: string | undefined
-  float?: string | undefined
-  glint?: string | undefined
-  dots?: ReadonlyArray<readonly [number, number, number]> | undefined
-}>
-
-const art = (h: H<TitleMessage>, drawing: Art): View.Content<TitleMessage> =>
-  h.svg
-    .class('qm-art')
-    .attr('viewBox', '0 0 120 120')
-    .attr('aria-hidden', 'true')
-    .children(
-      drawing.fills === undefined
-        ? null
-        : h.path.class('qm-art-fill').attr('d', drawing.fills).children(),
-      drawing.accent === undefined
-        ? null
-        : h.path.class('qm-art-accent').attr('d', drawing.accent).children(),
-      h.path.attr('d', drawing.lines).children(),
-      ...(drawing.dots ?? []).map(([cx, cy, r]) =>
-        h.circle.attr('cx', `${cx}`).attr('cy', `${cy}`).attr('r', `${r}`).children(),
-      ),
-      drawing.float === undefined
-        ? null
-        : h.path.class('qm-art-float').attr('d', drawing.float).children(),
-      drawing.glint === undefined
-        ? null
-        : h.path.class('qm-art-glint').attr('d', drawing.glint).children(),
-    )
-
-/* A four point sparkle centred on x, y. */
-const sparkle = (x: number, y: number, r: number): string =>
-  `M${x} ${y - r}Q${x + r * 0.15} ${y - r * 0.15} ${x + r} ${y}Q${x + r * 0.15} ${y + r * 0.15} ${x} ${y + r}Q${x - r * 0.15} ${y + r * 0.15} ${x - r} ${y}Q${x - r * 0.15} ${y - r * 0.15} ${x} ${y - r}Z`
-
-/* A ring of radius r around x, y, as one path. */
-const ring = (x: number, y: number, r: number): string =>
-  `M${x + r} ${y}A${r} ${r} 0 1 1 ${x - r} ${y}A${r} ${r} 0 1 1 ${x + r} ${y}Z`
-
-/* A flask on the bench with a test tube leaning on it, bubbling over. */
-const FLASK: Art = {
-  lines:
-    'M50 6H70V11H50ZM53 11V42M67 11V42M53 42L26 92Q22 104 34 104H86Q98 104 94 92L67 42M35.4 74Q42.7 70 50 74T64.6 74T79.2 74L84.6 74M44 54H50M41 60H46M38 66H44M80 82L86 94M2 108H118M10 46L21 100Q24 108 30 105Q35 102 33 96L22 43ZM8 46L24 42M104 108V100M100 108V102',
-  fills: 'M50 6H70V11H50Z',
-  accent:
-    'M35.4 74Q42.7 70 50 74T64.6 74T84.6 74L94 92Q98 104 86 104H34Q22 104 26 92ZM15 70L27 67.5L33 96Q35 102 30 105Q24 108 21 100Z',
-  float: `${ring(60, -4, 3)}${ring(67, -13, 2)}${ring(55, -20, 1.5)}${ring(62, -28, 1)}`,
-  glint: `${sparkle(100, 30, 6)}${sparkle(112, 46, 3)}`,
-  dots: [
-    [58, 90, 3],
-    [68, 84, 2.2],
-    [50, 96, 1.6],
-    [74, 96, 1.4],
-    [27, 88, 1.4],
-  ],
-}
-
-/* A target, a dart in the bull and another on its way in. */
-const TARGET: Art = {
-  lines: `${ring(56, 64, 42)}${ring(56, 64, 32)}${ring(56, 64, 22)}${ring(56, 64, 12)}M56 16V24M56 104V112M8 64H16M96 64H104M58 62L96 24M96 24L98 12L104 16M96 24L108 22L104 16M46 108L40 118M66 108L72 118`,
-  accent: `${ring(56, 64, 32)}${ring(56, 64, 22)}${ring(56, 64, 12)}`,
-  glint: `${sparkle(112, 40, 5)}${sparkle(40, 14, 3)}`,
-  dots: [[56, 64, 2.5]],
-}
-
-/* A cup on a plinth between two laurel branches, a star on its face. */
-const TROPHY: Art = {
-  lines:
-    'M40 18H80V40Q80 64 60 68Q40 64 40 40ZM40 18Q60 24 80 18M40 26H32Q26 26 26 34Q26 46 42 50M80 26H88Q94 26 94 34Q94 46 78 50M56 68V80M64 68V80M52 80H68V84H52ZM42 84H78V92H42ZM36 92H84V106H36ZM50 97H70V101H50ZM46 28V44M28 104Q10 82 18 52M92 104Q110 82 102 52M60.0 33.0L62.4 38.8L68.6 39.2L63.8 43.2L65.3 49.3L60.0 46.0L54.7 49.3L56.2 43.2L51.4 39.2L57.6 38.8Z',
-  accent:
-    'M60.0 33.0L62.4 38.8L68.6 39.2L63.8 43.2L65.3 49.3L60.0 46.0L54.7 49.3L56.2 43.2L51.4 39.2L57.6 38.8ZM22 94Q12 93 9 85Q18 85 22 94ZM18 80Q8 78 7 70Q16 71 18 80ZM17 66Q8 62 9 54Q17 57 17 66ZM98 94Q108 93 111 85Q102 85 98 94ZM102 80Q112 78 113 70Q104 71 102 80ZM103 66Q112 62 111 54Q103 57 103 66Z',
-  fills: 'M36 92H84V106H36Z',
-  float: 'M24 8L28 12M30 4L32 10M90 6L86 12M96 10L92 14M60 2V8',
-  glint: `${sparkle(104, 28, 6)}${sparkle(16, 30, 4)}${sparkle(76, 8, 3)}`,
-}
-
-/* A cut stone and its facets, a smaller one fallen beside it, a glint. */
-const GEM: Art = {
-  lines:
-    'M24 44L42 24H78L96 44L60 106ZM24 44H96M42 24L50 44L60 24L70 44L78 24M50 44L60 106L70 44M34 44L60 106M86 44L60 106M100 96L106 90H114L120 96L110 110ZM100 96H120M106 90L110 96L114 90M110 96V110M0 112H120',
-  accent: 'M42 24L50 44H24ZM60 24L70 44H50ZM70 44L60 106L86 44ZM106 90L110 96H100Z',
-  float: 'M60 14V4M44 16L38 8M76 16L82 8',
-  glint: `${sparkle(100, 18, 7)}${sparkle(18, 70, 4)}${sparkle(92, 76, 3)}`,
-}
-
-const gauge = (h: H<TitleMessage>, label: string, value: string, extra = '', state = '') =>
-  h.div
-    .class(cx('qm-gauge', state))
-    .children(
-      h.dt.children(label),
-      h.dd.children(value, extra === '' ? null : h.span.class('qm-gauge-of').children(extra)),
-    )
-
-/* The Company on the display: its mark and name, the raise meter, and the
-   four figures the HUD leads with. */
-const readout = (
-  h: H<TitleMessage>,
-  model: TitleModel,
-  file: CompanyFile,
-  t: Messages,
-): ReadonlyArray<View.Content<TitleMessage> | null> => {
-  const current = model.current?.id === file.id ? model.current : null
-  const stage = current?.stage ?? file.stage
-  const users = current?.users ?? file.users
-  const era = ERAS[Math.min(stage, ERAS.length - 1)]!
-  return [
-    h.div
-      .class(S.READOUT_HEAD)
-      .children(
-        companyMark(file.logo, S.LOGO, h),
-        h.span.class(S.READOUT_NAME).children(file.name),
-        h.span.class(S.READOUT_ERA).children(clock(current?.time ?? file.time)),
-      ),
-    raiseBar(h, t, stage, users),
-    current === null
-      ? null
-      : h.dl
-          .class(S.GAUGES)
-          .children(
-            gauge(h, t.hud.cash, money(current.cash)),
-            gauge(h, t.hud.users, compact(current.users)),
-            gauge(
-              h,
-              'Apdex',
-              current.apdex.toFixed(2),
-              ` / ${era.apdexTarget.toFixed(2)}`,
-              current.apdex >= era.apdexTarget ? 'is-ok' : 'is-low',
-            ),
-            gauge(h, t.hud.latency, ms(current.latency)),
-          ),
-  ]
-}
-
-/* The console's display and the one coloured key under it. With no Company
-   the display shows the raises ahead and the key founds one. */
-const transport = (
-  h: H<TitleMessage>,
-  model: TitleModel,
-  t: Messages,
-  active: boolean,
-  keys: View.Content<TitleMessage>,
-): View.Content<TitleMessage> => {
-  const file = lastFile(model)
-  return h.section
-    .key('hero')
-    .class(S.TRANSPORT)
-    .style({ '--i': '0' })
-    .attr('aria-label', file === null ? t.title.playNow : file.name)
-    .children(
-      h.div
-        .class(S.DISPLAY)
-        .class(file === null ? 'is-idle' : undefined)
-        .children(
-          ...(file === null
-            ? [h.h1.class(S.EMBLEM).children(wordmark(h))]
-            : readout(h, model, file, t)),
-        ),
-      notice(h, model, active),
-      h.button
-        .class(S.PLAY)
-        .attr('type', 'button')
-        .attr('data-nav', '')
-        .attr('data-key', file === null ? 'start' : 'continue')
-        .attr('data-first', '')
-        .on('click', () =>
-          file === null ? TitleMessage.CompanyFounded() : TitleMessage.Continued(),
-        )
-        .children(
-          h.span.children(file === null ? t.title.playNow : t.title.continueText),
-          h.span.class('qm-play-go').children(glyph(Play, h)),
-        ),
-      keys,
-    )
-}
-
-type Destination = Readonly<{
+/* The Company's server room, the world behind the menu: a desk in the
+   Garage, and more racks with every Era after it. */
+type Entry = Readonly<{
   key: string
   label: string
+  icon: IconNode
+  count?: string | undefined
   message: TitleMessage
 }>
 
-type Plate = Destination &
-  Readonly<{
-    figure: string
-    of?: string | undefined
-    detail?: string | undefined
-    art: Art
-  }>
-
-type FunctionKey = Destination & Readonly<{ icon: IconNode; count?: string | undefined }>
-
-/* What every destination carries: a digit jumps to it, as on the old index. */
-const destination = (h: H<TitleMessage>, r: Destination, hotkey: number) =>
+/* One menu button: its glyph, its name, its count, and the digit that jumps
+   to it. */
+const entry = (h: H<TitleMessage>, r: Entry, hotkey: number): View.Content<TitleMessage> =>
   h.button
     .key(r.key)
+    .class(ENTRY)
     .attr('type', 'button')
     .attr('data-nav', '')
     .attr('data-key', r.key)
@@ -534,101 +323,60 @@ const destination = (h: H<TitleMessage>, r: Destination, hotkey: number) =>
     .attr('data-hotkey', `${hotkey}`)
     .attr('aria-keyshortcuts', `${hotkey}`)
     .on('click', () => r.message)
-
-/* A module plate: a molded key the width of its slot, a drawing pressed
-   large into its face, its name, a line of what waits behind it, and its
-   count. */
-const plate = (h: H<TitleMessage>, r: Plate, hotkey: number): View.Content<TitleMessage> =>
-  destination(h, r, hotkey)
-    .class(S.PLATE)
-    .style({ gridArea: r.key, '--i': `${hotkey}` })
     .children(
-      art(h, r.art),
-      h.span
-        .class('qm-plate-top')
-        .children(
-          h.span.class('qm-plate-name').children(r.label),
-          h.span.class('qm-plate-key').attr('aria-hidden', 'true').children(`${hotkey}`),
-        ),
-      r.detail === undefined ? null : h.span.class('qm-plate-detail').children(r.detail),
-      h.span
-        .class('qm-plate-figure')
-        .children(
-          h.span.class('qm-lit').children(r.figure),
-          r.of === undefined ? null : h.span.class('qm-plate-of').children(r.of),
-        ),
+      glyph(r.icon, h),
+      h.span.class('qm-entry-name').children(r.label),
+      r.count === undefined ? null : h.span.class('qm-entry-count').children(r.count),
+      h.kbd.class(cx(kbdClass, 'qm-entry-key')).attr('aria-hidden', 'true').children(`${hotkey}`),
     )
 
-/* A round key with its name printed on the shell under it. */
-const roundKey = (h: H<TitleMessage>, r: FunctionKey, hotkey: number): View.Content<TitleMessage> =>
-  destination(h, r, hotkey)
-    .class(S.ROUND_KEY)
-    .children(
-      h.span
-        .class('qm-cap')
-        .children(
-          glyph(r.icon, h),
-          r.count === undefined ? null : h.span.class('qm-key-count').children(r.count),
-        ),
-      h.span.class('qm-key-name').children(r.label),
-    )
-
-const mainBoard = (
+/* The main menu, as Factorio draws it: the world behind, one framed column
+   in front. The wordmark, the save you play on, the one key that plays, and
+   a button for every page. */
+export const mainPage = (
   h: H<TitleMessage>,
   model: TitleModel,
   t: Messages,
   active: boolean,
 ): View.Content<TitleMessage> => {
-  const count = savesOf(model.saves).companies.length
+  const file = lastFile(model)
   const { founder } = model
+  const count = savesOf(model.saves).companies.length
   const passed = SANDBOX_IDS.filter((id) => model.passed.includes(id)).length
-  const solved = CHALLENGES.filter((entry) => founder.completed.includes(entry.id)).length
-  const earned = founder.achievements.length
+  const solved = CHALLENGES.filter((it) => founder.completed.includes(it.id)).length
   const exits = founder.history.length
-  const drill = model.today === '' ? null : dailyDrill(model.today)
   const to = (menu: MenuPage) => TitleMessage.MenuChosen({ menu })
-  /* The latest achievement earned, or the first to earn on a fresh founder. */
-  const spotlightId = founder.achievements[earned - 1] ?? ACHIEVEMENT_IDS[0]
-  const spotlight = spotlightId === undefined ? undefined : t.catalog.achievements[spotlightId].name
-  const next = SANDBOX_IDS.find((id) => !model.passed.includes(id))
-  const nextSandbox = next === undefined ? undefined : t.catalog.guided[next].name
-  const plates: ReadonlyArray<Plate> = [
+  const modes: ReadonlyArray<Entry> = [
     {
       key: 'sandbox',
       label: t.title.sandbox,
-      figure: `${passed}`,
-      of: `/${SANDBOX_IDS.length}`,
-      art: FLASK,
-      detail: nextSandbox,
+      icon: FlaskConical,
+      count: `${passed}/${SANDBOX_IDS.length}`,
       message: to('sandbox'),
     },
     {
       key: 'challenges',
       label: t.title.challenges,
-      figure: `${solved}`,
-      of: `/${CHALLENGES.length}`,
-      art: TARGET,
-      detail: drill === null ? undefined : `${t.title.dailyDrill}: ${drill.brief}`,
+      icon: Target,
+      count: `${solved}/${CHALLENGES.length}`,
       message: to('challenges'),
     },
     {
       key: 'achievements',
       label: t.title.achievements,
-      figure: `${earned}`,
-      of: `/${ACHIEVEMENT_IDS.length}`,
-      art: TROPHY,
-      detail: spotlight,
+      icon: Trophy,
+      count: `${founder.achievements.length}/${ACHIEVEMENT_IDS.length}`,
       message: to('achievements'),
     },
     {
       key: 'legacy',
       label: t.title.legacyShop,
-      figure: `${founder.legacy}`,
-      art: GEM,
+      icon: Gem,
+      count: `${founder.legacy}`,
       message: to('legacy'),
     },
   ]
-  const keys: ReadonlyArray<FunctionKey> = [
+  const files: ReadonlyArray<Entry> = [
     { key: 'new', label: t.title.newCompany, icon: Plus, message: to('found') },
     {
       key: 'import',
@@ -641,8 +389,8 @@ const mainBoard = (
           {
             key: 'companies',
             label: t.title.companies,
-            count: `${count}`,
             icon: Building2,
+            count: `${count}`,
             message: to('companies'),
           },
         ]
@@ -650,43 +398,48 @@ const mainBoard = (
     {
       key: 'history',
       label: t.title.history,
-      count: exits === 0 ? undefined : `${exits}`,
       icon: History,
+      count: exits === 0 ? undefined : `${exits}`,
       message: to('history'),
     },
     { key: 'settings', label: t.title.settings, icon: Settings, message: to('settings') },
   ]
-  return h.nav
-    .class(S.BENTO)
-    .attr('aria-label', t.title.mainMenu)
-    .attr('data-grid', '')
-    .children(
-      transport(
-        h,
-        model,
-        t,
-        active,
+  return h.div.class(S.CONSOLE).children(
+    h.nav
+      .class(S.MENU)
+      .attr('aria-label', t.title.mainMenu)
+      .children(
+        h.h1.class(S.BRAND).children(wordmark(h)),
+        file === null
+          ? null
+          : h.p
+              .class(S.SLOT)
+              .children(
+                companyMark(file.logo, S.LOGO_SMALL, h),
+                h.span.class('qm-slot-name').children(file.name),
+                h.span.class('qm-slot-line').children(fileLine(file, t)),
+              ),
+        notice(h, model, active),
+        h.button
+          .class(PLAY)
+          .attr('type', 'button')
+          .attr('data-nav', '')
+          .attr('data-key', file === null ? 'start' : 'continue')
+          .attr('data-first', '')
+          .on('click', () =>
+            file === null ? TitleMessage.CompanyFounded() : TitleMessage.Continued(),
+          )
+          .children(
+            glyph(Play, h),
+            h.span.children(file === null ? t.title.playNow : t.title.continueText),
+          ),
+        h.div.class(S.ENTRIES).children(...modes.map((it, at) => entry(h, it, at + 1))),
         h.div
-          .class(S.ROUND_KEYS)
-          .children(...keys.map((entry, at) => roundKey(h, entry, plates.length + at + 1))),
+          .class(cx(S.ENTRIES, 'is-pairs'))
+          .children(...files.map((it, at) => entry(h, it, modes.length + at + 1))),
       ),
-      ...plates.map((entry, at) => plate(h, entry, at + 1)),
-    )
+  )
 }
-
-/* One device: the wordmark printed on its shell, and the board below it. */
-export const mainPage = (
-  h: H<TitleMessage>,
-  model: TitleModel,
-  t: Messages,
-  active: boolean,
-): View.Content<TitleMessage> =>
-  h.div
-    .class(S.CONSOLE)
-    .children(
-      lastFile(model) === null ? null : h.h1.class(S.BRAND).children(wordmark(h)),
-      mainBoard(h, model, t, active),
-    )
 
 /* ==========================================================================
    Companies and their save

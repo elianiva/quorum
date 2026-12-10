@@ -249,6 +249,26 @@ const peek = (
     )
 }
 
+/* The big demo board behind the menu. Pixi loads after the menu paints. */
+export const Backdrop = Mount.make(
+  'TitleBackdrop',
+  { args: { locale: Locale } },
+  (node: HTMLElement, { locale }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            import('./backdrop-board.ts')
+              .then((module) => module.runBackdrop(node, locale))
+              .catch(() => () => undefined),
+          ),
+          (stop) => Effect.sync(stop),
+        )
+        return yield* Effect.never
+      }),
+    ).pipe(Effect.as(Component.noop)),
+)
+
 const screen = (
   h: H<TitleMessage>,
   model: TitleModel,
@@ -988,6 +1008,12 @@ export const TitlePage = Html.component({
     return h.div.class(STAGE).children(
       h.main.class(cx('title-screen', S.ROOT)).children(
         h.div
+          .key('backdrop')
+          .class(S.BACKDROP)
+          .attr('aria-hidden', 'true')
+          .onMount(Backdrop({ locale: model.prefs.locale })),
+        h.div
+          .key('frame')
           .class(S.FRAME)
           .onMount(MenuDriver({}))
           .children(

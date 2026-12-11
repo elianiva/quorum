@@ -53,7 +53,7 @@ export const stealOf = (game: Game, node: GameNode): number => {
 export const hasMutator = (game: Game, id: MutatorId): boolean =>
   !game.sandbox && game.founding.mutators.includes(id)
 
-export const legacyMultiplier = (founding: Founding): number =>
+export const legacyMultiplier = (founding: Pick<Founding, 'venture' | 'mutators'>): number =>
   VENTURES[founding.venture].legacy *
   (1 + founding.mutators.reduce((sum, id) => sum + MUTATORS[id].legacy, 0))
 

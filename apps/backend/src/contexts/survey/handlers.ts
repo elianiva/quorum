@@ -86,7 +86,7 @@ export const SurveyHandlers = SurveyRpc.toLayer(
           if (Object.keys(perks).length > PERK_IDS.length)
             return yield* fail('The Founding is not valid.')
 
-          const most = legacyOf(exit.payout, legacyMultiplier({ venture, mutators, perks }))
+          const most = legacyOf(exit.payout, legacyMultiplier({ venture, mutators }))
           if (exit.legacy > most) return yield* fail('The Exit Legacy does not match its payout.')
 
           const issues = submission.issues.trim()

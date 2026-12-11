@@ -14,6 +14,16 @@ A Stack is a runtime and a framework. No Stack is strictly better. Each one trad
 latency, memory, and how fast the Team ships. See [Runtimes](/runtimes) for every option and its
 numbers.
 
+## Pick the founding language
+
+You pick the first Stack's language when you found the Company. See
+[Start and found a Company](/play/start-a-company). Before Seed, the Company grows only as fast as it
+ships its first Features, so a language with high velocity, such as PHP or Node.js, raises sooner.
+Rust ships slower early and catches up later, when servers grow with your users. Ruby, Python, and
+Java take seconds to start, so every deploy drops requests until you ship the **Graceful shutdown**
+task from the Team panel. The founder knows only the founding language, so pick one you plan to keep
+for the monolith.
+
 ## Name the problem first
 
 1. Select an App Server and read its **Resources** gauges.

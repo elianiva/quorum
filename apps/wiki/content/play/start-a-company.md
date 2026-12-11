@@ -1,9 +1,9 @@
 ---
 title: Start and found a Company
-summary: Clock in, found a Company with a name and a logo, and reach the Board. Also how to open, continue, and delete Companies.
+summary: Clock in, found a Company with a name, a logo, and a language, and reach the Board. Also how to open, continue, and delete Companies.
 section: play
 order: 1
-aliases: start, new game, new company, found a company, clock in, title screen, main menu, companies, continue, delete company
+aliases: start, new game, new company, found a company, founding language, clock in, title screen, main menu, companies, continue, delete company
 ---
 
 To start playing, click the **Founder** badge on the title screen, choose **Start a company**, name it, and select **Found**. The Board opens in the Garage, the first [Era](/eras/garage), and the clock runs.
@@ -19,8 +19,9 @@ _Continue stays at the top while a Company is open. The Practice rows never touc
 3. Type a name in **Company name**. The field holds up to 40 characters. An empty field founds a Company called Untitled company.
 4. Pick a logo from the **Logo** tiles. The big logo beside the name changes with each click.
 5. Leave **B2B SaaS** selected under **Venture**, or pick another. Every Venture is open. The row shows its traffic shape and its Legacy multiplier, so you can start with the rules you want to learn.
-6. Leave **Mutators** alone, or turn on any that you want. Every Mutator is open; each one makes the Company harder and raises its Legacy multiplier.
-7. Select **Found** followed by your name, at the bottom of the screen. The row stays in view while the list scrolls.
+6. Leave **PHP** selected under **Language**, or pick another. Each tile shows the language's velocity, hiring time, salary, and the runtime the App Server starts on. The founder knows only this language, and works at 70% if no Service runs it. A Venture that requires a language, such as Government contract, offers only that one.
+7. Leave **Mutators** alone, or turn on any that you want. Every Mutator is open; each one makes the Company harder and raises its Legacy multiplier.
+8. Select **Found** followed by your name, at the bottom of the screen. The row stays in view while the list scrolls.
 
 **Continue** appears only once a Company exists, so a first start goes through **Start a company**.
 

@@ -3,6 +3,7 @@ import * as S from './catalog.ts'
 import type { Kind, RequestKind } from './catalog.ts'
 import { ERROR_CAUSES } from './distribution.ts'
 import {
+  goToMarketShareOf,
   marketOf,
   mixOf,
   payloadFactor,
@@ -20,7 +21,7 @@ import {
   dataGroupOf,
   databasesOfGroup,
   engineOf,
-  eraOf,
+  costIndexOf,
   flatScale,
   inCluster,
   isDown,
@@ -464,7 +465,7 @@ const writeGame = (exports: Exports, game: Game, design: Graph): void => {
     0,
   )
   const venture = indexIn(S.VENTURE_IDS, game.founding?.venture ?? 'b2b-saas')
-  const costIndex = eraOf(game).costIndex
+  const costIndex = costIndexOf(game)
   const egressFactor = ventureOf(game).constraint.egress
   const salaries = payrollOf(game)
   const shares = burnSharesOf(game)
@@ -1046,6 +1047,7 @@ const readLedger = (exports: Exports, game: Game): Ledger => {
     burn: num(),
     fines: num(),
     salaries: num(),
+    goToMarket: 0,
     egress: num(),
     fees: num(),
     burnLines: {
@@ -1057,6 +1059,7 @@ const readLedger = (exports: Exports, game: Game): Ledger => {
       requests: num(),
       observability: num(),
       salaries: num(),
+      goToMarket: 0,
     },
     revenueByKind: keyed(),
     finesByKind: keyed(),
@@ -1076,5 +1079,10 @@ const readLedger = (exports: Exports, game: Game): Ledger => {
   }
   if (at !== block.length)
     throw new Error(`The Ledger stream ran ${at} of ${block.length} figures.`)
+  // Sales, marketing, and admin follow revenue, not the Design, so the solver never sees them.
+  const goToMarket = ledger.revenue * goToMarketShareOf(game)
+  ledger.goToMarket = goToMarket
+  ledger.burnLines.goToMarket = goToMarket
+  ledger.burn += goToMarket
   return ledger as Ledger
 }

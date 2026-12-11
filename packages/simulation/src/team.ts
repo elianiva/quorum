@@ -350,6 +350,10 @@ export const fluencyOf = (game: Game, engineer: Engineer): number =>
       ? 1
       : FOREIGN_OUTPUT
 
+/** The founder knows only the founding language, and writes any other at the foreign rate. */
+export const founderFluency = (game: Game): number =>
+  languagesInUse(game).includes(game.founding.language) ? 1 : FOREIGN_OUTPUT
+
 export const outputOf = (game: Game, engineer: Engineer, tuning: Tuning = LIVE_TUNING): number =>
   game.time < engineer.offUntil
     ? 0
@@ -464,7 +468,7 @@ export const teamOutputs = (
       game.time < game.moraleUntil && game.time >= team.offsiteUntil ? LAYOFF_MORALE : 1
     const owned = serviceOwnedBy(game, team)
     const members = membersOf(game, team)
-    const founder = index === 0 ? FOUNDER_OUTPUT : 0
+    const founder = index === 0 ? FOUNDER_OUTPUT * founderFluency(game) : 0
     const headcount = members.length + (index === 0 ? 1 : 0)
     const output = members.reduce(
       (sum, engineer) => sum + outputOf(game, engineer, tuning),

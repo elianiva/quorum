@@ -232,6 +232,7 @@ export const company = (seed: number): Omit<Game, 'nodes' | 'links'> => ({
   banked: 0,
   peak: 0,
   levers: {},
+  goToMarket: 1,
   fixedMix: false,
   story: NO_STORY,
   iac: { _tag: 'NotChosen' },

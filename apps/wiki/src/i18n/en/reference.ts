@@ -167,6 +167,7 @@ export const reference = {
     aliasEra: (index: number) => `Era ${index}`,
     entityAliases: ['funding round', 'stage'],
     market: 'Market',
+    startingMarket: 'Starting market',
     users: (count: string) => `${count} users`,
     apdexTarget: 'Apdex target',
     weeklySlo: 'Weekly SLO',

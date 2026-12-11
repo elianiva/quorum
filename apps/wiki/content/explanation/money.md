@@ -32,16 +32,21 @@ what the last copy of its Component cost to place.
 
 ## What Burn pays for
 
-Burn is the total Cash you spend per second. It has four parts:
+Burn is the total Cash you spend per second. It has five parts:
 
 - **The cloud bill.** Every Node costs Cash to place and Cash per second to run. Each copy of a
   Component costs 25% more to place than the one before.
 - **Salaries.** Each engineer's salary, scaled by their language. The founder draws none.
 - **Egress.** Bytes sent out to users cost money, which makes media expensive without a CDN.
 - **Third-party fees.** Payment Provider fees, Auth Provider fees, LLM tokens, and push messages.
+- **Go-to-market.** Sales, marketing, and admin, charged as a share of revenue. The founder sells in
+  the Garage, so it starts at zero, and the share grows with each Era. From Seed on, you set the
+  spend in the Cost panel. Aggressive spend costs more margin and grows users faster. Lean spend
+  keeps margin and reaches less of the market.
 
-Prices rise with each Era through a cost index, and salaries through a salary index. Both keep Burn a
-real share of revenue at every size of Company. The [Eras](/eras) pages show each Era's index, and
+Prices rise with each Era through a cost index, and salaries through a salary index. Server prices
+rise slowly and salaries rise fast, so from Seed on the team is the largest part of Burn, as it is in
+a real company. The [Eras](/eras) pages show each Era's index, and
 [Infrastructure](/infrastructure) shows instance prices. [Cut the cloud bill](/guides/cut-the-cloud-bill)
 shows where to look first.
 

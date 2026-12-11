@@ -25,11 +25,11 @@
   [id               name                       rule  legacy]
   [chaos-monkey     "Chaos Monkey"             "Instance failures dominate from Seed"  0.25]
   [hn-front-page    "Hacker News front page"   "Traffic spikes three times as often"  0.15]
-  [legacy-monolith  "Legacy monolith"          "Large PHP codebase: migrations ×3, debt starts at 40%"  0.2]
+  [legacy-monolith  "Legacy monolith"          "Large codebase in the founding language: migrations ×3, debt starts at 40%"  0.2]
   [one-region       "One region forever"       "No Nodes outside the home region"  0.2]
   [no-caches        "No caches"                "No Cache, no CDN"  0.4]
   [tight-budget     "Tight budget"             "Funding grants halved"  0.2]
-  [single-language  "Single language"          "Every App Server runs PHP"  0.15]
+  [single-language  "Single language"          "Every App Server runs the founding language"  0.15]
   [postgres         "Postgres for everything"  "No Cache, wide-column, consensus or warehouse stores"  0.3]
   [strict-slo       "Strict SLO"               "The SLO is one level higher"  0.2]
   [shared-tenancy   "Shared tenancy"           "Noisy neighbours steal CPU from every instance"  0.1])

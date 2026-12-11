@@ -11,7 +11,7 @@ Work through these steps in order. Each one points to the page that explains it,
 
 ![The speed buttons in the toolbar](/play/speed-controls.png)
 
-1. **Found the Company.** Click **Founder**, choose **Start a company**, type a name and select **Found**. [Start and found a Company](/play/start-a-company) covers the name, the logo and the Venture.
+1. **Found the Company.** Click **Founder**, choose **Start a company**, type a name and select **Found**. [Start and found a Company](/play/start-a-company) covers the name, the logo, the Venture and the founding language. PHP is the easiest first pick.
 2. **Pause.** Press `Space`. Nothing changes while the clock stops, so read in peace. `S` changes the speed.
 3. **Read the screen.** Find the HUD, the toolbar and the dock. [The screen at a glance](/play/the-screen) names each region.
 4. **Collect.** Click **Collect** on the Payments card, or press `C`. Do it about once a minute until you research Stripe Billing, because the drawer spills what it cannot hold. [Your first Company](/tutorials/first-company) explains the drawer.

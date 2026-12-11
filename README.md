@@ -59,7 +59,9 @@ replication lag. The bottleneck is the content.
 No option strictly beats another. Each App Server runs a Stack: a runtime and a framework. Go
 handles many idle connections cheaply, and its garbage collector takes CPU when the heap fills.
 Rust is fast and slow to write. PHP-FPM is slow per request and cannot leak memory between
-requests. The right choice depends on your Design.
+requests. The right choice depends on your Design. You pick the founding language when you found
+the Company, and before Seed the Features you ship decide how fast you grow, so a fast-shipping
+language raises sooner and a fast-running one pays off later.
 
 <p align="center">
   <img src="docs/images/runtime.png" alt="The inspector for an App Server, with the runtime list: mod_php, PHP-FPM, Puma, Node.js, Gunicorn, Go, Tomcat, Kestrel, BEAM, and Tokio" width="640" />

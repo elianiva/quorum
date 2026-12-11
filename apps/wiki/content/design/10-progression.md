@@ -31,7 +31,21 @@ Above the company, [Exit and Legacy](/design/13-prestige) carries progress betwe
 | 7   | Public   | None (endless)                         | Up to 6,000,000,000 | None                        | Quarterly targets                                                     | 99.99% | 0.94         |
 
 Market size is multiplied by features, regions, and Venture rules. It caps user growth inside an Era
-([Simulation](/design/04-simulation#users-and-growth)).
+([Simulation](/design/04-simulation#users-and-growth)). Features can grow it up to 2×, and up to 3×
+in the Garage and Pre-seed.
+
+### Early growth comes from shipping
+
+Before Seed, the Company has found only part of its market. The Garage opens 55% of its market and
+Pre-seed 36% before any Feature ships, which is below the Users each one raises at. The Era's market
+Features open the rest: Landing page (+50%) and Signup flow (+30%) in the Garage, and Password login
+(+20%), Invite teammates (+15%), and Paid plans (+10%) in Pre-seed. Those five cost 136 Dev Hours, so
+the founding language's velocity sets how soon the Company can raise. From Seed on, the Company has
+the Era's whole market, and these five Features no longer add to it. In the Balanced bot's runs, a
+PHP or Node.js founder reaches Seed in about 38 minutes, Go in about 40, Ruby in about 43, Rust in
+about 45, and Java in about 46. Ruby and Java also take 10 and 20 seconds to start, so every deploy
+drops requests until the Company ships Graceful shutdown. A fast server language pays off after Seed,
+when the fleet and not the backlog sets the cost.
 
 ### Request mix by Era
 
@@ -112,13 +126,30 @@ The Research screen shows each pool's earning rate against the Study's draw and 
 it ([The Insight bottleneck](/design/12-observability#the-insight-bottleneck)). A recipe splits its
 cost equally, so it wants equal supply from each pool. A lever is how the player reaches that ratio.
 
+### Founding language
+
+The player picks a founding language when they found the Company, after the Venture. The first
+Service is written in it, the first App Server runs its first runtime, and its language research
+comes with the Company. PHP on Apache `mod_php` is the default, so a first Company still meets the
+classic Garage wall: the box runs out of CPU credits, then out of RAM.
+
+Every other language brings its own wall. Go and Rust serve more per box but ship Features at 0.95×
+and 0.6× velocity. Java starts a 500 MB JVM on a box it shares with Postgres. Elixir and Haskell hire
+at 2.5× the time. Early growth comes from Features, and payroll, not servers, is most of Burn from
+Seed on, so a slow-shipping language falls behind early even when its servers cost less. The founder
+knows only the founding language and works at 70% once no Service runs it
+([Learning a Stack](/design/08-team-and-velocity#learning-a-stack)). A Venture with a language rule,
+such as Government contract, offers only the languages it allows.
+
 ### Era 0: Garage
 
 Garage is the tutorial, without tutorial screens. A player who wants to learn a later Era's mechanics first
 opens the [guided Sandbox](/design/14-challenges#the-guided-sandbox-list) for its incident.
 
-- **Start.** 150 users, $300, and one Burstable App Server running PHP with Apache `mod_php` and
+- **Start.** 150 users, $300, and one Burstable App Server running the founding language and
   PostgreSQL **on the same box**, connected to Users and Payments. Analytics is linked to the box.
+  The default founding language is PHP on Apache `mod_php`. Go starts on `net/http`, Java on Tomcat,
+  and every other language on its first runtime ([Founding language](#founding-language)).
 - **First choices, in order.**
   1. Collect revenue from the Payments drawer.
   2. Upgrade the box (it is out of CPU credits).
@@ -623,8 +654,9 @@ views halve a report's scan, and Binary RPC halves the CPU a Node spends seriali
 
 ### Track: Runtimes
 
-PHP is the starting language. Each other language needs its research, and each variant needs its
-language ([Runtimes](/design/06-runtimes#variants-by-language)).
+The founding language is the starting language, and its research comes with the Company. PHP is
+the default. Each other language needs its research, and each variant needs its language
+([Runtimes](/design/06-runtimes#variants-by-language)).
 
 | ID                   | Name                   | Era      | ◇      | Requires      |
 | -------------------- | ---------------------- | -------- | ------ | ------------- |

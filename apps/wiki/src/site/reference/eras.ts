@@ -9,6 +9,7 @@ import {
   FEATURE_IDS,
   INCIDENT_IDS,
   INCIDENTS,
+  LAUNCH_SHARE,
   researchList,
   type EraDef,
   type IncidentId,
@@ -92,6 +93,14 @@ const entity = <Msg>(l: Lang, def: EraDef, index: number): Page<Msg> => {
         null,
         [
           { name: t.market, value: t.users(compact(def.market)) },
+          ...(LAUNCH_SHARE[index] === undefined
+            ? []
+            : [
+                {
+                  name: t.startingMarket,
+                  value: t.users(compact(def.market * LAUNCH_SHARE[index])),
+                },
+              ]),
           { name: t.apdexTarget, value: def.apdexTarget.toFixed(2) },
           { name: t.weeklySlo, value: percent(def.slo) },
           { name: t.worstStart, value: `SEV${def.maxSeverity}` },
@@ -249,6 +258,9 @@ const timeline = <Msg>(l: Lang, h: H<Msg>): View.Content<Msg> => {
         const next = eras[index + 1]
         const figures: ReadonlyArray<readonly [string, string]> = [
           [t.market, t.users(compact(def.market))],
+          ...(LAUNCH_SHARE[index] === undefined
+            ? []
+            : ([[t.startingMarket, t.users(compact(def.market * LAUNCH_SHARE[index]))]] as const)),
           [t.apdexTarget, def.apdexTarget.toFixed(2)],
           ...(next
             ? ([

@@ -27,6 +27,13 @@ export const title = {
   nameYourCompany: 'Name your company',
   logo: 'Logo',
   venture: 'Venture',
+  language: 'Language',
+  languageDetail: (
+    p0: string | number | null,
+    p1: string | number | null,
+    p2: string | number | null,
+    p3: string | number | null,
+  ) => `Velocity ${p0}× · Hiring ${p1}× · Salary ${p2}× · Starts on ${p3}`,
   legacy: (p0: string | number | null) => `${p0} Legacy`,
   mutators: 'Mutators',
   found: (p0: string | number | null) => `Found ${p0}`,

@@ -98,7 +98,7 @@ const queueOf = (...studies: ReadonlyArray<Study>): StudyQueue => {
 }
 
 const founded = (perks: Record<string, number>, venture = 'b2b-saas' as const) =>
-  foundCompany(1, { venture, mutators: [], perks })
+  foundCompany(1, { venture, mutators: [], perks, language: 'php' })
 
 describe('Head start', () => {
   test('levels 2 and 3 start in Seed and Series A with a solvable Design', () => {

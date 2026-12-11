@@ -57,6 +57,7 @@ import {
   SCALE_MAXIMA,
   SHARD_COUNTS,
   RUNTIMES,
+  RUNTIME_IDS,
   STANDBY_TYPES,
   type ComponentId,
   type FeatureDef,
@@ -67,9 +68,18 @@ import {
   type Tuning,
 } from './catalog.ts'
 import { newGame } from './company.ts'
-import { foundCompany, ventureOf } from './founding.ts'
+import { FOUNDING_LANGUAGE, foundCompany, ventureOf } from './founding.ts'
 import type { Ledger } from './ledger.ts'
-import { has, isDown, maxSize, ramOf, researchReady, securityStaffed } from './lookups.ts'
+import {
+  burnOf,
+  has,
+  isDown,
+  maxSize,
+  ramOf,
+  researchReady,
+  runtimeReady,
+  securityStaffed,
+} from './lookups.ts'
 import { partsUnlocked } from './parts.ts'
 import { CACHE_HIT_LOW } from './rule-kit.ts'
 import { isBuilt, mixOf } from './features.ts'
@@ -307,8 +317,38 @@ const DSQL_SIZE = 4
 
 const IDLE_EVERY = 7_200
 
-const PAYROLL_SHARE = 0.25
-const maxHires = (stage: number): number => 4 + 4 * Math.max(0, stage - 2)
+const PAYROLL_SHARE = 0.35
+const TEAM_SIZE = 10
+
+/** From Series B a team grows to forty, where it still adds output despite coordination, so payroll
+ * can follow revenue to a real engineering share instead of stopping at forty engineers. */
+const teamSizeOf = (stage: number): number => (stage >= 4 ? 4 * TEAM_SIZE : TEAM_SIZE)
+
+/** Moves engineers off the founding team once it is full, so each team stays near its best output. */
+const spreadTeams = (game: Game): Game => {
+  let next = game
+  const size = teamSizeOf(game.stage)
+  const founder = next.teams[0]?.id
+  const crowded = () => next.engineers.filter((entry) => entry.team === founder).slice(size)
+  for (const engineer of crowded()) {
+    const sizes = next.teams
+      .filter((team) => team.kind === 'product' && team.id !== founder)
+      .map(
+        (team) => [team, next.engineers.filter((entry) => entry.team === team.id).length] as const,
+      )
+      .filter(([, members]) => members < size)
+      .toSorted((a, b) => a[1] - b[1])
+    let target = sizes[0]?.[0]
+    if (!target) {
+      const made = tried(next, createTeam(next))
+      if (made === next) break
+      next = made
+      target = made.teams.at(-1)
+    }
+    if (target) next = tried(next, assign(next, engineer.id, target.id))
+  }
+  return next
+}
 
 const RESERVE_SECONDS = 30
 const LOOK_EVERY = 5
@@ -471,6 +511,27 @@ const addServer = (game: Game, ledger: Ledger, model: GameNode): Game => {
   if (RUNTIMES[model.runtime].pool)
     next = tried(next, setWorkers(next, copy[1], fittingWorkers(byId(next, copy[1]) ?? model)))
   next = tried(next, connect(next, lb.id, copy[1]))
+  for (const link of next.links.filter((entry) => entry.from === model.id))
+    next = tried(next, connect(next, copy[1], link.to))
+  return next
+}
+
+/** Puts a second Worker of the same size on the queues and stores the first one uses. */
+const addWorker = (game: Game, ledger: Ledger, model: GameNode): Game => {
+  const workers = game.nodes.filter((node) => node.type === 'worker').length
+  const copy = placed(game, ledger, 'worker', model.x, model.y + 140 * workers)
+  if (!copy) return game
+  let next = tried(copy[0], setRuntime(copy[0], copy[1], model.runtime))
+  next = tried(next, setFamily(next, copy[1], model.family))
+  while ((byId(next, copy[1])?.size ?? model.size) < model.size) {
+    const grown = affordable(next, ledger, (current) => resize(current, copy[1], 1))
+    if (grown === next) break
+    next = grown
+  }
+  if (RUNTIMES[model.runtime].pool)
+    next = tried(next, setWorkers(next, copy[1], fittingWorkers(byId(next, copy[1]) ?? model)))
+  for (const link of next.links.filter((entry) => entry.to === model.id))
+    next = tried(next, connect(next, link.from, copy[1]))
   for (const link of next.links.filter((entry) => entry.from === model.id))
     next = tried(next, connect(next, copy[1], link.to))
   return next
@@ -946,6 +1007,22 @@ const relieve = (game: Game, ledger: Ledger, node: GameNode, strategy: Strategy)
     }
     return addServer(game, ledger, node)
   }
+  if (node.type === 'worker') {
+    if (limit === 'workers' && RUNTIMES[node.runtime].pool && node.workers < fittingWorkers(node))
+      return tried(game, setWorkers(game, node.id, fittingWorkers(node)))
+    // More Worker capacity opens more Database connections; past this share it refuses requests.
+    if (connectionUse(game, ledger) > POOLER_AT) return game
+    const bigger =
+      node.size < Math.min(maxSize(node), game.stage >= 3 ? MAX_SIZE : 3)
+        ? affordable(game, ledger, grow)
+        : game
+    const resized = byId(bigger, node.id)
+    if (bigger !== game)
+      return resized && RUNTIMES[resized.runtime].pool
+        ? tried(bigger, setWorkers(bigger, node.id, fittingWorkers(resized)))
+        : bigger
+    return addWorker(game, ledger, node)
+  }
   if (
     node.type === 'lb' &&
     node.variant !== 'l4' &&
@@ -998,7 +1075,35 @@ const relieve = (game: Game, ledger: Ledger, node: GameNode, strategy: Strategy)
 }
 
 const HEADROOM = 0.7
+const SHRINK_BELOW = 0.3
 const MAX_SIZE = 8
+
+const peakOf = (game: Game, ledger: Ledger, id: string): number =>
+  (ledger.nodes[id]?.utilization ?? 0) * ((1 + ventureOf(game).amplitude) / ventureDiurnal(game))
+
+const rightSize = (game: Game): Game => {
+  if (activeIncident(game)) return game
+  const view = solveFlow(game)
+  const idle = game.nodes
+    .filter(
+      (node) =>
+        node.region === HOME_REGION &&
+        // A Database holds the data and grows back slowly, so a quiet hour is no reason to shrink it.
+        node.type !== 'analytics' &&
+        node.type !== 'database' &&
+        COMPONENTS[node.type].limiting &&
+        Life.guards.Running(node.life) &&
+        node.size > 1 &&
+        peakOf(game, view, node.id) < SHRINK_BELOW,
+    )
+    .toSorted((a, b) => burnOf(game, b) - burnOf(game, a))
+  for (const node of idle) {
+    const smaller = tried(game, resize(game, node.id, -1))
+    if (smaller === game) continue
+    if (peakOf(smaller, solveFlow(smaller), node.id) <= HEADROOM) return smaller
+  }
+  return game
+}
 const PASSES = 6
 
 const LOW_CREDITS = 0.25
@@ -1146,16 +1251,27 @@ const look = (game: Game, tuning: Tuning, strategy: Strategy, boost = false): Ga
   ) {
     const latest = next.researched.findLast((id) => LANGUAGE_RESEARCH.some(([lang]) => lang === id))
     const polyglot = LANGUAGE_RESEARCH.find(([id]) => id === latest)?.[1]
+    const native = next.founding.language === FOUNDING_LANGUAGE
+    const holding = RUNTIME_IDS.find(
+      (id) =>
+        RUNTIMES[id].language === next.founding.language &&
+        RUNTIMES[id].connectionKB !== null &&
+        runtimeReady(next, id),
+    )
     const target =
       strategy === 'polyglot' && polyglot
         ? polyglot
-        : has(next, 'lang-go')
-          ? 'go'
-          : realtime && has(next, 'node-cluster')
-            ? 'node_cluster'
-            : stackOf(next).runtime === 'mod_php' && has(next, 'php-fpm')
-              ? 'php_fpm'
-              : null
+        : !native
+          ? realtime
+            ? (holding ?? null)
+            : null
+          : has(next, 'lang-go')
+            ? 'go'
+            : realtime && has(next, 'node-cluster')
+              ? 'node_cluster'
+              : stackOf(next).runtime === 'mod_php' && has(next, 'php-fpm')
+                ? 'php_fpm'
+                : null
     if (target && stackOf(next).runtime !== target)
       next = tried(next, changeStack(next, first.id, { runtime: target }))
   }
@@ -1232,6 +1348,14 @@ const look = (game: Game, tuning: Tuning, strategy: Strategy, boost = false): Ga
   for (const item of next.backlog.filter((entry) => entry.kind === 'patch'))
     next = tried(next, prioritizeItem(next, item.id))
 
+  // A runtime that takes seconds to start drops requests on every deploy until Graceful shutdown ships.
+  if (
+    strategy !== 'stubborn' &&
+    strategy !== 'greedy' &&
+    RUNTIMES[stackOf(next).runtime].startupSeconds > 0
+  )
+    next = tried(next, queueTask(next, 'graceful-shutdown'))
+
   if (next.nodes.some((node) => node.type === 'pooler')) {
     const queued = tried(next, queueTask(next, 'session-state'))
     const task = queued.backlog.find((item) => item.ref === 'session-state')
@@ -1248,11 +1372,12 @@ const look = (game: Game, tuning: Tuning, strategy: Strategy, boost = false): Ga
     const language = languageOfService(next)
     const headcount = next.engineers.length + next.hires.length
     if (
-      headcount < maxHires(next.stage) &&
+      headcount < MAX_TEAMS * teamSizeOf(next.stage) &&
       salaryOf(next, language) * (headcount + 1) <= flow.revenue * PAYROLL_SHARE &&
       next.cash - signingOf(next, language) >= flow.burn * RESERVE_SECONDS
     )
       next = tried(next, hire(next, language, tuning))
+    next = spreadTeams(next)
   }
 
   if (strategy !== 'greedy' && next.stage >= 2) next = seedBuild(next, solveFlow(next))
@@ -1286,9 +1411,7 @@ const look = (game: Game, tuning: Tuning, strategy: Strategy, boost = false): Ga
   if (strategy !== 'greedy' && next.stage >= 3)
     for (let pass = 0; pass < PASSES; pass += 1) {
       const view = solveFlow(next)
-      const atPeak = (id: string): number =>
-        (view.nodes[id]?.utilization ?? 0) *
-        ((1 + ventureOf(next).amplitude) / ventureDiurnal(next))
+      const atPeak = (id: string): number => peakOf(next, view, id)
       const busy = next.nodes
         .filter(
           (entry) =>
@@ -1306,6 +1429,7 @@ const look = (game: Game, tuning: Tuning, strategy: Strategy, boost = false): Ga
       if (moved === next) break
       next = moved
     }
+  if (strategy !== 'greedy' && next.stage >= 2) next = rightSize(next)
   if (strategy !== 'greedy' && next.stage >= 3) {
     const view = solveFlow(next)
     for (const cache of next.nodes.filter((entry) => entry.type === 'cache')) {

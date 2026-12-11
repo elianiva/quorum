@@ -5,6 +5,7 @@ import {
   MUTATOR_IDS,
   PERKS,
   type AchievementId,
+  type LanguageId,
   type MutatorId,
   type PerkId,
   type ResearchId,
@@ -13,6 +14,7 @@ import {
 import { Refusal } from './actions.ts'
 import { HistoryRow, type ExitResult } from './exit.ts'
 import {
+  LanguageId as LanguageSchema,
   MutatorId as MutatorSchema,
   ResearchId as ResearchSchema,
   VentureId as VentureSchema,
@@ -27,6 +29,7 @@ export const Founder = Schema.Struct({
   earned: withDefault(Schema.Finite, 0),
   perks: withDefault(Schema.Record(Schema.String, Schema.Finite), {}),
   venture: withDefault(VentureSchema, 'b2b-saas'),
+  language: withDefault(LanguageSchema, 'php'),
   chosen: withDefault(Schema.Array(MutatorSchema), []),
   keep: withDefault(Schema.Array(ResearchSchema), []),
   history: withDefault(Schema.Array(HistoryRow), []),
@@ -73,6 +76,9 @@ export const buyPerk = (founder: Founder, id: PerkId): Change => {
 
 export const chooseVenture = (founder: Founder, id: VentureId): Change =>
   founder.venture === id ? ok(founder) : ok({ ...founder, venture: id })
+
+export const chooseLanguage = (founder: Founder, id: LanguageId): Change =>
+  founder.language === id ? ok(founder) : ok({ ...founder, language: id })
 
 export const toggleMutator = (founder: Founder, id: MutatorId): Change =>
   ok({
@@ -122,6 +128,7 @@ export const foundingOf = (founder: Founder): Founding => ({
   venture: founder.venture,
   mutators: founder.chosen.filter((id) => MUTATOR_IDS.includes(id)),
   perks: founder.perks,
+  language: founder.language,
 })
 
 export const founded = (founder: Founder): Founder => ({ ...founder, keep: [] })

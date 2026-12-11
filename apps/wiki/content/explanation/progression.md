@@ -21,7 +21,8 @@ things at once:
 - **The request mix.** New kinds of traffic arrive, such as writes and logins in Pre-seed, or search,
   uploads, and bots in Seed. Each kind loads your Design in its own way.
 - **The market.** Each Era has a larger market, which caps how many users you can win. Features can
-  raise it.
+  raise it. In the Garage and Pre-seed you start with only part of the market, below the users you
+  need to raise, so the Features you ship decide how soon you reach Seed.
 - **The bar.** The Apdex target rises each Era, so a Design that kept users happy in one Era may lose
   them in the next. From Series A, an availability SLO also counts every failed request.
 - **Prices.** A cost index and a salary index scale every price, so Burn stays a real share of

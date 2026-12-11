@@ -25,6 +25,10 @@ _Avoid_: save, save slot, savegame
 The kind of Company the player founds. It sets the traffic profile, demand shape, constraints, and signature incidents.
 _Avoid_: scenario, mode, industry, class
 
+**Founding language**:
+The language the founder knows and writes the first Service in, picked when the Company is founded. It sets the starting Stack and comes with its research. The founder works at 70% output once no Service runs it. PHP is the default.
+_Avoid_: starting language, main language, starter stack
+
 **Mutator**:
 An optional rule that makes a Company harder in exchange for more Legacy.
 _Avoid_: modifier, handicap, challenge
@@ -442,8 +446,12 @@ The money the Company holds. Served requests earn it; Nodes, Burn, and salaries 
 _Avoid_: capital, budget, wallet, funds
 
 **Burn**:
-The Cash spent per second on everything that exists: Nodes, storage, egress, third parties, and salaries.
+The Cash spent per second on everything that exists: Nodes, storage, egress, third parties, salaries, and go-to-market.
 _Avoid_: upkeep, opex, running cost
+
+**Go-to-market spend**:
+The share of revenue that sales, marketing, and admin cost. From Seed on, the player sets it to lean, standard, or aggressive, which also scales the growth rate and the market.
+_Avoid_: marketing budget, sales spend, CAC
 
 **Revenue**:
 The Cash earned per second from served requests and subscriptions.

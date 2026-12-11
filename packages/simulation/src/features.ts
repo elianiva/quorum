@@ -4,6 +4,10 @@ import {
   FEATURES,
   FEATURE_IDS,
   FLAG_PROPAGATION_SECONDS,
+  GO_TO_MARKET_GROWTH,
+  GO_TO_MARKET_REACH,
+  GO_TO_MARKET_SHARE,
+  GO_TO_MARKET_SPEND,
   KINDS,
   LIFT_Z_SCORE,
   LIFT_MAX_ROLLOUT,
@@ -12,6 +16,8 @@ import {
   LEVER_KINDS,
   LIVE_TUNING,
   MARKET_GAIN_CAP,
+  EARLY_MARKET_GAIN_CAP,
+  LAUNCH_SHARE,
   OUTCOME_BANDS,
   PAYING_SHARE,
   PLAN_PER_DAY,
@@ -229,15 +235,41 @@ const ventureMix = (
   return next
 }
 
-export const marketOf = (game: Game): number =>
-  eraOf(game).market *
-  Math.min(
-    MARKET_GAIN_CAP,
-    rolledProduct(game, (feature, exposure, outcome) =>
-      atExposure(feature.market, exposure, outcome),
-    ),
-  ) *
-  ventureOf(game).market
+/** Before Seed, a Company has found only its launch share of the market, and the Features of those
+ * Eras find the rest. From Seed on it has the whole Era market, so only later Features grow it. */
+/** The player sets go-to-market spend from Seed on. Before Seed, velocity decides the race, and a
+ * Sandbox sells nothing. */
+export const goToMarketOpen = (game: Game): boolean =>
+  !game.sandbox && game.stage >= LAUNCH_SHARE.length
+
+const goToMarketStep = <T>(game: Game, steps: ReadonlyArray<T>, closed: T): T =>
+  goToMarketOpen(game) ? (steps[game.goToMarket] ?? closed) : closed
+
+/** The share of revenue that sales, marketing, and admin cost at the chosen spend. */
+export const goToMarketShareOf = (game: Game): number =>
+  game.sandbox
+    ? 0
+    : goToMarketStep(game, GO_TO_MARKET_SPEND, 1) * (GO_TO_MARKET_SHARE[game.stage] ?? 0)
+
+export const goToMarketGrowth = (game: Game): number => goToMarketStep(game, GO_TO_MARKET_GROWTH, 1)
+
+export const marketOf = (game: Game): number => {
+  const launched = game.sandbox || game.stage >= LAUNCH_SHARE.length
+  return (
+    eraOf(game).market *
+    (launched ? 1 : (LAUNCH_SHARE[game.stage] ?? 1)) *
+    Math.min(
+      launched ? MARKET_GAIN_CAP : EARLY_MARKET_GAIN_CAP,
+      rolledProduct(game, (feature, exposure, outcome) =>
+        launched && !game.sandbox && feature.era < LAUNCH_SHARE.length
+          ? 1
+          : atExposure(feature.market, exposure, outcome),
+      ),
+    ) *
+    ventureOf(game).market *
+    goToMarketStep(game, GO_TO_MARKET_REACH, 1)
+  )
+}
 
 export const growthFactor = (game: Game): number =>
   rolledProduct(game, (feature, exposure, outcome) => atExposure(feature.growth, exposure, outcome))

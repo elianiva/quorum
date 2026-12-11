@@ -24,6 +24,7 @@ import {
   COMPONENTS,
   DOCK_GROUPS,
   DOCK_OF,
+  GO_TO_MARKET_SPEND,
   STANDBY_TYPES,
   ZONES,
   rttOf,
@@ -76,6 +77,7 @@ import {
   maxSize,
   nextEra,
   owedOf,
+  costIndexOf,
   priceOf,
   pricingOf,
   refundOf,
@@ -109,6 +111,7 @@ import { QuarterState, step as quarterStep } from './quarter-machine.ts'
 import { activeIncident } from './state.ts'
 import { currentStudy, queueStep, studyList, studyOf } from './study-machine.ts'
 import { solveFlow } from './solve.ts'
+import { goToMarketOpen } from './features.ts'
 import { boosterFor } from './research-team.ts'
 import type { AlertRule } from './events.ts'
 import { POLICY_LEVEL } from './catalog/legacy.ts'
@@ -1091,7 +1094,7 @@ export const openRegion = (game: Game, region: RegionId): Action => {
   }
   return spend(
     game,
-    game.sandbox ? 0 : Math.round(OPEN_REGION_PRICE * eraOf(game).costIndex),
+    game.sandbox ? 0 : Math.round(OPEN_REGION_PRICE * costIndexOf(game)),
     REGION_INFO[region].name,
     (paid) => ({ ...paid, nodes: [...paid.nodes, users] }),
   )
@@ -1187,6 +1190,14 @@ export const setGuidance = (game: Game, growth: number, margin: number): Action 
     ...game,
     quarter: quarterStep(game.quarter, { _tag: 'GuidanceSet', growth, margin }),
   })
+}
+
+export const setGoToMarket = (game: Game, step: number): Action => {
+  if (game.sandbox) return notAllowed('A Sandbox sells nothing.')
+  if (!goToMarketOpen(game)) return notAllowed('Go-to-market spend opens at Seed.')
+  if (!Number.isInteger(step) || GO_TO_MARKET_SPEND[step] === undefined)
+    return notAllowed('Pick lean, standard, or aggressive.')
+  return ok({ ...game, goToMarket: step })
 }
 
 export const cancelReport = (game: Game): Action =>

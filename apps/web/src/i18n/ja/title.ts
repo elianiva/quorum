@@ -29,6 +29,13 @@ export const title: Messages['title'] = {
   nameYourCompany: '会社名を入力',
   logo: 'ロゴ',
   venture: '事業',
+  language: '言語',
+  languageDetail: (
+    p0: string | number | null,
+    p1: string | number | null,
+    p2: string | number | null,
+    p3: string | number | null,
+  ) => `開発速度 ${p0}× · 採用 ${p1}× · 給与 ${p2}× · 初期ランタイム ${p3}`,
   legacy: (p0) => `${p0}レガシー`,
   mutators: 'ミューテーター',
   found: (p0) => `${p0}を創業`,

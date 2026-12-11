@@ -10,7 +10,7 @@ import { CompanyFile } from '../../game/saves.ts'
 import { SandboxId } from '../../game/session-machine.ts'
 import { today } from './data.ts'
 
-export const FoundStep = Schema.Literals(['company', 'venture', 'mutators'])
+export const FoundStep = Schema.Literals(['company', 'venture', 'language', 'mutators'])
 export type FoundStep = typeof FoundStep.Type
 
 /* What the title reads off the current Company: the figures the old readout

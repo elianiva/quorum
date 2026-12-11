@@ -1,4 +1,12 @@
-import { CALENDAR_DAY, COMPONENTS, ERAS, FAMILIES, SIZES, type FamilyId } from './catalog.ts'
+import {
+  CALENDAR_DAY,
+  COMPONENTS,
+  ERAS,
+  FAMILIES,
+  SANDBOX_COST_INDEX,
+  SIZES,
+  type FamilyId,
+} from './catalog.ts'
 import { cosTurns } from './calendar.ts'
 import type { Game, GameNode, IopsClass } from './state.ts'
 
@@ -59,7 +67,10 @@ export const marketDirection = (game: Game, slot: SlotKind): 'up' | 'down' | 'fl
   return 'flat'
 }
 
-const eraIndex = (game: Game): number => ERAS[Math.min(game.stage, ERAS.length - 1)]?.costIndex ?? 1
+const eraIndex = (game: Game): number =>
+  (game.sandbox ? SANDBOX_COST_INDEX : ERAS.map((era) => era.costIndex))[
+    Math.min(game.stage, ERAS.length - 1)
+  ] ?? 1
 
 export const cpuPartPrice = (game: Game, node: GameNode, size: number): number => {
   const vcpu = SIZES[size]?.vcpu ?? 0

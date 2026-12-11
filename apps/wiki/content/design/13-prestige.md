@@ -132,7 +132,7 @@ What each Venture starts with:
 | Healthcare          | $300 | 100%   | The Garage's                       | 1.4×     | Audit finding        |
 | Ad tech             | $400 | 100%   | The Garage's                       | 1.3×     | Latency regression   |
 | Bootstrapped indie  | $300 | 100%   | The Garage's                       | 1.4×     | None                 |
-| Government contract | $900 | 100%   | Tomcat, and `lang-java` researched | 1.5×     | Deadline day         |
+| Government contract | $900 | 100%   | Java or C# only; Tomcat by default | 1.5×     | Deadline day         |
 
 All twelve Ventures start in the Garage, and the Head start perk still opens Pre-seed.
 
@@ -200,18 +200,18 @@ A **Mutator** is an optional rule that makes a company harder in exchange for mo
 Mutator is open at founding, so a player can pick the rule that teaches the lesson they want. Each one
 adds a Legacy multiplier.
 
-| Mutator                 | Rule                                                                                      | Legacy |
-| ----------------------- | ----------------------------------------------------------------------------------------- | ------ |
-| Chaos Monkey            | Instance failures are four times as likely, from the Seed Era                             | +25%   |
-| Hacker News front page  | Traffic spikes are three times as frequent                                                | +15%   |
-| Legacy monolith         | Start with a large PHP codebase: migrations cost 3× and tech debt starts at 40%           | +20%   |
-| One region forever      | Multi-region is disabled                                                                  | +20%   |
-| No caches               | The Cache and CDN are disabled                                                            | +40%   |
-| Shared tenancy          | Noisy neighbours steal up to 30% of an instance's CPU, redrawn every 30 sim seconds       | +10%   |
-| Tight budget            | Funding grants are halved                                                                 | +20%   |
-| Single language         | Every App Server must run PHP                                                             | +15%   |
-| Postgres for everything | The Cache, the Wide-column Store, Distributed SQL and the Data Warehouse cannot be placed | +30%   |
-| Strict SLO              | The SLO is one level higher in every Era                                                  | +20%   |
+| Mutator                 | Rule                                                                                            | Legacy |
+| ----------------------- | ----------------------------------------------------------------------------------------------- | ------ |
+| Chaos Monkey            | Instance failures are four times as likely, from the Seed Era                                   | +25%   |
+| Hacker News front page  | Traffic spikes are three times as frequent                                                      | +15%   |
+| Legacy monolith         | Start with a large codebase in the founding language: migrations cost 3× and debt starts at 40% | +20%   |
+| One region forever      | Multi-region is disabled                                                                        | +20%   |
+| No caches               | The Cache and CDN are disabled                                                                  | +40%   |
+| Shared tenancy          | Noisy neighbours steal up to 30% of an instance's CPU, redrawn every 30 sim seconds             | +10%   |
+| Tight budget            | Funding grants are halved                                                                       | +20%   |
+| Single language         | Every App Server must run the founding language                                                 | +15%   |
+| Postgres for everything | The Cache, the Wide-column Store, Distributed SQL and the Data Warehouse cannot be placed       | +30%   |
+| Strict SLO              | The SLO is one level higher in every Era                                                        | +20%   |
 
 "Postgres for everything" is a real engineering argument, and this Mutator lets the player make it.
 Postgres can serve `q-search` with full-text search, `ai` lookups with pgvector, and queues with

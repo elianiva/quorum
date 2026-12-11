@@ -8,6 +8,7 @@ import {
   DRAWER_MIN,
   DRAWER_SECONDS,
   ERAS,
+  SANDBOX_COST_INDEX,
   FAMILIES,
   FRAMEWORKS,
   FRAMEWORK_RESEARCH,
@@ -129,6 +130,12 @@ export const securityStaffed = (game: Game): boolean =>
   )
 
 export const eraOf = (game: Game): EraDef => ERAS[Math.min(game.stage, ERAS.length - 1)] as EraDef
+
+/** The Era's price multiplier. A Sandbox keeps the level its Burn caps were written at. */
+export const costIndexOf = (game: Game): number =>
+  game.sandbox
+    ? (SANDBOX_COST_INDEX[Math.min(game.stage, SANDBOX_COST_INDEX.length - 1)] ?? 1)
+    : eraOf(game).costIndex
 
 export const nextEra = (game: Game): EraDef | undefined => ERAS[game.stage + 1]
 
@@ -539,7 +546,7 @@ export const dataBurnOf = (game: Game, node: GameNode): number =>
   dataOf(game, node) *
   DB_GB_PRICE *
   (node.type === 'database' ? DB_RETENTIONS[node.keep].price : 1) *
-  eraOf(game).costIndex
+  costIndexOf(game)
 
 export const searchVolumeBurnOf = (game: Game, node: GameNode): number =>
   node.type === 'search'
@@ -558,7 +565,7 @@ export const burnOf = (game: Game, node: GameNode): number => {
   if (node.service._tag === 'Shut') return 0
   const def = COMPONENTS[node.type]
   if (def.sized && !provisioned(game, node)) return 0
-  const index = eraOf(game).costIndex
+  const index = costIndexOf(game)
   if (def.sized) {
     const savings = def.group === 'compute' && has(game, 'savings-plans') ? SAVINGS_PLAN_RATE : 1
     const box =
@@ -641,10 +648,10 @@ export const serverlessBurnOf = (
     ? 0
     : done *
       (SERVERLESS_REQUEST_PRICE + SERVERLESS_GB_SECOND * SERVERLESS_MEMORY_GB * (meanMs / 1_000)) *
-      eraOf(game).costIndex
+      costIndexOf(game)
 
 export const edgeBurnOf = (game: Game, node: GameNode, done: number): number =>
-  node.type !== 'edge' ? 0 : done * EDGE_REQUEST_PRICE * eraOf(game).costIndex
+  node.type !== 'edge' ? 0 : done * EDGE_REQUEST_PRICE * costIndexOf(game)
 
 export type BurnShares = Readonly<{
   compute: number
@@ -654,7 +661,7 @@ export type BurnShares = Readonly<{
 }>
 
 export const burnSharesOf = (game: Game): BurnShares => {
-  const index = eraOf(game).costIndex
+  const index = costIndexOf(game)
   let compute = 0
   let data = 0
   let storage = 0
@@ -676,7 +683,7 @@ export const burnSharesOf = (game: Game): BurnShares => {
 }
 
 const copyPrice = (game: Game, type: ComponentId, count: number): number =>
-  Math.round(grown(COMPONENTS[type].cost, COPY_PRICE_GROWTH, count) * eraOf(game).costIndex)
+  Math.round(grown(COMPONENTS[type].cost, COPY_PRICE_GROWTH, count) * costIndexOf(game))
 
 export const priceOf = (game: Game, type: ComponentId): number => {
   if (game.sandbox) return 0
@@ -702,7 +709,7 @@ export const maxSize = (node: GameNode): number =>
 export const resizePrice = (game: Game, node: GameNode): number | null => {
   if (node.size >= maxSize(node)) return null
   if (game.sandbox) return 0
-  const index = eraOf(game).costIndex
+  const index = costIndexOf(game)
   if (node.type === 'payments') return Math.round(grown(40, 3, node.size - 1) * index)
   if (node.type === 'analytics') return Math.round(grown(40, 2, node.size) * index)
   if (COMPONENTS[node.type].sized)
@@ -711,7 +718,7 @@ export const resizePrice = (game: Game, node: GameNode): number | null => {
 }
 
 export const replacePrice = (game: Game, node: GameNode): number =>
-  game.sandbox ? 0 : Math.round(COMPONENTS[node.type].cost * 0.5 * eraOf(game).costIndex)
+  game.sandbox ? 0 : Math.round(COMPONENTS[node.type].cost * 0.5 * costIndexOf(game))
 
 export const drawerSize = (game: Game, revenue: number): number => {
   const payments = game.nodes.find((node) => node.type === 'payments')

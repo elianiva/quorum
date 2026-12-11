@@ -15,6 +15,8 @@ import {
   PERKS,
   RESEARCH,
   RUNTIMES,
+  RUNTIME_IDS,
+  LANGUAGE_IDS,
   SLO_LEVELS,
   STEAL_MAX,
   STEAL_SECONDS,
@@ -86,6 +88,27 @@ export const mutatorWeight = (game: Game, kind: IncidentId): number =>
 
 export const FOUNDING_LANGUAGE: LanguageId = 'php'
 
+/** The runtime a language starts on: the one its own research, or no research, unlocks. */
+export const startRuntimeOf = (language: LanguageId): RuntimeId =>
+  RUNTIME_IDS.find(
+    (id) =>
+      RUNTIMES[id].language === language &&
+      (RUNTIMES[id].research === null || RUNTIMES[id].research === `lang-${language}`),
+  ) ?? 'mod_php'
+
+/** The founding languages a Venture allows: its constraint, or every language. */
+export const foundingLanguagesOf = (venture: VentureDef): ReadonlyArray<LanguageId> =>
+  venture.constraint.languages ?? LANGUAGE_IDS
+
+export const foundingLanguageOf = (founding: Founding): LanguageId => {
+  const venture = VENTURES[founding.venture]
+  const allowed = foundingLanguagesOf(venture)
+  if (allowed.includes(founding.language)) return founding.language
+  return venture.start.runtime === null
+    ? (allowed[0] ?? FOUNDING_LANGUAGE)
+    : RUNTIMES[venture.start.runtime].language
+}
+
 export const placeRefusal = (game: Game, type: ComponentId, region: RegionId): string | null => {
   for (const id of game.founding.mutators) {
     if (game.sandbox) break
@@ -153,8 +176,9 @@ export const runtimeRefusal = (game: Game, runtime: RuntimeId): string | null =>
     const names = languages.map((id) => LANGUAGES[id].name).join(' or ')
     return `${venture.name}: the service runs ${names}.`
   }
-  return hasMutator(game, 'single-language') && RUNTIMES[runtime].language !== FOUNDING_LANGUAGE
-    ? `${MUTATORS['single-language'].name}: every App Server runs PHP.`
+  const founded = game.founding.language
+  return hasMutator(game, 'single-language') && RUNTIMES[runtime].language !== founded
+    ? `${MUTATORS['single-language'].name}: every App Server runs ${LANGUAGES[founded].name}.`
     : null
 }
 
@@ -174,21 +198,34 @@ const startBoard = (seed: number, founding: Founding): Game => {
   return { ...garage, cash: venture.start.cash, equity: venture.start.equity }
 }
 
-const ventureStart = (game: Game, venture: VentureDef): Game => {
-  const { runtime, researched } = venture.start
-  if (runtime === null && researched.length === 0) return game
-  const firstServer = game.nodes.find((node) => node.type === 'server')?.id ?? null
-  const known = researched.filter((id) => !game.researched.includes(id))
+const ventureStart = (game: Game, venture: VentureDef, language: LanguageId): Game => {
+  const start = venture.start.runtime
+  const runtime =
+    start !== null && RUNTIMES[start].language === language ? start : startRuntimeOf(language)
+  const unlock = RUNTIMES[runtime].research
+  const known = [
+    ...new Set([...venture.start.researched, ...(unlock !== null ? [unlock as ResearchId] : [])]),
+  ].filter((id) => RESEARCH[id] && !game.researched.includes(id))
   return {
     ...game,
     researched: [...game.researched, ...known],
-    nodes:
-      runtime === null
-        ? game.nodes
-        : game.nodes.map((node) =>
-            node.id === firstServer ? { ...node, framework: 'none', runtime } : node,
-          ),
+    nodes: game.nodes.map((node) =>
+      (node.type === 'server' || node.type === 'worker') &&
+      RUNTIMES[node.runtime].language !== language
+        ? { ...node, runtime, framework: 'none' }
+        : node,
+    ),
   }
+}
+
+/** Gives a starting board its Founding: the Venture's start and the founding language's Stack. */
+export const withFounding = (game: Game, founding: Founding): Game => {
+  const language = foundingLanguageOf(founding)
+  return ventureStart(
+    { ...game, founding: { ...founding, language } },
+    VENTURES[founding.venture],
+    language,
+  )
 }
 
 export const foundCompany = (
@@ -197,8 +234,7 @@ export const foundCompany = (
   keep: ReadonlyArray<ResearchId> = [],
 ): Game => {
   const venture = VENTURES[founding.venture]
-  const start = startBoard(seed, founding)
-  const founded: Game = ventureStart({ ...start, founding }, venture)
+  const founded = withFounding(startBoard(seed, founding), founding)
   const kept = keep.filter((id) => RESEARCH[id] && !founded.researched.includes(id))
   const monolith = founding.mutators.includes('legacy-monolith')
   const service = founded.services[0]
@@ -224,7 +260,7 @@ export const alumniOf = (game: Game, count: number) =>
   Array.from({ length: count }, (_, index) => ({
     id: `e${game.workSeq + index + 1}`,
     team: game.teams[0]?.id ?? 'core',
-    language: FOUNDING_LANGUAGE,
+    language: game.founding.language,
     hiredAt: Number.MIN_SAFE_INTEGER,
     ...NEW_ENGINEER,
   }))

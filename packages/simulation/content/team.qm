@@ -70,6 +70,15 @@
 
 (def market-gain-cap 2)
 
+; Until Seed, the market is mostly what the Features open. The Garage and Pre-seed open only this
+; share of their market before any Feature ships, which is below their raise, so the founder has to
+; ship to reach the Milestone and velocity sets the pace. Their Features can then grow it up to 3×.
+(def launch-share
+  :type (array number)
+  [0.55 0.36])
+
+(def early-market-gain-cap 3)
+
 (def adoption-days 7)
 
 (constants lift

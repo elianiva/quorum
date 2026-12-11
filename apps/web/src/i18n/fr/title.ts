@@ -29,6 +29,13 @@ export const title: Messages['title'] = {
   nameYourCompany: 'Nommez votre entreprise',
   logo: 'Logo',
   venture: 'Activité',
+  language: 'Langage',
+  languageDetail: (
+    p0: string | number | null,
+    p1: string | number | null,
+    p2: string | number | null,
+    p3: string | number | null,
+  ) => `Vélocité ${p0}× · Recrutement ${p1}× · Salaire ${p2}× · Démarre sur ${p3}`,
   legacy: (p0) => `${p0} Héritage`,
   mutators: 'Modificateurs',
   found: (p0) => `Fonder ${p0}`,

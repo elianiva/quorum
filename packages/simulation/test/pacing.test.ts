@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { SLOW } from './slow.ts'
-import { CHALLENGE_TUNING } from '../src/catalog.ts'
+import { CHALLENGE_TUNING, LANGUAGE_IDS, type LanguageId } from '../src/catalog.ts'
 import { runBot } from '../src/pacing.ts'
 import { provisioned } from '../src/parts.ts'
 import { liveFeatures } from '../src/features.ts'
@@ -50,10 +50,10 @@ describe.skipIf(!SLOW)(
       test(`seed ${seed}: plays Seed, raises Series A, spreads across zones, raises Series B`, async ({
         annotate,
       }) => {
-        const run = runBot(seed, 130 * 60, CHALLENGE_TUNING, 'balanced', 5)
+        const run = runBot(seed, 135 * 60, CHALLENGE_TUNING, 'balanced', 5)
         const { milestones } = run
         expect(run.game.stage).toBe(4)
-        expect(milestones['series-b'] ?? Infinity).toBeLessThan(130 * 60)
+        expect(milestones['series-b'] ?? Infinity).toBeLessThan(135 * 60)
         expect(milestones['search-engine'] ?? Infinity).toBeLessThan(milestones['series-a'] ?? 0)
         expect(milestones.waf ?? Infinity).toBeLessThan(milestones['series-a'] ?? 0)
         const seedEra = run.margins.find((entry) => entry.stage === 2)
@@ -68,13 +68,38 @@ describe.skipIf(!SLOW)(
             `second server ${minutes(milestones['second-server'])}; margin at Series A entry ` +
             `${((seedEra?.live ?? 0) * 100).toFixed(0)}% live; second zone ` +
             `${minutes(milestones['second-zone'])}, standby ${minutes(milestones.standby)}; ` +
-            `Series B at ${minutes(milestones['series-b'])}; at 130 min ` +
+            `Series B at ${minutes(milestones['series-b'])}; at 135 min ` +
             `${Math.round(run.game.users)} users, availability ${(budget.availability * 100).toFixed(2)}% ` +
             `against ${(budget.slo * 100).toFixed(1)}%`,
         )
       })
   },
 )
+
+describe.skipIf(!SLOW)('the Balanced bot for each founding language', { timeout: 360_000 }, () => {
+  const SLOW_SHIPPING: ReadonlyArray<LanguageId> = ['rust', 'zig', 'java']
+  const seedAt = (language: LanguageId) =>
+    [1, 2].reduce((total, seed) => {
+      const run = runBot(seed, NINETY_MINUTES, CHALLENGE_TUNING, 'balanced', 2, {
+        venture: 'b2b-saas',
+        mutators: [],
+        perks: {},
+        language,
+      })
+      return total + (run.milestones.seed ?? Infinity) / 2
+    }, 0)
+
+  test('reaches Seed within 1.3× of PHP, and a slow-shipping language reaches it later', async ({
+    annotate,
+  }) => {
+    const php = seedAt('php')
+    const times = LANGUAGE_IDS.map((id) => [id, id === 'php' ? php : seedAt(id)] as const)
+    await annotate(times.map(([id, time]) => `${id} ${minutes(time)}`).join(', ') + ' min to Seed')
+    for (const [id, time] of times) expect(time / php, id).toBeLessThan(1.3)
+    for (const [id, time] of times.filter(([language]) => SLOW_SHIPPING.includes(language)))
+      expect(time / php, id).toBeGreaterThan(1.1)
+  })
+})
 
 describe('the boosting bot', { timeout: 60_000 }, () => {
   test('splits a specialist team and finishes boosted Studies', () => {

@@ -92,7 +92,7 @@
   :dilution       19%
   :growth         0.22%
   :apdex-target   86%
-  :cost-index     4
+  :cost-index     1
   :salary-index   4
   :mix            (:page 44% :read 35% :write 15% :login 6%)
   :question       "What happens when the database is the bottleneck?"
@@ -109,7 +109,7 @@
   :dilution       19%
   :growth         0.16%
   :apdex-target   88%
-  :cost-index     8
+  :cost-index     2
   :salary-index   8
   :mix            (:page 26% :read 29% :write 12% :login 6% :search 10% :upload 7% :bot 10%)
   :question       "What happens when one App Server type cannot serve every kind?"
@@ -126,7 +126,7 @@
   :dilution       13%
   :growth         0.09%
   :apdex-target   90%
-  :cost-index     12
+  :cost-index     2
   :salary-index   12
   :mix            (:page   15%
                    :read   25%
@@ -153,7 +153,7 @@
   :dilution       12%
   :growth         0.07%
   :apdex-target   91%
-  :cost-index     16
+  :cost-index     2
   :salary-index   16
   :mix            series-b
   :question       "What happens when analytics and AI share a database built for checkouts?"
@@ -170,7 +170,7 @@
   :dilution       12%
   :growth         0.05%
   :apdex-target   92%
-  :cost-index     20
+  :cost-index     3
   :salary-index   20
   :mix            series-c
   :question       "What happens when your users live on four continents?"
@@ -187,7 +187,7 @@
   :dilution       15%
   :growth         0.03%
   :apdex-target   93%
-  :cost-index     24
+  :cost-index     3
   :salary-index   24
   :mix            series-c
   :question       "Can you prove the company is ready to go public?"
@@ -204,7 +204,7 @@
   :dilution       0%
   :growth         0.02%
   :apdex-target   94%
-  :cost-index     24
+  :cost-index     3
   :salary-index   24
   :mix            series-c
   :question       "Can you beat your guidance every quarter?"
@@ -231,3 +231,9 @@
 (def apdex-window 60)
 
 (def calendar-start (* 14 60))
+
+; A Sandbox keeps the price level its Burn caps were written at: the cost index each Era had before
+; server prices were cut to match a real SaaS bill. A Company uses each Era's :cost-index.
+(def sandbox-cost-index
+  :type (array number)
+  [1 4 8 12 16 20 24 24])

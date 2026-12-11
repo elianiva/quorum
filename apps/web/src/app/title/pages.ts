@@ -28,7 +28,9 @@ import {
   ACHIEVEMENT_GROUPS,
   ACHIEVEMENT_IDS,
   ERAS,
+  LANGUAGES,
   MUTATORS,
+  RUNTIMES,
   MUTATOR_IDS,
   PERKS,
   PERK_IDS,
@@ -41,7 +43,13 @@ import {
 import { tallyOf, type Tally } from '@quorum/simulation/achievements'
 import { CHALLENGES, dailyDrill } from '@quorum/simulation/challenges'
 import { levelOf, perkPrice, foundingOf, unseenAchievements } from '@quorum/simulation/founder'
-import { legacyMultiplier, startEra } from '@quorum/simulation/founding'
+import {
+  foundingLanguageOf,
+  foundingLanguagesOf,
+  legacyMultiplier,
+  startEra,
+  startRuntimeOf,
+} from '@quorum/simulation/founding'
 import { SANDBOX_IDS, SANDBOX_THEMES, type SandboxId } from '@quorum/simulation/sandbox-ids'
 import { GUIDED_SUMMARY } from '@quorum/simulation/sandbox-summary'
 import { clock, compact } from '@quorum/ui/game/format'
@@ -1021,7 +1029,7 @@ const settingsBody = (
 
 /* New company */
 
-const FOUND_STEPS: ReadonlyArray<FoundStep> = ['company', 'venture', 'mutators']
+const FOUND_STEPS: ReadonlyArray<FoundStep> = ['company', 'venture', 'language', 'mutators']
 
 const inputClass = css({
   backgroundColor: 'well',
@@ -1120,6 +1128,40 @@ const ventureStep = (
   ]
 }
 
+const languageStep = (
+  h: H<TitleMessage>,
+  model: TitleModel,
+  t: Messages,
+): ReadonlyArray<View.Content<TitleMessage>> => {
+  const founding = foundingOf(model.founder)
+  const chosen = foundingLanguageOf(founding)
+  return [
+    h.div
+      .class(S.GRID)
+      .attr('data-grid', '')
+      .children(
+        ...foundingLanguagesOf(VENTURES[founding.venture]).map((id) => {
+          const language = LANGUAGES[id]
+          const runtime = RUNTIMES[startRuntimeOf(id)]
+          return tile(h, t, {
+            key: id,
+            label: language.name,
+            detail: t.title.languageDetail(
+              language.velocity.toFixed(2),
+              language.hireTime.toFixed(1),
+              language.salary.toFixed(2),
+              runtime.name,
+            ),
+            figure: `${runtime.speed.toFixed(2)}×`,
+            pick: 'radio',
+            checked: id === chosen,
+            message: TitleMessage.LanguageChosen({ id }),
+          })
+        }),
+      ),
+  ]
+}
+
 const mutatorStep = (
   h: H<TitleMessage>,
   model: TitleModel,
@@ -1156,7 +1198,9 @@ const stageBody = (
     ? companyStep(h, model, t)
     : step === 'venture'
       ? ventureStep(h, model, t)
-      : mutatorStep(h, model, t)
+      : step === 'language'
+        ? languageStep(h, model, t)
+        : mutatorStep(h, model, t)
 
 const foundStages = (
   h: H<TitleMessage>,
@@ -1170,11 +1214,13 @@ const foundStages = (
   const label: Record<FoundStep, string> = {
     company: t.title.company,
     venture: t.title.venture,
+    language: t.title.language,
     mutators: t.title.mutators,
   }
   const value: Record<FoundStep, string | null> = {
     company: nameOr(model.draft.name),
     venture: `${venture.name} ×${venture.legacy.toFixed(1)}`,
+    language: LANGUAGES[foundingLanguageOf(founding)].name,
     mutators:
       picked.length === 0
         ? null
@@ -1240,7 +1286,8 @@ const foundFoot = (
   const founding = foundingOf(model.founder)
   const ahead: Record<FoundStep, Readonly<{ label: string; step: FoundStep }> | null> = {
     company: { label: t.title.venture, step: 'venture' },
-    venture: { label: t.title.mutators, step: 'mutators' },
+    venture: { label: t.title.language, step: 'language' },
+    language: { label: t.title.mutators, step: 'mutators' },
     mutators: null,
   }
   const next = ahead[model.foundStep]

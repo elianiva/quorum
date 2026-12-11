@@ -29,6 +29,13 @@ export const title: Messages['title'] = {
   nameYourCompany: '为你的公司命名',
   logo: '标志',
   venture: '创业方向',
+  language: '编程语言',
+  languageDetail: (
+    p0: string | number | null,
+    p1: string | number | null,
+    p2: string | number | null,
+    p3: string | number | null,
+  ) => `开发速度 ${p0}× · 招聘 ${p1}× · 薪资 ${p2}× · 起步运行时 ${p3}`,
   legacy: (p0) => `${p0} 传承`,
   mutators: '变体规则',
   found: (p0) => `创办 ${p0}`,

@@ -83,17 +83,18 @@
   (landing-page
     :name   "Landing page"
     :era    (era garage)
-    :dh     8
-    :market 1.2
+    :dh     16
+    :market 1.5
     :load   (:page 1.1)
-    :effect "Market +20%, page views +10%")
+    :effect "Market +50%, page views +10%")
   (signup-flow
     :name    "Signup flow"
     :era     (era garage)
-    :dh      16
+    :dh      32
     :growth  1.15
+    :market  1.3
     :unlocks (:kind "write" :share 0.05 :gated false)
-    :effect  "Growth +15%, writes arrive early")
+    :effect  "Market +30%, growth +15%, writes arrive early")
   (pagination
     :name    "Pagination"
     :era     (era garage)
@@ -107,8 +108,9 @@
     :era      (era pre-seed)
     :dh       40
     :requires ["signup-flow"]
+    :market   1.2
     :unlocks  (:kind "login" :share 0.05 :gated true)
-    :effect   "Logins arrive: 80 ms of CPU each")
+    :effect   "Market +20%. Logins arrive: 80 ms of CPU each")
   (password-reset
     :name     "Password reset"
     :era      (era pre-seed)
@@ -123,7 +125,8 @@
     :requires     ["password-login"]
     :value        (:write 1.15)
     :subscription true
-    :effect       "Writes earn 15% more, plus subscriptions")
+    :market       1.1
+    :effect       "Market +10%. Writes earn 15% more, plus subscriptions")
   (plan-limits
     :name     "Plan limits and upgrades"
     :era      (era pre-seed)
@@ -137,8 +140,9 @@
     :dh       16
     :requires ["signup-flow"]
     :growth   1.08
+    :market   1.15
     :load     (:write 1.05)
-    :effect   "Growth +8%, writes +5%")
+    :effect   "Market +15%, growth +8%, writes +5%")
   (email-digests
     :name     "Email digests"
     :era      (era pre-seed)

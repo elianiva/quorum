@@ -170,6 +170,7 @@ export const reference: Messages['reference'] = {
     aliasEra: (index) => `Era ${index}`,
     entityAliases: ['ronda de financiación', 'etapa', 'funding round', 'stage'],
     market: 'Mercado',
+    startingMarket: 'Mercado inicial',
     users: (count) => `${count} usuarios`,
     apdexTarget: 'Objetivo de Apdex',
     weeklySlo: 'SLO semanal',

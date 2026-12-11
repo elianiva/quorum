@@ -300,6 +300,7 @@ describe('load-driven server memory', () => {
     const run = (users: number, recycle: boolean): number => {
       let game: Game = {
         ...preseedGame(),
+        founding: { ...preseedGame().founding, language: 'go' },
         stage: 3,
         users,
         cash: 1e9,

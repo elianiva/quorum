@@ -4,6 +4,7 @@ export const incidentsCases = {
   LeaderFenced: {},
   DrillRun: {},
   GuidanceChosen: { growth: Schema.Finite, margin: Schema.Finite },
+  GoToMarketChosen: { step: Schema.Finite },
   ReportCancelled: {},
   VolumeExpanded: {},
   CertificateRenewed: {},

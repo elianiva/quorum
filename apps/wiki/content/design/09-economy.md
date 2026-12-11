@@ -78,9 +78,42 @@ makes the standby the primary and halves the Burn again until the player adds a 
 | Third parties | Payment fees, Auth Provider per user, LLM tokens, push messages                                                                                                                                                                                                                                                       |
 | Observability | Analytics sampling and retention ([Observability](/design/12-observability#the-cost-of-seeing))                                                                                                                                                                                                                       |
 | Salaries      | Σ engineers × salary × language factor                                                                                                                                                                                                                                                                                |
+| Go-to-market  | Revenue × the Era's share for sales, marketing, and admin ([Go-to-market](#go-to-market))                                                                                                                                                                                                                             |
 
 Egress, observability, and third-party fees are the lines real teams tend to miss until the invoice
 arrives. The Cost panel shows each one on purpose.
+
+### Go-to-market
+
+A real SaaS company spends far more on sales, marketing, and admin than on its servers, and those
+costs take its operating margin to 25% to 45%. The Design cannot change them, so the game charges
+them as a share of revenue by Era. Sandboxes pay none.
+
+| Era   | Garage | Pre-seed | Seed | Series A | Series B and later |
+| ----- | ------ | -------- | ---- | -------- | ------------------ |
+| Share | 0%     | 10%      | 25%  | 30%      | 30%                |
+
+The founder sells in the Garage, so the line starts at zero. Because it follows revenue, it never
+pushes a Company into a loss on its own. The line does not count toward cost per request or cost per
+Service.
+
+From Seed on, the player sets the spend in the Cost panel. Each step scales the Era's share, the
+growth rate, and the market the Company reaches:
+
+| Spend      | Share of revenue | Growth rate | Market |
+| ---------- | ---------------- | ----------- | ------ |
+| Lean       | 0.5×             | 0.8×        | 0.95×  |
+| Standard   | 1×               | 1×          | 1×     |
+| Aggressive | 1.6×             | 1.4×        | 1.1×   |
+
+The growth rate matters only while the Company has market left to win, so the choice changes over
+an Era. After a raise, aggressive spend fills the new market faster. When the Company has caught up
+with its market, lean spend keeps more margin, but it gives up 5% of the market and the users in
+it. Without the market term, lean spend would cost nothing once the Company filled its market.
+
+The setting opens at Seed and not before. Before Seed, the share is 10% of revenue at most, so
+aggressive spend would buy 40% more growth for almost nothing and decide the race to Seed. That race
+belongs to velocity.
 
 ### Base prices
 

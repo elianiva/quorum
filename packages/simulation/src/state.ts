@@ -513,10 +513,17 @@ export const Founding = Schema.Struct({
   venture: VentureId,
   mutators: Schema.Array(MutatorId),
   perks: Schema.Record(Schema.String, Schema.Finite),
+  /** The language the founder knows and writes the first Service in. A save without it is PHP. */
+  language: LanguageId.pipe(Schema.withDecodingDefaultKey(Effect.succeed('php' as const))),
 })
 export type Founding = typeof Founding.Type
 
-export const DEFAULT_FOUNDING: Founding = { venture: 'b2b-saas', mutators: [], perks: {} }
+export const DEFAULT_FOUNDING: Founding = {
+  venture: 'b2b-saas',
+  mutators: [],
+  perks: {},
+  language: 'php',
+}
 
 export const InsightPools = Schema.Struct(
   Object.fromEntries(
@@ -773,6 +780,7 @@ export const Game = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed({})),
   ),
   fixedMix: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  goToMarket: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(1))),
   story: Story.pipe(Schema.withDecodingDefaultKey(Effect.succeed(NO_STORY))),
 })
 export type Game = typeof Game.Type

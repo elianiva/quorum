@@ -1,7 +1,7 @@
 import { UiSchema } from 'effect/ui'
 import { PERK_IDS } from '@quorum/simulation/catalog'
 import { Founder } from '@quorum/simulation/founder'
-import { Game, MutatorId, VentureId } from '@quorum/simulation/state'
+import { Game, LanguageId, MutatorId, VentureId } from '@quorum/simulation/state'
 import { Schema } from 'effect'
 import { Locale } from '../../i18n/index.ts'
 import { LogoId } from '../../game/logos.ts'
@@ -44,6 +44,7 @@ export const TitleMessage = UiSchema.TaggedEnum({
   CompanyNameChanged: { name: Schema.String },
   LogoChosen: { logo: LogoId },
   VentureChosen: { id: VentureId },
+  LanguageChosen: { id: LanguageId },
   MutatorToggled: { id: MutatorId },
   FoundStepChosen: { step: FoundStep },
   CompanyFounded: {},

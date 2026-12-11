@@ -7,6 +7,7 @@ import { X } from 'lucide'
 import type { BurnLines } from '@quorum/simulation/ledger'
 import { REQUEST_KINDS } from '@quorum/simulation/catalog'
 import { has } from '@quorum/simulation/lookups'
+import { goToMarketOpen } from '@quorum/simulation/features'
 import { money } from '@quorum/ui/game/format'
 import { copy, speak, type Messages } from '@/i18n/messages.ts'
 import { Message } from '@/game/message.ts'
@@ -217,6 +218,7 @@ const linesOf = (t: Messages): ReadonlyArray<Line> => [
   },
   { key: 'observability', label: t.cost.observability, note: t.cost.notes.observability },
   { key: 'salaries', label: t.cost.salaries, note: t.cost.notes.salaries },
+  { key: 'goToMarket', label: t.cost.goToMarket, note: t.cost.notes.goToMarket },
 ]
 
 const row = (h: H<Message>, line: Line, value: number, total: number): Content => {
@@ -280,6 +282,62 @@ const row = (h: H<Message>, line: Line, value: number, total: number): Content =
           ),
         )
         .children(total > 0 ? `${Math.round((value / total) * 100)}%` : '—'),
+    )
+}
+
+const spendRow = (h: H<Message>, chosen: number): Content => {
+  const t = copy(h)
+  const steps = [t.cost.lean, t.cost.standard, t.cost.aggressive]
+  return h.div
+    .class(
+      css({
+        display: 'flex',
+        alignItems: 'center',
+        gap: '1',
+        marginInline: '5',
+        marginBottom: '3',
+      }),
+    )
+    .children(
+      h.span
+        .class(
+          css({
+            marginRight: 'auto',
+            fontSize: 'type.13-5',
+            color: 'foreground',
+          }),
+        )
+        .children(t.cost.goToMarketSpend),
+      ...steps.map((label, step) =>
+        h.button
+          .key(label)
+          .attr('type', 'button')
+          .attr('aria-pressed', step === chosen ? 'true' : 'false')
+          .on('click', () => Message.GoToMarketChosen({ step }))
+          .class(
+            cx(
+              css({
+                height: '7',
+                borderRadius: 'md',
+                paddingInline: '2.5',
+                fontSize: 'type.12-5',
+              }),
+              step === chosen
+                ? css({
+                    backgroundColor: 'foreground',
+                    color: 'background',
+                  })
+                : css({
+                    color: 'mutedForeground',
+                    _hover: {
+                      backgroundColor: 'color-mix(in oklab, var(--foreground) 5%, transparent)',
+                      color: 'foreground',
+                    },
+                  }),
+            ),
+          )
+          .children(label),
+      ),
     )
 }
 
@@ -446,6 +504,7 @@ export const costPanel = (h: H<Message>, model: Model): View.Input<Message> => {
                 .children(t.cost.margin),
             ),
         ),
+      ...(goToMarketOpen(game) ? [spendRow(localized, game.goToMarket)] : []),
       localized.div
         .class(
           cx(

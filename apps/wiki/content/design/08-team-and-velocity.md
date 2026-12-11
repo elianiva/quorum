@@ -120,6 +120,8 @@ save from before them has every engineer content, on the Era's rate, with no pag
 An engineer knows one language, the one they were hired for. On a Service that runs another, they
 keep 70% of their output: the language is unfamiliar, though they still ship. Rewriting the
 Service into a new language therefore leaves the whole team at 70% until each engineer moves to it.
+The founder knows the founding language and works at 70% too once no Service runs it, so a founder
+who picks Go and moves everything to Rust pays for the move in their own output.
 
 The player can **train** an engineer instead of laying them off and hiring again. Training sends one
 engineer to learn one language:
@@ -338,14 +340,14 @@ engineers for six weeks. A week is 40 DH.
 
 | Feature                    | Era      | Requires                         | Size                 | DH  | Win effect on users and money             | Effect on load                                     |
 | -------------------------- | -------- | -------------------------------- | -------------------- | --- | ----------------------------------------- | -------------------------------------------------- |
-| Landing page               | Garage   | None                             | 1 day                | 8   | Market +20%                               | `page` +10%                                        |
-| Signup flow                | Garage   | None                             | 2 days               | 16  | Growth +15%                               | Unlocks `write` early at a low share               |
+| Landing page               | Garage   | None                             | 2 days               | 16  | Market +50%                               | `page` +10%                                        |
+| Signup flow                | Garage   | None                             | 4 days               | 32  | Market +30%, growth +15%                  | Unlocks `write` early at a low share               |
 | Pagination                 | Garage   | None                             | Half a day           | 4   | None                                      | `read` payload −50%, adds an unindexed query shape |
-| Password login             | Pre-seed | Signup flow                      | 1 week               | 40  | Required for paid plans                   | Unlocks `login`                                    |
+| Password login             | Pre-seed | Signup flow                      | 1 week               | 40  | Market +20%, required for paid plans      | Unlocks `login`                                    |
 | Password reset             | Pre-seed | Password login                   | 1 day                | 8   | Churn −3%                                 | None                                               |
-| Paid plans                 | Pre-seed | Password login                   | 6 days               | 48  | `write` value +15%                        | None                                               |
+| Paid plans                 | Pre-seed | Password login                   | 6 days               | 48  | Market +10%, `write` value +15%           | None                                               |
 | Plan limits and upgrades   | Pre-seed | Paid plans                       | 4 days               | 32  | `write` value +13%                        | None                                               |
-| Invite teammates           | Pre-seed | Signup flow                      | 2 days               | 16  | Growth +8%                                | `write` +5%                                        |
+| Invite teammates           | Pre-seed | Signup flow                      | 2 days               | 16  | Market +15%, growth +8%                   | `write` +5%                                        |
 | Email digests              | Pre-seed | Signup flow, a Queue             | 1 week               | 40  | Churn −10%                                | `job` demand ×2: a burst through the Queue         |
 | Search filters             | Seed     | None                             | 1 week               | 40  | `search` value +25%                       | `q-search` cost +40%                               |
 | Saved searches             | Seed     | Search filters                   | 2 days               | 16  | `search` value +10%                       | None                                               |
@@ -402,6 +404,12 @@ engineers for six weeks. A week is 40 DH.
 Market gains multiply, up to a ceiling: together the Features add at most +100% to the Era's market,
 so the Company's market never exceeds twice the Era's, however many Features ship. Features reach
 more of the people who could use the product. They cannot create new people.
+
+Before Seed, the Company starts with only part of the Era's market: 55% in the Garage and 36% in
+Pre-seed. There the ceiling is ×3 of that starting market, so the market Features of those Eras
+decide when the Company can raise. From Seed on, the Company has the Era's whole market, and only the
+Features of Seed and later Eras grow it. See
+[Early growth comes from shipping](/design/10-progression#early-growth-comes-from-shipping).
 
 Email digests need a Queue in the Design when they are queued, because the weekly send is a burst
 of `job` requests that the Queue takes off the App Servers.

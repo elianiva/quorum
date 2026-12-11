@@ -13,6 +13,7 @@ export type BurnLines = Readonly<{
   requests: number
   observability: number
   salaries: number
+  goToMarket: number
 }>
 
 export type NodeLedger = Readonly<{
@@ -118,6 +119,7 @@ export type Ledger = Readonly<{
   burn: number
   fines: number
   salaries: number
+  goToMarket: number
   egress: number
   fees: number
   burnLines: BurnLines

@@ -7,6 +7,7 @@ type IncidentsTag =
   | 'LeaderFenced'
   | 'DrillRun'
   | 'GuidanceChosen'
+  | 'GoToMarketChosen'
   | 'ReportCancelled'
   | 'VolumeExpanded'
   | 'CertificateRenewed'
@@ -35,6 +36,9 @@ export const incidentsHandlers = (model: Model): MessageCases<UpdateResult, Inci
 
   GuidanceChosen: ({ growth, margin }) =>
     act(model, 'Guidance', Actions.setGuidance(model.board.game, growth, margin)),
+
+  GoToMarketChosen: ({ step }) =>
+    act(model, 'Go-to-market', Actions.setGoToMarket(model.board.game, step)),
 
   ReportCancelled: () =>
     logResponse(model, 'cancel-report') ??

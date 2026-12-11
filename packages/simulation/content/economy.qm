@@ -5,3 +5,25 @@
 (constants drawer
   (seconds 60)
   (min 25))
+
+; A real SaaS company spends a large share of revenue on sales, marketing, and admin, which the
+; Design does not model. Burn charges that share of revenue by Era, so a Balanced Company lands at a
+; real operating margin. The founder sells in the Garage; Sandboxes pay none of it.
+(def go-to-market-share
+  :type (array number)
+  [0 0.1 0.25 0.3 0.3 0.3 0.3 0.3])
+
+; The player sets go-to-market spend to lean, standard, or aggressive from Seed on. Each step scales
+; that spend, the growth rate, and the market the Company reaches. Lean keeps margin and gives up
+; users; aggressive buys growth and a little more market with margin.
+(def go-to-market-spend
+  :type (array number)
+  [0.5 1 1.6])
+
+(def go-to-market-growth
+  :type (array number)
+  [0.8 1 1.4])
+
+(def go-to-market-reach
+  :type (array number)
+  [0.95 1 1.1])

@@ -54,6 +54,10 @@ recovers its output while the other teams keep the hit.
 
 ## Teaching the team a new language
 
+The founder knows the founding language, the one you pick when you found the Company. While no
+Service runs it, for example after you rewrite the monolith into another language, the founder works
+at 70%.
+
 An engineer knows the language they were hired for. If you rewrite your Service into another one,
 the engineers who do not know it work slower on it until they learn it, so the rewrite has a cost in
 people as well as Dev Hours.

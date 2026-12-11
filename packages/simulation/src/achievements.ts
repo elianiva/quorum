@@ -238,7 +238,9 @@ const CHECKS: Partial<Record<AchievementId, (moment: Moment) => boolean>> = {
     const lines = ledger.burnLines
     return (
       lines.egress > 0 &&
-      Object.entries(lines).every(([line, value]) => line === 'egress' || value < lines.egress)
+      Object.entries(lines).every(
+        ([line, value]) => line === 'egress' || line === 'goToMarket' || value < lines.egress,
+      )
     )
   },
   'chaos-monkey': ({ stats }) => stats.terminations >= TERMINATIONS,

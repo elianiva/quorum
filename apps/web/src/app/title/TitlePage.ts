@@ -6,13 +6,14 @@ import { Effect, Queue, Result, Schema, Stream } from 'effect'
 import { cx, css } from '@quorum/styled-system/css'
 import {
   buyPerk,
+  chooseLanguage,
   chooseVenture,
   founded,
   foundingOf,
   seeAchievements,
   toggleMutator,
 } from '@quorum/simulation/founder'
-import { foundCompany } from '@quorum/simulation/founding'
+import { foundCompany, withFounding } from '@quorum/simulation/founding'
 import { preseedGame } from '@quorum/simulation/company'
 import { solveFlow } from '@quorum/simulation/solve'
 import { copyIn } from '../../i18n/messages.ts'
@@ -444,7 +445,7 @@ const startCommand = (model: TitleModel, preseed: boolean) => {
   const founding = foundingOf(model.founder)
   const seed = nextSeed(model.current?.seed ?? null)
   const game = preseed
-    ? { ...preseedGame(seed), founding }
+    ? withFounding(preseedGame(seed), founding)
     : foundCompany(seed, founding, model.founder.keep)
   const now = Date.now()
   const file = fileFor({
@@ -639,6 +640,15 @@ export const TitlePage = Html.component({
 
     VentureChosen: ($, { id }) => {
       const result = chooseVenture($.model.founder, id)
+      if (Result.isFailure(result)) {
+        return $.evolve({ notice: refusalIn(copyIn($.model.prefs.locale), result.failure) })
+      }
+      const founder = result.success
+      return $.evolve({ founder }).run(WriteFounder.make({ founder }))
+    },
+
+    LanguageChosen: ($, { id }) => {
+      const result = chooseLanguage($.model.founder, id)
       if (Result.isFailure(result)) {
         return $.evolve({ notice: refusalIn(copyIn($.model.prefs.locale), result.failure) })
       }

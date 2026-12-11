@@ -66,6 +66,7 @@ import { StepEvent, type AlertRule } from './events.ts'
 import {
   advanceFeatures,
   churnFactor,
+  goToMarketGrowth,
   growthFactor,
   isFeatureLive,
   leverGrowthFactor,
@@ -144,6 +145,7 @@ const flowsOf = (game: Game, ledger: Ledger, pace: number): Readonly<Record<Regi
     pace *
     growthFactor(game) *
     leverGrowthFactor(game) *
+    goToMarketGrowth(game) *
     growthPerk(game) *
     (game.round._tag === 'Declined' ? DECLINED_GROWTH : 1) *
     (has(game, 'funnels') ? FUNNEL_GROWTH : 1)

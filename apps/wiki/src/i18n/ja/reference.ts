@@ -168,6 +168,7 @@ export const reference: Messages['reference'] = {
     aliasEra: (index) => `時代 ${index}`,
     entityAliases: ['資金調達ラウンド', '段階', 'funding round', 'stage'],
     market: '市場',
+    startingMarket: '初期市場',
     users: (count) => `${count} ユーザー`,
     apdexTarget: 'Apdex 目標',
     weeklySlo: '週次の SLO',

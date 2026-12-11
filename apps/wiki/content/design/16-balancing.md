@@ -80,7 +80,7 @@ Formatting: SI suffixes only (k, M, B, T). No letter suffixes such as "aa".
 | Team offsite cooldown     |                | 7 calendar days per team                                                     | [Layoffs and morale](/design/08-team-and-velocity#layoffs-and-morale)      |
 | Block reminder            |                | 1 calendar day after Later                                                   | [Blocked](/design/08-team-and-velocity#blocked)                            |
 | Block team-size threshold |                | 8 engineers on one team                                                      | [Blocked](/design/08-team-and-velocity#blocked)                            |
-| Market gain cap           |                | +100% of the Era market                                                      | [Sizes](/design/08-team-and-velocity#sizes)                                |
+| Market gain cap           |                | +100% of the Era market; ×3 of the starting market before Seed               | [Sizes](/design/08-team-and-velocity#sizes)                                |
 | Link timeout              |                | 30 s                                                                         | [Simulation](/design/04-simulation#capacity-utilization-and-queues)        |
 | Drawer size               |                | `max($25, 60 s of revenue)`                                                  | [Economy](/design/09-economy#the-payments-drawer)                          |
 | SLA credit                |                | 10% of subscription revenue while the trailing week misses the signed target | [Incidents](/design/11-incidents#sla-credits)                              |
@@ -179,26 +179,28 @@ the last copy cost, at the copy markup.
 
 ### Cost index
 
-Request values stay fixed. Prices rise with the Era. Every price in this document is a Garage price,
-and the Era's **cost index** multiplies it: placement, Burn, egress, and third-party fees. A separate
-**salary index** multiplies engineer salary. Without them, a vCPU costs about 0.1% of the value of the
-requests it serves, and Burn never matters.
+Request values stay fixed. Every price in this document is a Garage price, and the Era's **cost
+index** multiplies it: placement, Burn, egress, and third-party fees. A separate **salary index**
+multiplies engineer salary. The two indexes move apart on purpose. Real cloud prices barely change as
+a company grows, but its payroll does, so server prices rise slowly while salaries follow the Era.
 
 | Era      | Cost index | Salary index | vCPU ($/s) | Engineer salary ($/s) |
 | -------- | ---------- | ------------ | ---------- | --------------------- |
 | Garage   | 1          | 1            | 0.05       | 0.40                  |
-| Pre-seed | 4          | 4            | 0.20       | 1.60                  |
-| Seed     | 8          | 8            | 0.40       | 3.20                  |
-| Series A | 12         | 12           | 0.60       | 4.80                  |
-| Series B | 16         | 16           | 0.80       | 6.40                  |
-| Series C | 20         | 20           | 1.00       | 8.00                  |
-| Pre-IPO  | 24         | 24           | 1.20       | 9.60                  |
-| Public   | 24         | 24           | 1.20       | 9.60                  |
+| Pre-seed | 1          | 4            | 0.05       | 1.60                  |
+| Seed     | 2          | 8            | 0.10       | 3.20                  |
+| Series A | 2          | 12           | 0.10       | 4.80                  |
+| Series B | 2          | 16           | 0.10       | 6.40                  |
+| Series C | 3          | 20           | 0.15       | 8.00                  |
+| Pre-IPO  | 3          | 24           | 0.15       | 9.60                  |
+| Public   | 3          | 24           | 0.15       | 9.60                  |
 
-Garage and Pre-seed sit at the floor because there the smallest box, not the traffic, sets the cost.
-From Seed the index climbs by 4 points an Era, so infrastructure and payroll grow with the company
-while request values stay put. Salary follows the index, and the language factor multiplies on top of
-it ([Runtimes](/design/06-runtimes#hiring-and-salaries)). The factors are:
+The target is the split a real SaaS company sees: hosting near 5% to 10% of revenue and engineering
+payroll several times that. So from Seed on, the team is the largest line of Burn, and a language
+that ships Features faster saves more than one that serves more requests per box. A Sandbox keeps
+the old cost index of 1, 4, 8, 12, 16, 20, 24, and 24, because its Burn caps include third-party fees
+that the lesson depends on. Salary follows the salary index, and the language factor multiplies on
+top of it ([Runtimes](/design/06-runtimes#hiring-and-salaries)). The factors are:
 
 - PHP 0.85.
 - Node.js and C# 1.0.
@@ -213,9 +215,26 @@ The catalog's cost and salary indexes are the build's prices and the normative e
 margin and Burn are measured at these indexes. [Live tuning](#live-tuning) covers pacing knobs
 (growth and incidents), not a separate price level.
 
-A Balanced design should land at a margin of 25% to 45%, which puts the Rule of 40 checklist item
-within reach but not free. `pacing.test.ts` asserts positive build margins at early Era milestones
+A Balanced design should land at a margin of 25% to 45% from Seed on, which puts the Rule of 40
+checklist item within reach but not free. The go-to-market line
+([Economy](/design/09-economy#go-to-market)) carries most of the gap between the bill and that
+target. `pacing.test.ts` asserts positive build margins at early Era milestones
 and records later margins; [Measurements](/design/measurements) holds the last measured snapshot.
+
+The pacing bot keeps go-to-market spend at standard. Held from Seed on, the other steps trade
+margin for time (seeds 1 to 5, Balanced, PHP, medians):
+
+| Spend      | Series A | Series B | Margin at Series B | Series C by 150 min |
+| ---------- | -------- | -------- | ------------------ | ------------------- |
+| Lean       | 82 min   | 135 min  | 64% to 70%         | 0 of 5              |
+| Standard   | 78 min   | 114 min  | 37% to 52%         | 0 of 5              |
+| Aggressive | 58 min   | 113 min  | 23% to 41%         | 3 of 5              |
+
+Aggressive spend fills each new market sooner, so it reaches Series A 20 minutes early and Series C
+within 150 minutes on three seeds, for about 10 points of margin. Lean spend gives about 18 points
+of margin and reaches Series B 21 minutes late. A first lean step at 0.7× growth and 0.9× market
+cost 27 minutes, and one seed did not reach Series B in 150 minutes: with 10% less market, the raise
+sits at 79% of the market instead of 71%, where growth is slow.
 
 ### Valuation scale
 
@@ -304,27 +323,32 @@ the hour. A lag would hide the feedback the Churn breakdown exists to give.
 These are lower bounds. Capacity, Cash, and research make a real player slower, while Features raise
 `g` and the market, which makes growth faster still.
 
-Growth alone sets the length of the first two Eras. At `g` × 1 the Garage takes 12 sim minutes to go
-from 150 to 1,000 users and Pre-seed 21 more to 5,000, so Seed arrives at about 33 sim minutes
-whatever the Design does. At the Company pace, where `g` is doubled, the same growth takes half as
-long.
+Growth and shipping set the length of the first two Eras. At `g` × 1 with the full market, the Garage
+takes 12 sim minutes to go from 150 to 1,000 users and Pre-seed 21 more to 5,000. The Garage and
+Pre-seed open only part of their market until their Features ship
+([Early growth comes from shipping](/design/10-progression#early-growth-comes-from-shipping)), so
+the Balanced bot reaches Seed at about 38 sim minutes on PHP and later on a slow-shipping language.
+At the Company pace, where `g` is doubled, the same growth takes half as long.
 
 ## Pacing model
 
 The pacing model is a set of scripted players that run against the real simulation in tests, so a
 balance change shows up as a test failure rather than in a playtest report. Every bot leaves the
 Team's autopilot on, and every bot but Greedy hires while payroll, the new hire included, stays under
-25% of revenue, up to 4 engineers.
+35% of revenue, in four teams of ten until Series B and of forty after. Every bot but Greedy also
+adds a Worker when one at its size limit stays busy and the Database has connections to spare, and
+from Seed shrinks any Node but a Database whose peak load stays under 30%. Every bot but Greedy and
+Stubborn queues Graceful shutdown when its runtime takes seconds to start.
 
-| Bot      | Strategy                                                                                                                                                | Design limit                                       | Check                                                                                                                        |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Balanced | Relieves the bottleneck Node, researches by a fixed priority list, builds each Era's content                                                            | Inside the targets                                 | Seeds 1–5: Seed reached on every seed at 26.8–35.7 sim minutes, Pre-seed within 20 min, positive Garage and Pre-seed margins |
-| Greedy   | Bigger boxes and the cheapest research; never hires                                                                                                     | Not beat a target by more than 40%                 | Seeds 1–3: Seed no faster than 27 minutes                                                                                    |
-| Stubborn | Never changes the starting Stack                                                                                                                        | Reach IPO within 1.6× the target time              | Seeds 1–3: Seed within 1.6× Balanced on the same seed                                                                        |
-| Polyglot | Migrates to every language it researches, sets up a Search Service in the latest one, carves `search` into it, and moves it to Go once Go is researched | Not beat Balanced by more than 30%                 | Seeds 1–3: Seed no faster than 0.7× Balanced                                                                                 |
-| Decliner | Plays Balanced and declines every funding round                                                                                                         | Legacy per hour not beat Balanced by more than 15% | Seeds 1–3: reaches Seed with Equity at 100%                                                                                  |
-| Idle     | Plays Balanced, but logs in every 2 hours, spends everything, and leaves                                                                                | Reach Pre-seed within 24 hours of game time        | Not asserted; run it by hand when tuning                                                                                     |
-| Margin   | Plays like Balanced and records margin at each Era milestone                                                                                            | Margin in 25% to 45% from Seed on                  | `pacing.test.ts` records the margin at Seed and Series A entry                                                               |
+| Bot      | Strategy                                                                                                                                                | Design limit                                       | Check                                                                                                                           |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Balanced | Relieves the bottleneck Node, researches by a fixed priority list, builds each Era's content                                                            | Inside the targets                                 | Seeds 1–5: Seed at 37–41 sim minutes, Pre-seed within 20 min, positive Garage and Pre-seed margins, Series B within 135 minutes |
+| Greedy   | Bigger boxes and the cheapest research; never hires                                                                                                     | Not beat a target by more than 40%                 | Seeds 1–3: Seed no faster than 27 minutes                                                                                       |
+| Stubborn | Never changes the starting Stack                                                                                                                        | Reach IPO within 1.6× the target time              | Seeds 1–3: Seed within 1.6× Balanced on the same seed                                                                           |
+| Polyglot | Migrates to every language it researches, sets up a Search Service in the latest one, carves `search` into it, and moves it to Go once Go is researched | Not beat Balanced by more than 30%                 | Seeds 1–3: Seed no faster than 0.7× Balanced                                                                                    |
+| Decliner | Plays Balanced and declines every funding round                                                                                                         | Legacy per hour not beat Balanced by more than 15% | Seeds 1–3: reaches Seed with Equity at 100%                                                                                     |
+| Idle     | Plays Balanced, but logs in every 2 hours, spends everything, and leaves                                                                                | Reach Pre-seed within 24 hours of game time        | Not asserted; run it by hand when tuning                                                                                        |
+| Margin   | Plays like Balanced and records margin at each Era milestone                                                                                            | Margin in 25% to 45% from Seed on                  | `pacing.test.ts` records the margin at Seed and Series A entry                                                                  |
 
 A balance change passes when the Balanced bot meets its limits on seeds 1–5 (`pacing.test.ts`, under
 `FULL_TESTS=1`). The other bots run by hand through `runBot` when a change touches their limit.
@@ -430,17 +454,23 @@ Both share the calendar pace, so a calendar day lasts 60 sim seconds. The `tunin
 The cost index, the salary index, and the speeds are one value each, set per Era or per perk rather
 than per tuning:
 
-| Knob           | Value                                                           | Why                                                                                                                                                                                 | Constant                    |
-| -------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| Cost index     | 1 / 4 / 8 / 12 / 16 / 20 / 24 / 24                              | Rises with the Era so Burn stays a real share of revenue at every size of company                                                                                                   | `EraDef.costIndex`          |
-| Salary index   | follows the cost index: 1 / 4 / 8 / 12 / 16 / 20 / 24 / 24      | Payroll has to stay a real share of Burn at the prices the player pays                                                                                                              | `EraDef.salaryIndex`        |
-| Company speeds | 0.5×, 1×, 3×, 10×; 20× and 40× with Time dilation               | A slower speed for watching a Design settle, faster ones for the late Eras                                                                                                          | `SPEEDS`, `DILATION_SPEEDS` |
-| Request mix    | [Request mix by Era](/design/10-progression#request-mix-by-era) | `login` and `upload` cost 80 and 120 ms of CPU, so an Era that keeps under 5% of either starves its Insight pool and every Study that draws on it. The Product lever is the way out | `EraDef.mix`                |
+| Knob           | Value                                                                     | Why                                                                                                                                                                                 | Constant                                                          |
+| -------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Cost index     | 1 / 1 / 2 / 2 / 2 / 3 / 3 / 3                                             | Rises slowly, as real cloud prices do, so servers stay near 5% to 10% of revenue                                                                                                    | `EraDef.costIndex`                                                |
+| Salary index   | 1 / 4 / 8 / 12 / 16 / 20 / 24 / 24                                        | Payroll grows with the Era and becomes the largest line of Burn from Seed on                                                                                                        | `EraDef.salaryIndex`                                              |
+| Go-to-market   | 0 / 10% / 25% / 30% / 30% / 30% / 30% / 30%                               | Sales, marketing, and admin that the Design does not model; they bring a Balanced margin to 25% to 45%                                                                              | `GO_TO_MARKET_SHARE`                                              |
+| Spend steps    | Share 0.5× / 1× / 1.6×; growth 0.8× / 1× / 1.4×; market 0.95× / 1× / 1.1× | Lean, standard, and aggressive go-to-market spend from Seed on; each step trades margin for growth                                                                                  | `GO_TO_MARKET_SPEND`, `GO_TO_MARKET_GROWTH`, `GO_TO_MARKET_REACH` |
+| Company speeds | 0.5×, 1×, 3×, 10×; 20× and 40× with Time dilation                         | A slower speed for watching a Design settle, faster ones for the late Eras                                                                                                          | `SPEEDS`, `DILATION_SPEEDS`                                       |
+| Request mix    | [Request mix by Era](/design/10-progression#request-mix-by-era)           | `login` and `upload` cost 80 and 120 ms of CPU, so an Era that keeps under 5% of either starves its Insight pool and every Study that draws on it. The Product lever is the way out | `EraDef.mix`                                                      |
 
 ## What the checks cover
 
 - `pacing.test.ts` plays the Balanced bot against the real Simulation on seeds 1–5; it runs under
-  `FULL_TESTS=1`, which CI does not set.
+  `FULL_TESTS=1`, which CI does not set. The runs to Series B and the founding-language check also
+  need `SLOW_TESTS=1`.
+- The founding-language check founds a B2B SaaS Company in each language on seeds 1 and 2. Each one
+  reaches Seed within 1.3× of PHP's time, and Rust, Zig, and Java reach it at least 10% later than
+  PHP, so velocity decides the early game.
 - `breadth.test.ts` asserts determinism, finite numbers and save round trips across the whole
   catalog; it also runs under `FULL_TESTS=1`.
 - `research.test.ts` asserts each Era's mix sums to one, and that the Era introducing `login` and

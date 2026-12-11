@@ -18,4 +18,5 @@ export {
   FUNNEL_GROWTH,
   DECLINED_GROWTH,
   APDEX_WINDOW,
+  SANDBOX_COST_INDEX,
 } from '../generated/eras.ts'

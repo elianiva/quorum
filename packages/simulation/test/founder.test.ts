@@ -2,7 +2,8 @@ import { Result, Schema } from 'effect'
 import { describe, expect, test } from 'vitest'
 import { preseedGame } from '../src/company.ts'
 import { solveFlow } from '../src/solve.ts'
-import { devHoursPerk, devHoursRate } from '../src/team.ts'
+import { devHoursPerk, devHoursRate, founderFluency } from '../src/team.ts'
+import { foundCompany } from '../src/founding.ts'
 import { ACHIEVEMENT_GROUPS, ACHIEVEMENT_IDS, MUTATOR_IDS, VENTURE_IDS } from '../src/catalog.ts'
 import {
   buyPerk,
@@ -76,6 +77,7 @@ describe('the Founder picks any Venture or Mutator', () => {
       venture: 'fintech',
       mutators: ['no-caches'],
       perks: { 'angel-network': 1 },
+      language: 'php',
     })
   })
 })
@@ -98,5 +100,35 @@ describe('the achievement board', () => {
   test('reads a founder saved before the board kept track of what was seen', () => {
     const old = Schema.decodeUnknownSync(Founder)({ achievements: ['hello-world'] })
     expect(unseenAchievements(old)).toEqual(['hello-world'])
+  })
+})
+
+describe('the founding language', () => {
+  const found = (venture: 'b2b-saas' | 'government', language: 'php' | 'go') =>
+    foundCompany(1, { venture, mutators: [], perks: {}, language })
+
+  test('a Go founder starts on net/http with Go researched, and the founder works fully on it', () => {
+    const game = found('b2b-saas', 'go')
+    expect(game.nodes.find((node) => node.type === 'server')?.runtime).toBe('go')
+    expect(game.researched).toContain('lang-go')
+    expect(game.founding.language).toBe('go')
+    expect(founderFluency(game)).toBe(1)
+  })
+
+  test('the founder works at the foreign rate once no Service runs the founding language', () => {
+    const game = found('b2b-saas', 'go')
+    const moved = {
+      ...game,
+      nodes: game.nodes.map((node) =>
+        node.type === 'server' ? { ...node, runtime: 'tokio' as const } : node,
+      ),
+    }
+    expect(founderFluency(moved)).toBe(0.7)
+  })
+
+  test('a Venture that refuses the language falls back to its own', () => {
+    const game = found('government', 'go')
+    expect(game.founding.language).toBe('java')
+    expect(game.nodes.find((node) => node.type === 'server')?.runtime).toBe('tomcat')
   })
 })

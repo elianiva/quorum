@@ -44,12 +44,15 @@ it('boots into the title and founds a company through the wizard', async () => {
         yield* play.click(Locator.attr('data-key', 'next'))
         yield* play.click(Locator.attr('data-key', 'e-commerce'))
         yield* play.click(Locator.attr('data-key', 'next'))
+        yield* play.click(Locator.attr('data-key', 'go'))
+        yield* play.click(Locator.attr('data-key', 'next'))
 
         yield* play.click(Locator.attr('data-key', 'chaos-monkey'))
         yield* play.expect(Locator.text('Chaos Monkey')).toExist()
         yield* play.expect(Locator.text('Found Acme')).toExist()
 
         expect(play.root.text()).toContain('E-commerce')
+        expect(play.root.text()).toContain('Go')
       }),
     ).pipe(Effect.provide(testLayers)),
   )

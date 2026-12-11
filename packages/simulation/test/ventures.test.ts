@@ -31,7 +31,7 @@ const founded = (venture: VentureId, stage: number): Game => {
     ...base,
     stage,
     users: 1_000,
-    founding: { venture, mutators: [], perks: {} },
+    founding: { venture, mutators: [], perks: {}, language: 'php' },
     features: Object.fromEntries(shippedAt(stage).map((id) => [id, live])),
   }
 }

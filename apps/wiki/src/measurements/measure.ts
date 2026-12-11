@@ -74,6 +74,7 @@ const SECOND: Founding = {
   venture: 'b2b-saas',
   mutators: [],
   perks: { 'angel-network': 1, 'pattern-recognition': 1, 'founders-reputation': 1 },
+  language: 'php',
 }
 
 export type MeasurementInput = Readonly<{ version: string; takenOn: string }>

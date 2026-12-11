@@ -37,7 +37,15 @@ import { type Palette, palette } from './palette.ts'
 import { silhouette, badgeGlyph } from './shapes.ts'
 import { DRAW_IN_S, CURSOR_MS, HOVER_SETTLE_MS } from './motion.ts'
 import { glyph, paint } from './glyphs.ts'
-import { BADGE_X, BADGE_Y, BADGE_R, TITLE_X, medallion, headerBand } from './card-parts.ts'
+import {
+  BADGE_X,
+  BADGE_Y,
+  BADGE_R,
+  TITLE_X,
+  medallion,
+  headerBand,
+  titleInk,
+} from './card-parts.ts'
 import { pointOn, distanceTo, laneUnder, routeOf, ROUTE_SLACK_PX, bent, dashed } from './paths.ts'
 import { SANS, label } from './text.ts'
 import { MIN_FIT_SCALE, MIN_FIT_SCALE_PHONE, NodeView } from './node-view.ts'
@@ -1130,17 +1138,17 @@ export class BoardController {
     const hue = colors.groups[group]
     const frame = new Graphics()
     silhouette(frame, group, 0, 0, CARD_W, height).fill(colors.card)
-    headerBand(frame, group, hue, colors)
+    headerBand(frame, colors)
     silhouette(frame, group, 0, 0, CARD_W, height).stroke({ color: hue, width: 2 })
     medallion(frame, group, hue, colors)
-    const name = label(15, SANS, '700')
+    const name = label(14, SANS, '600')
     name.text = (this.state?.translate ?? String)(COMPONENTS[type].name)
-    name.style.fill = colors.ink
+    name.style.fill = titleInk(hue, colors)
     name.anchor.set(0, 0.5)
     name.position.set(TITLE_X, HEAD / 2)
-    const size = badgeGlyph(group, BADGE_R)
+    const size = badgeGlyph(group, BADGE_R) + 2
     const mark = glyph(size)
-    paint(mark, COMPONENT_ICONS[type], colors.card)
+    paint(mark, COMPONENT_ICONS[type], 0xffffff)
     mark.position.set(BADGE_X - size / 2, BADGE_Y - size / 2)
     this.ghost.addChild(frame, name, mark)
   }

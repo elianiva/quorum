@@ -3,9 +3,8 @@ import { type BuildGroup, type ComponentId } from '@quorum/simulation/catalog'
 import { type Game, type GameNode } from '@quorum/simulation/state'
 import { CARD_W, HEAD, INSET, KEY_H, keyTop, layoutOf, type Pt } from './geometry.ts'
 import { footerOf } from './card.ts'
-import { GROUP_SHAPES } from '../game/icons.ts'
-import { type Palette, mix, gradient } from './palette.ts'
-import { silhouette, badgeShape } from './shapes.ts'
+import { type Palette, mix, gradient, radial } from './palette.ts'
+import { badgeShape, inset, tucked } from './shapes.ts'
 
 export const footerRect = (type: ComponentId) => ({
   x: INSET,
@@ -14,48 +13,84 @@ export const footerRect = (type: ComponentId) => ({
   h: KEY_H,
 })
 
-export const BADGE_X = 20
-export const BADGE_Y = 13
-export const BADGE_R = 16
-export const TITLE_X = 48
+export const BADGE_X = 22
+export const BADGE_Y = 18
+export const BADGE_R = 15.5
+export const TITLE_X = 47
 
-const plateShape = (g: Graphics, group: BuildGroup, x: number, y: number, r: number): Graphics =>
-  GROUP_SHAPES[group] === 'chip'
-    ? g.roundRect(x - r * 0.9, y - r * 0.9, r * 1.8, r * 1.8, r * 0.3)
-    : badgeShape(g, group, x, y, r)
+/* The tinted glass window the name sits behind, between the key and the card's right edge. */
+const WINDOW = { x: 30, y: 6, w: CARD_W - 37, h: 24, r: 8 }
+export const WINDOW_RIGHT = WINDOW.x + WINDOW.w
 
-export const medallion = (g: Graphics, group: BuildGroup, tone: number, colors: Palette): void => {
-  const plate = BADGE_R + 5.5
-  plateShape(g, group, BADGE_X, BADGE_Y + 1.5, plate + 0.5).fill({
-    color: colors.shade,
-    alpha: 0.08,
-  })
-  plateShape(g, group, BADGE_X, BADGE_Y, plate).fill(colors.card)
-  plateShape(g, group, BADGE_X, BADGE_Y, plate).stroke({
-    color: mix(colors.border, tone, 0.5),
-    width: 1.5,
-  })
-  badgeShape(g, group, BADGE_X, BADGE_Y, BADGE_R).fill(
-    gradient(mix(tone, 0xffffff, 0.2), mix(tone, 0x000000, 0.1)),
+const isDark = (colors: Palette): boolean =>
+  ((colors.card >> 16) & 255) + ((colors.card >> 8) & 255) + (colors.card & 255) < 384
+
+/* The name is ink mixed from the group colour: dark through light glass, lit through dark glass. */
+export const titleInk = (tone: number, colors: Palette): number =>
+  isDark(colors) ? mix(tone, 0xffffff, 0.8) : mix(tone, 0x000000, 0.58)
+
+/* A size pip that is not lit yet: the group colour faintly through the glass. */
+export const pipOff = (tone: number, colors: Palette): number =>
+  isDark(colors) ? mix(tone, 0x000000, 0.72) : mix(tone, 0xffffff, 0.62)
+
+/* The badge is a keycap moulded in the group colour and lit from inside, beside a strip of
+   glass tinted the same colour. A failed card passes a grey tone, so its light goes out. */
+export const medallion = (
+  g: Graphics,
+  group: BuildGroup,
+  tone: number,
+  colors: Palette,
+  lit = true,
+): void => {
+  const dark = isDark(colors)
+  const { x, y, w, h, r } = WINDOW
+  tucked(g, group, x, y, w, h, r, 6.5).fill(
+    dark
+      ? gradient(mix(tone, 0x000000, 0.66), mix(tone, 0x000000, 0.52))
+      : gradient(mix(tone, 0xffffff, 0.66), mix(tone, 0xffffff, 0.78)),
   )
+  tucked(g, group, x + 1, y + 1, w - 2, h * 0.46, r - 1, 7.5).fill({
+    color: 0xffffff,
+    alpha: dark ? 0.05 : 0.35,
+  })
+  tucked(g, group, x, y, w, h, r, 6.5).stroke({
+    color: dark ? 0x000000 : mix(tone, 0x000000, 0.4),
+    width: 1,
+    alignment: 1,
+    alpha: dark ? 0.4 : 0.3,
+  })
+  g.moveTo(x + r, y + 1.5)
+    .lineTo(x + w - r, y + 1.5)
+    .stroke({ color: dark ? 0x000000 : mix(tone, 0x000000, 0.4), width: 1.5, alpha: 0.2 })
+  if (!dark)
+    g.moveTo(x + r, y + h + 0.5)
+      .lineTo(x + w - r, y + h + 0.5)
+      .stroke({ color: 0xffffff, width: 1, alpha: 0.9 })
+
+  if (dark && lit)
+    badgeShape(g, group, BADGE_X, BADGE_Y, BADGE_R + 3).fill({ color: tone, alpha: 0.18 })
+  badgeShape(g, group, BADGE_X, BADGE_Y + 3.5, BADGE_R + 0.5).fill({
+    color: colors.shade,
+    alpha: 0.25,
+  })
+  badgeShape(g, group, BADGE_X, BADGE_Y + 2, BADGE_R).fill(
+    gradient(mix(tone, 0x000000, 0.22), mix(tone, 0x000000, 0.45)),
+  )
+  badgeShape(g, group, BADGE_X, BADGE_Y, BADGE_R).fill(
+    radial(mix(tone, 0xffffff, 0.45), tone, mix(tone, 0x000000, 0.2)),
+  )
+  g.ellipse(BADGE_X - 4.5, BADGE_Y - 7.5, 4.2, 2).fill({ color: 0xffffff, alpha: 0.3 })
 }
 
-export const headerBand = (g: Graphics, group: BuildGroup, hue: number, colors: Palette): void => {
-  silhouette(g, group, 0, 0, CARD_W, HEAD, 0, true).fill(
-    gradient(
-      mix(mix(colors.card, 0xffffff, 0.4), hue, 0.14),
-      mix(mix(colors.card, colors.shade, 0.08), hue, 0.24),
-    ),
-  )
+/* A machined groove under the header, the same material above and below. */
+export const headerBand = (g: Graphics, colors: Palette): void => {
   g.moveTo(20, 0.5)
     .lineTo(CARD_W - 20, 0.5)
-    .stroke({ color: 0xffffff, width: 1, alpha: 0.55 })
-  g.moveTo(0, HEAD)
-    .lineTo(CARD_W, HEAD)
-    .stroke({ color: mix(colors.border, hue, 0.35), width: 1, alpha: 0.8 })
+    .stroke({ color: 0xffffff, width: 1, alpha: isDark(colors) ? 0.1 : 0.55 })
+  g.moveTo(0, HEAD).lineTo(CARD_W, HEAD).stroke({ color: colors.shade, width: 1, alpha: 0.16 })
   g.moveTo(10, HEAD + 1)
     .lineTo(CARD_W - 10, HEAD + 1)
-    .stroke({ color: 0xffffff, width: 1, alpha: 0.32 })
+    .stroke({ color: 0xffffff, width: 1, alpha: isDark(colors) ? 0.1 : 0.6 })
 }
 
 export const screw = (
@@ -84,19 +119,27 @@ export const screw = (
 
 export const recess = (
   g: Graphics,
+  group: BuildGroup,
   x: number,
   y: number,
   w: number,
   h: number,
-  r: number,
   colors: Palette,
   fill = colors.well,
 ): void => {
-  g.roundRect(x, y + 1, w, h, r).fill({ color: mix(colors.card, 0xffffff, 0.25), alpha: 0.7 })
-  g.roundRect(x, y, w, h, r).fill(gradient(mix(fill, colors.shade, 0.08), fill))
-  g.roundRect(x, y, w, h, r).stroke({ color: colors.shade, width: 1, alignment: 1, alpha: 0.14 })
-  g.moveTo(x + r, y + 1.5)
-    .lineTo(x + w - r, y + 1.5)
+  inset(g, group, x, y + 1, w, h, INSET).fill({
+    color: mix(colors.card, 0xffffff, 0.25),
+    alpha: 0.7,
+  })
+  inset(g, group, x, y, w, h, INSET).fill(gradient(mix(fill, colors.shade, 0.08), fill))
+  inset(g, group, x, y, w, h, INSET).stroke({
+    color: colors.shade,
+    width: 1,
+    alignment: 1,
+    alpha: 0.14,
+  })
+  g.moveTo(x + 10, y + 1.5)
+    .lineTo(x + w - 10, y + 1.5)
     .stroke({ color: colors.shade, width: 1, alpha: 0.08 })
 }
 

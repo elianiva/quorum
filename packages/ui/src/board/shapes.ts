@@ -22,11 +22,12 @@ export const silhouette = (
   h: number,
   grow = 0,
   head = false,
+  floor = 0,
 ): Graphics => {
   const [tl, tr, br, bl] = CORNERS[group].map((corner, index) =>
     head && index >= 2
       ? round(0)
-      : { cut: corner.cut, r: corner.r + (corner.cut ? grow * 0.41 : grow) },
+      : { cut: corner.cut, r: Math.max(floor, corner.r + (corner.cut ? grow * 0.41 : grow)) },
   ) as [Corner, Corner, Corner, Corner]
   const left = x - grow
   const top = y - grow
@@ -50,6 +51,48 @@ export const silhouette = (
   turn(br, right, bottom - br.r, right, bottom, right - br.r, bottom)
   turn(bl, left + bl.r, bottom, left, bottom, left, bottom - bl.r)
   turn(tl, left, top + tl.r, left, top, left + tl.r, top)
+  return g.closePath()
+}
+
+/* A part set into a card `by` px from its edge: the card's own corners, tightened by `by`, so
+   panels and keys nest inside the card's silhouette. */
+export const inset = (
+  g: Graphics,
+  group: BuildGroup,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  by: number,
+): Graphics => silhouette(g, group, x - by, y - by, w + by * 2, h + by * 2, -by, false, 3)
+
+/* A part tucked into a card's top-right corner, `by` px from both edges: that corner follows the
+   card's own (cut, or rounded concentrically), the others are rounded by `radius`. */
+export const tucked = (
+  g: Graphics,
+  group: BuildGroup,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+  by: number,
+): Graphics => {
+  const r = Math.min(radius, h / 2)
+  const corner = CORNERS[group][1]
+  const right = x + w
+  const bottom = y + h
+  g.moveTo(x + r, y)
+  if (corner.cut) {
+    const k = Math.max(2, corner.r - by * 0.59)
+    g.lineTo(right - k, y).lineTo(right, y + k)
+  } else {
+    const k = Math.min(h / 2, Math.max(r, corner.r - by))
+    g.lineTo(right - k, y).arcTo(right, y, right, y + k, k)
+  }
+  g.lineTo(right, bottom - r).arcTo(right, bottom, right - r, bottom, r)
+  g.lineTo(x + r, bottom).arcTo(x, bottom, x, bottom - r, r)
+  g.lineTo(x, y + r).arcTo(x, y, x + r, y, r)
   return g.closePath()
 }
 

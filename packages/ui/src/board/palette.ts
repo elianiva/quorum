@@ -108,3 +108,25 @@ export const gradient = (top: number, bottom: number, across = false): FillGradi
 }
 
 export const gradientX = (left: number, right: number): FillGradient => gradient(left, right, true)
+
+/* A lit lens: bright off-centre, the colour at mid radius, darker at the rim. */
+export const radial = (centre: number, mid: number, rim: number): FillGradient => {
+  const key = `radial:${centre}:${mid}:${rim}`
+  const cached = gradients.get(key)
+  if (cached) return cached
+  const made = new FillGradient({
+    type: 'radial',
+    center: { x: 0.38, y: 0.32 },
+    innerRadius: 0,
+    outerCenter: { x: 0.38, y: 0.32 },
+    outerRadius: 0.75,
+    colorStops: [
+      { offset: 0, color: centre },
+      { offset: 0.55, color: mid },
+      { offset: 1, color: rim },
+    ],
+    textureSpace: 'local',
+  })
+  gradients.set(key, made)
+  return made
+}

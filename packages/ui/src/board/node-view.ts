@@ -38,6 +38,9 @@ import {
   TITLE_X,
   medallion,
   headerBand,
+  pipOff,
+  titleInk,
+  WINDOW_RIGHT,
   recess,
   screw,
   pipsWidth,
@@ -72,9 +75,7 @@ export class NodeView {
   private chipHue = 0
   private chipStatus: NodeStatus = 'idle'
   private chipLoad = 0
-  private readonly title = label(15, SANS, '700')
-  private readonly titleShadow = label(15, SANS, '700')
-  private readonly grip = new Graphics()
+  private readonly title = label(14, SANS, '600')
   private readonly glyphs: Array<Sprite> = []
   private readonly names: Array<Text> = []
   private readonly values: Array<Text> = []
@@ -159,9 +160,7 @@ export class NodeView {
       this.burst,
       this.ports,
       this.mark,
-      this.titleShadow,
       this.title,
-      this.grip,
       this.foot,
       this.footMark,
       this.markRing,
@@ -170,16 +169,11 @@ export class NodeView {
     this.chipTitle.anchor.set(0.5, 0.5)
     this.chipLayer.visible = false
     this.chipTitle.visible = false
-    const glyphSize = badgeGlyph(this.group, BADGE_R)
+    const glyphSize = badgeGlyph(this.group, BADGE_R) + 2
     this.mark.setSize(glyphSize)
     this.mark.position.set(BADGE_X - glyphSize / 2, BADGE_Y - glyphSize / 2)
     this.title.anchor.set(0, 0.5)
     this.title.position.set(TITLE_X, HEAD / 2)
-    this.titleShadow.anchor.set(0, 0.5)
-    this.titleShadow.position.set(TITLE_X, HEAD / 2 + 1)
-    this.titleShadow.alpha = 0.45
-    this.titleShadow.style.fill = 0xffffff
-    this.grip.context.batchMode = 'batch'
     for (let index = 0; index < layout.rows; index += 1) {
       const mark = glyph(13)
       const name = label(11, SANS, '500')
@@ -221,19 +215,10 @@ export class NodeView {
     this.rows.visible = rows > 0
     this.rows.alpha = rows * full
     this.bars.alpha = full
-    for (const part of [
-      this.art,
-      this.title,
-      this.grip,
-      this.foot,
-      this.markRing,
-      this.slotsLayer,
-    ]) {
+    for (const part of [this.art, this.title, this.foot, this.markRing, this.slotsLayer]) {
       part.visible = full > 0
       part.alpha = full
     }
-    this.titleShadow.visible = full > 0
-    this.titleShadow.alpha = full * 0.45
     this.footMark.visible = full > 0 && this.footed
     this.footMark.alpha = full
     this.chipLayer.visible = chip > 0
@@ -503,7 +488,7 @@ export class NodeView {
       silhouette(this.frame, group, 0, 0, CARD_W, height).fill(
         gradient(mix(colors.card, 0xffffff, 0.5), mix(colors.card, colors.shade, 0.05)),
       )
-      headerBand(this.frame, group, hue, colors)
+      headerBand(this.frame, colors)
       const glint = mix(colors.card, 0xffffff, 0.25)
       silhouette(this.frame, group, 0, 0, CARD_W, height, -1.5).stroke({
         color: glint,
@@ -513,11 +498,11 @@ export class NodeView {
       if (layout.rows > 0)
         recess(
           this.frame,
+          group,
           INSET,
           HEAD + INSET,
           CARD_W - INSET * 2,
           panelBottom(node.type) - HEAD - INSET,
-          7,
           colors,
           mix(colors.card, colors.well, 0.5),
         )
@@ -615,11 +600,11 @@ export class NodeView {
       this.slotPads.clear()
       recess(
         this.slotPads,
+        this.group,
         INSET,
         bayTop(node.type),
         CARD_W - INSET * 2,
         BAY_H,
-        10,
         colors,
         mix(colors.card, colors.well, 0.5),
       )
@@ -716,14 +701,14 @@ export class NodeView {
         alpha: 0.08,
       })
     }
-    const medalKey = `${badgeTone}:${own.status}`
+    const medalKey = `${badgeTone}:${own.status}:${colors.card}`
     if (medalKey !== this.medalKey) {
       this.medalKey = medalKey
       this.medal.clear()
-      medallion(this.medal, group, badgeTone, colors)
+      medallion(this.medal, group, badgeTone, colors, node.life._tag !== 'Stopped')
       if (status !== colors.border) {
-        const sx = BADGE_X + 15
-        const sy = BADGE_Y + 15
+        const sx = BADGE_X + 11
+        const sy = BADGE_Y + 10
         this.medal.circle(sx, sy, 6).fill(colors.card)
         if (own.status === 'ok') this.medal.circle(sx, sy, 3.5).fill(status)
         else if (own.status === 'warn')
@@ -740,7 +725,7 @@ export class NodeView {
       this.refreshArt()
     }
 
-    paint(this.mark, COMPONENT_ICONS[node.type], colors.card)
+    paint(this.mark, COMPONENT_ICONS[node.type], 0xffffff)
     const title =
       node.life._tag === 'Stopped'
         ? t(`${def.name} · failed`)
@@ -749,13 +734,13 @@ export class NodeView {
           : warmOf(node.life) < 1 && (def.sized || node.type === 'cache')
             ? t(`${def.name} · cold`)
             : t(def.name)
-    this.title.style.fill = isDown(node.life) ? colors.danger : colors.ink
+    this.title.style.fill = isDown(node.life) ? colors.danger : titleInk(badgeTone, colors)
     const size = sizePips(node)
     const barsKey = JSON.stringify([size, badgeTone, rows.map((row) => row.trend ?? row.bar)])
     const bars = barsKey !== this.barsKey
     this.barsKey = barsKey
     if (bars) this.bars.clear()
-    let right = CARD_W - 12
+    let right = WINDOW_RIGHT - 8
     if (size) {
       const width = pipsWidth(size.total)
       if (bars)
@@ -766,32 +751,17 @@ export class NodeView {
           size.filled,
           size.total,
           badgeTone,
-          colors.well,
+          pipOff(badgeTone, colors),
         )
       right -= width + 8
     }
     this.title.text = title
     this.title.scale.set(1)
     if (size && right - 4 - TITLE_X < this.title.width) {
-      right = CARD_W - 12
+      right = WINDOW_RIGHT - 8
       if (bars) this.bars.clear()
     }
     fitText(this.title, title, right - 4 - this.title.x)
-    this.grip.clear()
-    const grip = this.title.x + this.title.width + 8
-    if (right - 4 - grip >= 14)
-      for (let x = grip; x <= right - 6; x += 4) {
-        this.grip
-          .moveTo(x, HEAD / 2 - 5)
-          .lineTo(x, HEAD / 2 + 5)
-          .stroke({ color: colors.shade, width: 1, alpha: 0.16 })
-        this.grip
-          .moveTo(x + 1, HEAD / 2 - 5)
-          .lineTo(x + 1, HEAD / 2 + 5)
-          .stroke({ color: mix(colors.card, 0xffffff, 0.25), width: 1, alpha: 0.45 })
-      }
-    this.titleShadow.text = this.title.text
-    this.titleShadow.scale.set(this.title.scale.x, this.title.scale.y)
 
     rows.forEach((row, index) => {
       const mark = this.glyphs[index]

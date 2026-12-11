@@ -387,14 +387,12 @@ export const CONSOLE = cx(
   }),
 )
 
-/* The surface behind the menu: the device's own molded shell, lit from
-   above the column and falling off toward the edges, with a fine grain so
-   it reads as a material, not a flat fill. Nothing on it moves. */
-export const BACKDROP = css({
-  position: 'absolute',
-  inset: '0',
-  overflow: 'hidden',
-  pointerEvents: 'none',
+/* The device's own molded shell, behind the menu and the board: lit from
+   the center and falling off toward the edges, with a fine grain so it
+   reads as a material, not a flat fill. The grain sits under the
+   element's content, so a board on top stays crisp and takes the input. */
+export const SHELL = css({
+  isolation: 'isolate',
   /* Light is pearl plastic: a bright pool over the column and a faint
      sheen of the same cool blue-gray from two corners, deepening to that
      blue-gray at the edges. */
@@ -408,6 +406,8 @@ export const BACKDROP = css({
     content: '""',
     position: 'absolute',
     inset: '0',
+    zIndex: '-1',
+    pointerEvents: 'none',
     backgroundImage:
       "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")",
     opacity: '0.05',
@@ -415,6 +415,12 @@ export const BACKDROP = css({
     _dark: { opacity: '0.08', mixBlendMode: 'screen' },
   },
 })
+
+/* The shell behind the menu. Nothing on it moves. */
+export const BACKDROP = cx(
+  SHELL,
+  css({ position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none' }),
+)
 
 /* The framed column. */
 export const MENU = cx(

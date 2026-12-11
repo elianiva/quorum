@@ -1,9 +1,10 @@
 import { Mount } from 'effect/ui'
 import type { H } from 'effect/ui/html/Html'
-import { css } from '@quorum/styled-system/css'
+import { css, cx } from '@quorum/styled-system/css'
 import { Effect, Queue, Stream } from 'effect'
 import { attachBoard, type BoardEvents } from '@quorum/ui/board/board'
 import { copyIn } from '../../i18n/messages.ts'
+import * as S from '../../game/title-styles.ts'
 import { surfaceUnavailable } from '../../game/board-surface-machine.ts'
 import { Message } from '../../game/message.ts'
 import type { Model } from '../../game/model.ts'
@@ -56,13 +57,15 @@ const BoardMounted = Mount.makeStream('BoardMounted', {}, (element: HTMLElement)
   ),
 )
 
-const BOARD_HOST = css({
-  position: 'absolute',
-  inset: '0',
-  backgroundColor: 'canvas',
-  '&[data-board-unavailable="webgl"] [data-unavailable="error"]': { display: 'none' },
-  '&[data-board-unavailable="error"] [data-unavailable="webgl"]': { display: 'none' },
-})
+const BOARD_HOST = cx(
+  S.SHELL,
+  css({
+    position: 'absolute',
+    inset: '0',
+    '&[data-board-unavailable="webgl"] [data-unavailable="error"]': { display: 'none' },
+    '&[data-board-unavailable="error"] [data-unavailable="webgl"]': { display: 'none' },
+  }),
+)
 
 const UNAVAILABLE = css({
   position: 'absolute',
@@ -75,7 +78,6 @@ const UNAVAILABLE = css({
   padding: '24px',
   textAlign: 'center',
   color: 'var(--muted-foreground)',
-  background: 'var(--canvas)',
   '& p': { maxWidth: '380px', lineHeight: 'var(--quorum-line-heights-normal)' },
   '& a': { color: 'var(--signal)', textDecoration: 'underline', textUnderlineOffset: '3px' },
 })

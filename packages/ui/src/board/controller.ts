@@ -297,8 +297,8 @@ export class BoardController {
     const preferred = await rendererPreference()
     await this.app.init({
       autoStart: false,
-      backgroundAlpha: 1,
-      backgroundColor: palette().canvas,
+      /* Clear to transparent: the host paints the lit shell behind the board. */
+      backgroundAlpha: 0,
       antialias: true,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
       autoDensity: true,
@@ -415,7 +415,6 @@ export class BoardController {
     for (const view of this.views.values()) view.root.destroy({ children: true })
     this.views.clear()
     this.ghostType = null
-    this.app.renderer.background.color = palette().canvas
     if (this.state) this.draw(this.state)
   }
 

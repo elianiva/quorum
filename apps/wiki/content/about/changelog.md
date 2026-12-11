@@ -9,6 +9,23 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Thursday, 10 December 2026
+
+### Changed
+
+- Fill the phone screen with every menu page ([606d70b](https://github.com/elianiva/quorum/commit/606d70ba19f189498a8252646a2a3ad46125b052))
+- Move the title toolbar and dock into the main menu ([010af30](https://github.com/elianiva/quorum/commit/010af309d7c2633b73c16e0f2d8b228ca5e7c8a1))
+- Add the changelog entry for 2026-12-09 ([f385450](https://github.com/elianiva/quorum/commit/f38545011c37c1e55c5708365c662d0f1352ea01))
+- Lay out Sandboxes on a label plate under the radio band ([fac0689](https://github.com/elianiva/quorum/commit/fac0689153d8fbfdc06cdb1dbb34912b8f1baeff))
+- Group achievements into rows with progress and new marks ([bc3adb8](https://github.com/elianiva/quorum/commit/bc3adb8b5b3cbb7c306e3ef548f8acfc0de5e518))
+- Tune Sandbox themes like stations on a radio band ([b3bc670](https://github.com/elianiva/quorum/commit/b3bc6708c79229c0ad4179f1efd50cfdd145401b))
+- Share one tactile settings device and calm the title screen ([df79147](https://github.com/elianiva/quorum/commit/df791479ad1730b94d6195b5c9a5eaf6bd75cb2c))
+- Give settings rockers their own on and off sounds ([9441c12](https://github.com/elianiva/quorum/commit/9441c128514aa4b9758cec9d7441f13cb3df1dea))
+- Draw the title backdrop once and pan it on the compositor ([779dbd1](https://github.com/elianiva/quorum/commit/779dbd17a008fcb1f885d6fc81e7469fd1c58154))
+- Run the big board behind a centred title menu ([b514faa](https://github.com/elianiva/quorum/commit/b514faa396704623560b75ac15a2b841f391d7fe))
+- Declare the big board as a content Design of a food delivery marketplace ([5cf6572](https://github.com/elianiva/quorum/commit/5cf6572569d008fe0fb6bce8d7bdc691c3970eb1))
+- Show a back control on the Sandbox, Challenge, and Research screens ([d460d00](https://github.com/elianiva/quorum/commit/d460d00454a7ca26ac076196aebd201c71c267c0))
+
 ## Wednesday, 9 December 2026
 
 ### Changed
@@ -58,11 +75,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 - Name the Research when Users cannot reach a second host yet ([0ffbf67](https://github.com/elianiva/quorum/commit/0ffbf67681cc37d053003e7cc9065e63358bac08))
 - Start analytics, Sentry, the app badge, and seat presence in the Effect UI app ([c8ff88f](https://github.com/elianiva/quorum/commit/c8ff88f15e1be76125a4a464271946c0ec597e94))
 - Add the changelog entry for 2026-12-03 ([4a6b67c](https://github.com/elianiva/quorum/commit/4a6b67cb481f70dffc6d7a72adf3fa54d35a006e))
-
-## Thursday, 3 December 2026
-
-### Changed
-
-- Polish the Sandbox menu and compact HUD ([7cefde4](https://github.com/elianiva/quorum/commit/7cefde444c44032dc328e40482da40b83329f904))
-- Declare Sandboxes in the content language ([af02d90](https://github.com/elianiva/quorum/commit/af02d9055d2c995ea6a1b3fa3f85348ddfb285f5))
-- Rebuild the Sandbox as open scenarios, one per incident ([17429b8](https://github.com/elianiva/quorum/commit/17429b8c136a82590fda99c8074bfeaae79d7f19))

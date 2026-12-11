@@ -4,7 +4,7 @@ import { type Game, type GameNode } from '@quorum/simulation/state'
 import { CARD_W, HEAD, INSET, KEY_H, keyTop, layoutOf, type Pt } from './geometry.ts'
 import { footerOf } from './card.ts'
 import { type Palette, mix, gradient, radial } from './palette.ts'
-import { badgeShape, inset, tucked } from './shapes.ts'
+import { badgeShape, inset, silhouette } from './shapes.ts'
 
 export const footerRect = (type: ComponentId) => ({
   x: INSET,
@@ -21,6 +21,8 @@ export const TITLE_X = 47
 /* The tinted glass window the name sits behind, between the key and the card's right edge. */
 const WINDOW = { x: 30, y: 6, w: CARD_W - 37, h: 24, r: 8 }
 export const WINDOW_RIGHT = WINDOW.x + WINDOW.w
+/* How far the window sits inside the card's edge, so its corners nest in the card's own. */
+const WINDOW_BY = 6.5
 
 const isDark = (colors: Palette): boolean =>
   ((colors.card >> 16) & 255) + ((colors.card >> 8) & 255) + (colors.card & 255) < 384
@@ -44,24 +46,22 @@ export const medallion = (
 ): void => {
   const dark = isDark(colors)
   const { x, y, w, h, r } = WINDOW
-  tucked(g, group, x, y, w, h, r, 6.5).fill(
+  inset(g, group, x, y, w, h, WINDOW_BY).fill(
     dark
       ? gradient(mix(tone, 0x000000, 0.66), mix(tone, 0x000000, 0.52))
       : gradient(mix(tone, 0xffffff, 0.66), mix(tone, 0xffffff, 0.78)),
   )
-  tucked(g, group, x + 1, y + 1, w - 2, h * 0.46, r - 1, 7.5).fill({
+  const by = WINDOW_BY + 1
+  silhouette(g, group, x + 1 - by, y + 1 - by, w - 2 + by * 2, h * 0.46 + by, -by, true, 3).fill({
     color: 0xffffff,
     alpha: dark ? 0.05 : 0.35,
   })
-  tucked(g, group, x, y, w, h, r, 6.5).stroke({
+  inset(g, group, x, y, w, h, WINDOW_BY).stroke({
     color: dark ? 0x000000 : mix(tone, 0x000000, 0.4),
     width: 1,
     alignment: 1,
     alpha: dark ? 0.4 : 0.3,
   })
-  g.moveTo(x + r, y + 1.5)
-    .lineTo(x + w - r, y + 1.5)
-    .stroke({ color: dark ? 0x000000 : mix(tone, 0x000000, 0.4), width: 1.5, alpha: 0.2 })
   if (!dark)
     g.moveTo(x + r, y + h + 0.5)
       .lineTo(x + w - r, y + h + 0.5)

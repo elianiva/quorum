@@ -66,36 +66,6 @@ export const inset = (
   by: number,
 ): Graphics => silhouette(g, group, x - by, y - by, w + by * 2, h + by * 2, -by, false, 3)
 
-/* A part tucked into a card's top-right corner, `by` px from both edges: that corner follows the
-   card's own (cut, or rounded concentrically), the others are rounded by `radius`. */
-export const tucked = (
-  g: Graphics,
-  group: BuildGroup,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  radius: number,
-  by: number,
-): Graphics => {
-  const r = Math.min(radius, h / 2)
-  const corner = CORNERS[group][1]
-  const right = x + w
-  const bottom = y + h
-  g.moveTo(x + r, y)
-  if (corner.cut) {
-    const k = Math.max(2, corner.r - by * 0.59)
-    g.lineTo(right - k, y).lineTo(right, y + k)
-  } else {
-    const k = Math.min(h / 2, Math.max(r, corner.r - by))
-    g.lineTo(right - k, y).arcTo(right, y, right, y + k, k)
-  }
-  g.lineTo(right, bottom - r).arcTo(right, bottom, right - r, bottom, r)
-  g.lineTo(x + r, bottom).arcTo(x, bottom, x, bottom - r, r)
-  g.lineTo(x, y + r).arcTo(x, y, x + r, y, r)
-  return g.closePath()
-}
-
 export const badgeShape = (
   g: Graphics,
   group: BuildGroup,

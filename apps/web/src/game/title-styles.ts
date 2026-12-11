@@ -395,11 +395,11 @@ export const BACKDROP = css({
   inset: '0',
   overflow: 'hidden',
   pointerEvents: 'none',
-  /* Light is pearl plastic: a bright pool over the column, a faint cool
-     sheen from one corner and a warm one from the other, deepening to a
+  /* Light is pearl plastic: a bright pool over the column and a faint
+     sheen of the same cool blue-gray from two corners, deepening to that
      blue-gray at the edges. */
   background:
-    'radial-gradient(ellipse 42% 48% at 50% 44%, oklch(1 0 0 / 0.95), oklch(1 0 0 / 0) 72%), radial-gradient(ellipse 55% 60% at 12% 100%, oklch(0.86 0.06 235 / 0.55), transparent 70%), radial-gradient(ellipse 50% 55% at 92% 0%, oklch(0.93 0.04 60 / 0.5), transparent 70%), radial-gradient(ellipse 110% 85% at 50% 45%, transparent 50%, oklch(0.45 0.03 250 / 0.16)), linear-gradient(180deg, oklch(0.97 0.004 250), oklch(0.92 0.01 245))',
+    'radial-gradient(ellipse 42% 48% at 50% 44%, oklch(1 0 0 / 0.95), oklch(1 0 0 / 0) 72%), radial-gradient(ellipse 55% 60% at 12% 100%, oklch(0.87 0.025 250 / 0.55), transparent 70%), radial-gradient(ellipse 50% 55% at 92% 0%, oklch(0.9 0.018 250 / 0.45), transparent 70%), radial-gradient(ellipse 110% 85% at 50% 45%, transparent 50%, oklch(0.45 0.03 250 / 0.16)), linear-gradient(180deg, oklch(0.97 0.004 250), oklch(0.92 0.01 245))',
   _dark: {
     background:
       'radial-gradient(ellipse 60% 55% at 50% 40%, oklch(1 0 0 / 0.045), transparent 75%), radial-gradient(ellipse 120% 90% at 50% 45%, transparent 50%, oklch(0 0 0 / 0.35)), linear-gradient(180deg, oklch(0.215 0.005 260), oklch(0.18 0.004 260))',
@@ -571,22 +571,17 @@ export const ENTRY = cx(
   }),
 )
 
-/* A company mark is a node on the canvas: a hairline ring around the glyph,
-   no plate. The glyph keeps its hue, pulled toward the ink so it reads on
-   light and dark. */
+/* A company mark is a tile of its hue with the glyph cut out in white, as
+   an app icon is. The mark styles its own tile, so the box only sizes it. */
 export const LOGO = cx(
   'qm-logo',
   css({
     width: '36px',
     height: '36px',
     flexShrink: '0',
-    padding: '7px',
-    borderRadius: '50%',
-    background: 'transparent',
-    boxShadow: 'inset 0 0 0 1px var(--edge-solid)',
-    '& path': { stroke: 'color-mix(in oklch, currentColor, var(--foreground) 45%)' },
-    '&.is-small': { width: '28px', height: '28px', padding: '5px' },
-    '&.is-large': { width: '56px', height: '56px', padding: '12px' },
+    borderRadius: '23%',
+    '&.is-small': { width: '28px', height: '28px' },
+    '&.is-large': { width: '56px', height: '56px' },
   }),
 )
 
@@ -745,7 +740,7 @@ export const LINE = cx(
     },
     '@media (hover: hover) and (pointer: fine)': {
       '&:not([aria-disabled="true"], .is-record):hover:not(:focus-visible)': {
-        transform: 'translateY(-1px)',
+        transform: 'translateY(-2px)',
         boxShadow: 'var(--depth-lifted)',
       },
     },
@@ -1381,8 +1376,8 @@ export const LABEL_SPOT = css({
 
 /* Tiles */
 
-/* A grid of raised cards, as many to a row as fit. Logos stay a swatch grid:
-   each choice is its mark and its name, with no card around it. */
+/* A grid of raised cards, as many to a row as fit. Logos stay a swatch row:
+   each choice is its mark alone, with no card around it. */
 export const GRID = cx(
   'qm-grid',
   css({
@@ -1390,73 +1385,59 @@ export const GRID = cx(
     gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 200px), 1fr))',
     gap: '8px',
     '&:has(.qm-logo)': {
-      gridTemplateColumns: 'repeat(auto-fill, minmax(64px, 1fr))',
-      gap: '4px',
+      gridTemplateColumns: 'repeat(8, minmax(0, 1fr))',
+      gap: 'clamp(10px, 2.2vw, 18px)',
     },
     '&:has(.qm-logo) > .qm-tile': {
-      alignItems: 'center',
-      gap: '8px',
       minHeight: '0',
-      padding: '6px 4px',
-      borderRadius: 'var(--radius-md)',
+      padding: '0',
+      borderRadius: '23%',
       background: 'transparent',
       boxShadow: 'none',
-      textAlign: 'center',
       transform: 'none',
     },
-    '&:has(.qm-logo) > .qm-tile .qm-tile-head': {
-      flexDirection: 'column',
-      alignItems: 'center',
-      gap: '8px',
+    /* The mark is the whole choice: its name stays for screen readers only,
+       and the chosen mark carries the state, so the tick has no job here. */
+    '&:has(.qm-logo) > .qm-tile .qm-tile-name': {
+      position: 'absolute',
+      width: '1px',
+      height: '1px',
+      overflow: 'hidden',
+      clipPath: 'inset(50%)',
+      whiteSpace: 'nowrap',
     },
-    /* The chosen mark carries the state, so the tick has no job here. */
     '&:has(.qm-logo) > .qm-tile .qm-tile-state': { display: 'none' },
     '&:has(.qm-logo) .qm-logo': {
-      width: '40px',
-      height: '40px',
-      padding: '9px',
-      background: 'var(--raise)',
-      boxShadow: 'var(--depth)',
+      width: '100%',
+      height: 'auto',
+      aspectRatio: '1',
+      outline: '2.5px solid transparent',
+      outlineOffset: '3px',
+      transition: 'outline-color 120ms ease-out, transform 160ms var(--ease-out)',
     },
-    '&:has(.qm-logo) > .qm-tile .qm-tile-name': {
-      color: 'var(--muted-foreground)',
-      fontSize: 'var(--type-12)',
-    },
-    /* Chosen: the mark sits pressed in, with a signal dot of light around it. */
-    '&:has(.qm-logo) > .qm-tile.is-on .qm-logo': {
-      background: 'var(--sunk)',
-      boxShadow: 'var(--depth-well), 0 0 0 3px color-mix(in oklab, var(--signal) 55%, transparent)',
-    },
-    '&:has(.qm-logo) > .qm-tile.is-on .qm-tile-name': {
-      color: 'var(--foreground)',
-      fontWeight: 'var(--quorum-font-weights-semibold)',
-    },
+    '&:has(.qm-logo) > .qm-tile.is-on .qm-logo': { outlineColor: 'var(--foreground)' },
     '&:has(.qm-logo) > .qm-tile:focus-visible': {
       outline: 'none',
       background: 'transparent',
       boxShadow: 'none',
-      color: 'var(--foreground)',
+      transform: 'none',
     },
-    '&:has(.qm-logo) > .qm-tile:focus-visible .qm-logo': {
-      background: 'var(--focus-face)',
-      boxShadow: 'var(--focus-edge)',
-    },
-    '&:has(.qm-logo) > .qm-tile:focus-visible .qm-tile-name': { color: 'var(--foreground)' },
+    '&:has(.qm-logo) > .qm-tile:focus-visible .qm-logo': { outlineColor: 'var(--lcd)' },
     '@media (hover: hover) and (pointer: fine)': {
       '&.is-screen > .qm-tile:hover:not(:focus-visible)': {
         transform: 'none',
         background: 'color-mix(in oklab, var(--lcd) 7%, transparent)',
         boxShadow: 'inset 2px 0 0 color-mix(in oklab, var(--lcd) 60%, transparent)',
       },
-      '&:has(.qm-logo) > .qm-tile:hover:not(.is-on, :focus-visible) .qm-logo': {
-        boxShadow: 'var(--depth-lifted)',
-      },
       '&:has(.qm-logo) > .qm-tile:hover:not(:focus-visible)': {
         background: 'transparent',
         boxShadow: 'none',
         transform: 'none',
       },
-      '&:has(.qm-logo) > .qm-tile:hover .qm-tile-name': { color: 'var(--foreground)' },
+      '&:has(.qm-logo) > .qm-tile:hover:not(.is-on, :focus-visible) .qm-logo': {
+        transform: 'translateY(-2px)',
+        outlineColor: 'color-mix(in oklab, var(--foreground) 25%, transparent)',
+      },
     },
   }),
 )
@@ -1486,7 +1467,7 @@ export const TILE = cx(
     '&.is-badge': { cursor: 'default' },
     '@media (hover: hover) and (pointer: fine)': {
       '&:not(.is-badge, .is-locked, .is-on, [aria-disabled="true"]):hover:not(:focus-visible)': {
-        transform: 'translateY(-1px)',
+        transform: 'translateY(-2px)',
         boxShadow: 'var(--depth-lifted)',
       },
     },

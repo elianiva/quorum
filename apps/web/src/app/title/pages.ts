@@ -47,7 +47,8 @@ import { GUIDED_SUMMARY } from '@quorum/simulation/sandbox-summary'
 import { clock, compact } from '@quorum/ui/game/format'
 import { MAX_COMPANY_NAME, nameOr, recent, fileOf, type CompanyFile } from '../../game/saves.ts'
 import { savesOf } from '../../game/saves-machine.ts'
-import { LOGOS, logoOf, type LogoId } from '../../game/logos.ts'
+import { LOGOS } from '../../game/logos.ts'
+import { companyMark } from '../ui/company-mark.ts'
 import { pwaInstalled, pwaInstallable } from '../../game/pwa-machine.ts'
 import { browserFamilyOf, onIos } from '../../platform/pwa.ts'
 import { DISCLAIMER_URL, SOURCE_URL, WIKI_URL } from '../../platform/analytics.ts'
@@ -100,31 +101,6 @@ const wordmark = <Msg>(h: H<Msg>): View.Content<Msg> => {
         ),
       ),
       h.circle.attr('cx', '89').attr('cy', '180').attr('r', '14').children(),
-    )
-}
-
-const companyMark = (
-  logo: LogoId,
-  className: string,
-  h: H<TitleMessage>,
-): View.Content<TitleMessage> => {
-  const def = logoOf(logo)
-  return h.svg
-    .attr('viewBox', '0 0 24 24')
-    .attr('aria-hidden', 'true')
-    .class(className)
-    .style({ color: `oklch(0.8 0.15 ${def.hue})` })
-    .children(
-      ...def.paths.map((d) =>
-        h.path
-          .attr('d', d)
-          .attr('fill', 'none')
-          .attr('stroke', 'currentColor')
-          .attr('stroke-width', '1.9')
-          .attr('stroke-linecap', 'round')
-          .attr('stroke-linejoin', 'round')
-          .children(),
-      ),
     )
 }
 

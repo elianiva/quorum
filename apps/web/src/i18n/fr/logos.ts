@@ -9,4 +9,12 @@ export const logos: Messages['logos'] = {
   cube: 'Cube',
   signal: 'Signal',
   bracket: 'Bracket',
+  mesh: 'Mesh',
+  flame: 'Flame',
+  leaf: 'Leaf',
+  shield: 'Shield',
+  target: 'Target',
+  loop: 'Loop',
+  peak: 'Peak',
+  globe: 'Globe',
 }

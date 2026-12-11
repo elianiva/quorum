@@ -55,7 +55,7 @@ import { ROOM_NAME_LENGTH } from '@/game/names.ts'
 import { RoomPhase } from '@/game/room-machine.ts'
 import { seatOf } from '@/platform/room-socket.ts'
 import { agentRoomId } from '@/game/agent-room.ts'
-import { logoOf, type LogoId } from '@/game/logos.ts'
+import { companyMark } from '@/app/ui/company-mark.ts'
 import { settingsSections, type SettingMessages } from '@/game/settings.ts'
 import { settingsDevice } from '@/app/ui/settings.ts'
 import * as S from '@/game/title-styles.ts'
@@ -750,28 +750,6 @@ export const helpPanel = (h: H<Message>, model: Model): Content => {
     ],
     css({ maxWidth: '1040px' }),
   )
-}
-
-/* The company mark `@/components/company-mark.ts` drew, hand-written for Effect UI. */
-const companyMark = (logo: LogoId, className: string, h: H<Message>): Content => {
-  const def = logoOf(logo)
-  return h.svg
-    .attr('viewBox', '0 0 24 24')
-    .class(className)
-    .attr('aria-hidden', 'true')
-    .style({ color: `oklch(0.8 0.15 ${def.hue})` })
-    .children(
-      ...def.paths.map((d) =>
-        h.path
-          .attr('d', d)
-          .attr('fill', 'none')
-          .attr('stroke', 'currentColor')
-          .attr('stroke-width', '1.9')
-          .attr('stroke-linecap', 'round')
-          .attr('stroke-linejoin', 'round')
-          .children(),
-      ),
-    )
 }
 
 const menuItem = (

@@ -47,6 +47,7 @@ import {
 import {
   CHIPS,
   EYEBROW,
+  EYEBROW_STYLE,
   FIGURE,
   FLOAT,
   PANEL,
@@ -282,13 +283,7 @@ const NATIVE_SELECT_FIELD_WRAPPER = css({
   gap: '1.5',
 })
 
-const NATIVE_SELECT_LABEL = css({
-  paddingInline: '1.5',
-  paddingBlock: '1',
-  fontSize: 'type.12',
-  lineHeight: 'compact',
-  color: 'mutedForeground',
-})
+const NATIVE_SELECT_LABEL = css(EYEBROW_STYLE)
 
 const NATIVE_SELECT_WRAPPER = css({
   '&:has(select[aria-disabled="true"])': { opacity: 0.5 },
@@ -330,7 +325,7 @@ const NATIVE_SELECT = css({
   paddingBlock: '1',
   paddingRight: '8',
   paddingLeft: '2.5',
-  fontSize: 'type.14',
+  fontSize: 'type.12',
   lineHeight: 'fine',
   transitionProperty: 'color, background-color, border-color, text-decoration-color, fill, stroke',
   transitionTimingFunction: 'default',
@@ -379,7 +374,6 @@ const nativeSelect = (
     isDisabled: boolean
     onChange: (value: string) => Message
     className?: string
-    labelClass?: string
     wrapperClass?: string
     options: ReadonlyArray<Child>
   }>,
@@ -397,10 +391,7 @@ const nativeSelect = (
     ? select
     : select.on('change', ({ value }) => config.onChange(value))
   return h.div.class(cx(NATIVE_SELECT_FIELD_WRAPPER, config.wrapperClass)).children(
-    h.label
-      .attr('for', config.id)
-      .class(cx(NATIVE_SELECT_LABEL, config.labelClass))
-      .children(config.label),
+    h.label.attr('for', config.id).class(NATIVE_SELECT_LABEL).children(config.label),
     h.div
       .class(NATIVE_SELECT_WRAPPER)
       .attr('data-slot', 'native-select-wrapper')
@@ -869,15 +860,15 @@ const leverList = (model: Model, h: H<Message>): Child => {
                     onClick: Message.LeverStepped({ kind, direction: -1 }),
                     isDisabled: step <= 0,
                     variant: 'outline',
-                    size: 'icon-xs',
+                    size: 'icon-sm',
                     attributes: { 'aria-label': t.levers.takeOff },
                   },
                   icon(
                     h,
                     Minus,
                     css({
-                      width: '3',
-                      height: '3',
+                      width: '3.5',
+                      height: '3.5',
                     }),
                   ),
                 ),
@@ -886,9 +877,9 @@ const leverList = (model: Model, h: H<Message>): Child => {
                     cx(
                       FIGURE,
                       css({
-                        width: '6',
+                        width: '14',
                         textAlign: 'center',
-                        fontSize: 'type.11',
+                        fontSize: 'type.13',
                       }),
                     ),
                   )
@@ -899,15 +890,15 @@ const leverList = (model: Model, h: H<Message>): Child => {
                     onClick: Message.LeverStepped({ kind, direction: 1 }),
                     isDisabled: leverRefusal(game, kind) !== null,
                     variant: 'outline',
-                    size: 'icon-xs',
+                    size: 'icon-sm',
                     attributes: { 'aria-label': t.levers.set },
                   },
                   icon(
                     h,
                     Plus,
                     css({
-                      width: '3',
-                      height: '3',
+                      width: '3.5',
+                      height: '3.5',
                     }),
                   ),
                 ),
@@ -1089,18 +1080,13 @@ const controlsBody = (model: Model, h: H<Message>): Content => {
           display: 'flex',
           flexDirection: 'row',
           alignItems: 'center',
-          gap: '1.5',
-          '& > div': { flex: '1 1 0%' },
-        }),
-        labelClass: cx(
-          EYEBROW,
-          css({
-            marginRight: 'auto',
-            padding: '0',
-          }),
-        ),
-        className: css({
-          fontSize: 'type.11-5',
+          gap: '3',
+          /* As wide as the steppers above, so every control ends on one column. */
+          '& > div': {
+            width:
+              'calc(var(--quorum-sizes-7) * 2 + var(--quorum-sizes-14) + var(--quorum-spacing-1\\.5) * 2)',
+          },
+          '& > label': { marginRight: 'auto' },
         }),
         options: [
           nativeSelectOption(h, { value: '', label: t.sandbox.none }),
@@ -1112,8 +1098,23 @@ const controlsBody = (model: Model, h: H<Message>): Content => {
       h.div
         .class(
           css({
-            display: 'flex',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
             gap: '1.5',
+            position: 'relative',
+            paddingTop: '2.5',
+            /* The buttons' own padding would push their icons past the labels above, so the grid
+               reaches into the panel's padding, and its rule stays within the column. */
+            marginInline: '-2.5',
+            _before: {
+              content: '""',
+              position: 'absolute',
+              top: '0',
+              insetInline: '2.5',
+              borderTopWidth: '1px',
+              borderTopStyle: 'dashed',
+              borderColor: 'hairline',
+            },
           }),
         )
         .children(
@@ -1124,7 +1125,8 @@ const controlsBody = (model: Model, h: H<Message>): Content => {
               variant: 'ghost',
               size: 'sm',
               className: css({
-                flex: '1 1 0%',
+                justifyContent: 'flex-start',
+                paddingInline: '2',
                 color: 'mutedForeground',
               }),
               attributes: { title: t.sandbox.loadACrowdedDesignToTest },
@@ -1148,7 +1150,8 @@ const controlsBody = (model: Model, h: H<Message>): Content => {
               variant: 'ghost',
               size: 'sm',
               className: css({
-                flex: '1 1 0%',
+                justifyContent: 'flex-start',
+                paddingInline: '2',
                 color: 'mutedForeground',
               }),
               attributes: { title: t.sandbox.loadA61NodeDesignTo },
@@ -1165,15 +1168,6 @@ const controlsBody = (model: Model, h: H<Message>): Content => {
               t.sandbox.bigBoard,
             ],
           ),
-        ),
-      h.div
-        .class(
-          css({
-            display: 'flex',
-            gap: '1.5',
-          }),
-        )
-        .children(
           button(
             h,
             {
@@ -1181,7 +1175,8 @@ const controlsBody = (model: Model, h: H<Message>): Content => {
               variant: 'ghost',
               size: 'sm',
               className: css({
-                flex: '1 1 0%',
+                justifyContent: 'flex-start',
+                paddingInline: '2',
                 color: 'mutedForeground',
               }),
             },
@@ -1205,7 +1200,8 @@ const controlsBody = (model: Model, h: H<Message>): Content => {
                   variant: 'ghost',
                   size: 'sm',
                   className: css({
-                    flex: '1 1 0%',
+                    justifyContent: 'flex-start',
+                    paddingInline: '2',
                     color: 'mutedForeground',
                   }),
                   attributes: { title: t.sandbox.copyTheCompanyDesignOntoThis },

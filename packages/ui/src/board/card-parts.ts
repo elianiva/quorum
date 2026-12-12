@@ -4,7 +4,9 @@ import { type Game, type GameNode } from '@quorum/simulation/state'
 import { CARD_W, HEAD, INSET, KEY_H, keyTop, layoutOf, type Pt } from './geometry.ts'
 import { footerOf } from './card.ts'
 import { type Palette, mix, gradient, radial } from './palette.ts'
-import { badgeShape, inset, silhouette } from './shapes.ts'
+import { BADGE_R, BADGE_X, BADGE_Y, badgeShape, inset, outline } from './shapes.ts'
+
+export { BADGE_R, BADGE_X, BADGE_Y }
 
 export const footerRect = (type: ComponentId) => ({
   x: INSET,
@@ -13,13 +15,11 @@ export const footerRect = (type: ComponentId) => ({
   h: KEY_H,
 })
 
-export const BADGE_X = 22
-export const BADGE_Y = 18
-export const BADGE_R = 15.5
 export const TITLE_X = 47
 
-/* The tinted glass window the name sits behind, between the key and the card's right edge. */
-const WINDOW = { x: 30, y: 6, w: CARD_W - 37, h: 24, r: 8 }
+/* The tinted glass window the name sits behind. Its square left end starts at the badge's
+   centre, so the glass runs into the badge with no visible end. */
+const WINDOW = { x: BADGE_X, y: 6, w: CARD_W - 7 - BADGE_X, h: 24, r: 8 }
 export const WINDOW_RIGHT = WINDOW.x + WINDOW.w
 /* How far the window sits inside the card's edge, so its corners nest in the card's own. */
 const WINDOW_BY = 6.5
@@ -46,24 +46,26 @@ export const medallion = (
 ): void => {
   const dark = isDark(colors)
   const { x, y, w, h, r } = WINDOW
-  inset(g, group, x, y, w, h, WINDOW_BY).fill(
+  inset(g, group, x, y, w, h, WINDOW_BY, true).fill(
     dark
       ? gradient(mix(tone, 0x000000, 0.66), mix(tone, 0x000000, 0.52))
       : gradient(mix(tone, 0xffffff, 0.66), mix(tone, 0xffffff, 0.78)),
   )
   const by = WINDOW_BY + 1
-  silhouette(g, group, x + 1 - by, y + 1 - by, w - 2 + by * 2, h * 0.46 + by, -by, true, 3).fill({
-    color: 0xffffff,
-    alpha: dark ? 0.05 : 0.35,
-  })
-  inset(g, group, x, y, w, h, WINDOW_BY).stroke({
+  outline(g, group, x + 1 - by, y + 1 - by, w - 2 + by * 2, h * 0.46 + by, -by, true, 3, true).fill(
+    {
+      color: 0xffffff,
+      alpha: dark ? 0.05 : 0.35,
+    },
+  )
+  inset(g, group, x, y, w, h, WINDOW_BY, true).stroke({
     color: dark ? 0x000000 : mix(tone, 0x000000, 0.4),
     width: 1,
     alignment: 1,
     alpha: dark ? 0.4 : 0.3,
   })
   if (!dark)
-    g.moveTo(x + r, y + h + 0.5)
+    g.moveTo(x, y + h + 0.5)
       .lineTo(x + w - r, y + h + 0.5)
       .stroke({ color: 0xffffff, width: 1, alpha: 0.9 })
 
@@ -84,7 +86,7 @@ export const medallion = (
 
 /* A machined groove under the header, the same material above and below. */
 export const headerBand = (g: Graphics, colors: Palette): void => {
-  g.moveTo(20, 0.5)
+  g.moveTo(46, 0.5)
     .lineTo(CARD_W - 20, 0.5)
     .stroke({ color: 0xffffff, width: 1, alpha: isDark(colors) ? 0.1 : 0.55 })
   g.moveTo(0, HEAD).lineTo(CARD_W, HEAD).stroke({ color: colors.shade, width: 1, alpha: 0.16 })

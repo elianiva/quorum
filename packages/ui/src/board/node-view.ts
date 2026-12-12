@@ -242,7 +242,7 @@ export class NodeView {
       width: 1.5,
       alignment: 1,
     })
-    const ring = BADGE_R + 9
+    const ring = BADGE_R + 3
     this.chip.circle(BADGE_X, BADGE_Y, ring).stroke({ color: colors.well, width: 3 })
     if (load > 0)
       this.chip
@@ -707,8 +707,8 @@ export class NodeView {
       this.medal.clear()
       medallion(this.medal, group, badgeTone, colors, node.life._tag !== 'Stopped')
       if (status !== colors.border) {
-        const sx = BADGE_X + 11
-        const sy = BADGE_Y + 10
+        const sx = BADGE_X + 13
+        const sy = BADGE_Y + 12
         this.medal.circle(sx, sy, 6).fill(colors.card)
         if (own.status === 'ok') this.medal.circle(sx, sy, 3.5).fill(status)
         else if (own.status === 'warn')

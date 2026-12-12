@@ -137,6 +137,8 @@ const TOP = css({
   '@media (min-width: 640px) and (min-height: 500px)': {
     /* On one surface the modules need no gap; their own padding already parts them. */
     '& > div:first-child:not([data-frame-row]) > div': { gap: '0' },
+    /* A module's own sheen would show its rounded card on the dark frame. */
+    '& > div:first-child:not([data-frame-row]) > div > *': { backgroundImage: 'none' },
     '& > :first-child:not([data-frame-row])': {
       top: 'var(--frame-inset)',
       left: 'var(--frame-inset)',
@@ -299,7 +301,7 @@ const BASE = css({
   alignItems: 'center',
   '&:empty': { display: 'none' },
   '@media (min-width: 640px) and (min-height: 500px)': {
-    '& > *': { borderBottomLeftRadius: '0', borderBottomRightRadius: '0' },
+    '& > *': { borderBottomLeftRadius: '0', borderBottomRightRadius: '0', backgroundImage: 'none' },
     _before: {
       content: '""',
       position: 'absolute',
@@ -336,6 +338,9 @@ const INBOX = css({
   pointerEvents: 'auto',
   '&:empty': { display: 'none' },
   '& > button': { position: 'static', borderRadius: 'var(--frame-radius) 0 0 0' },
+  '@media (min-width: 640px) and (min-height: 500px)': {
+    '& > button': { backgroundImage: 'none' },
+  },
   _before: {
     content: '""',
     position: 'absolute',

@@ -9,6 +9,18 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Friday, 11 December 2026
+
+### Changed
+
+- Give the glass window the card's own corners and drop its inner top line ([85a3e2a](https://github.com/elianiva/quorum/commit/85a3e2a63618050255243b1e8974779b69dda4b3))
+- Give node cards a tinted glass header and a lit keycap badge ([4ff3707](https://github.com/elianiva/quorum/commit/4ff3707033d862a94f3cc065fe6dafe7e48e5f17))
+- Add the changelog entry for 2026-12-10 ([82ef4e8](https://github.com/elianiva/quorum/commit/82ef4e88ee810bfe771209cde09cc65c119c9e36))
+- Compute the Legacy multiplier from the Venture and Mutators only ([58c2e04](https://github.com/elianiva/quorum/commit/58c2e046c5ed008d9ed4ab0ff3edfa4c66d4e35b))
+- Let the founder pick the founding language and rebalance the economy ([ce60676](https://github.com/elianiva/quorum/commit/ce606769e01a03c0deb90f2a522f4bdf67e9fa9e))
+- Give the board the same lit shell as the homepage ([c6e564e](https://github.com/elianiva/quorum/commit/c6e564e3c870d01fcf5968acee6d24b52be11797))
+- Redraw company logos as glossy app icons and add eight more ([eabfaf4](https://github.com/elianiva/quorum/commit/eabfaf49c5169fb3aa5555725bd4c9f50cfa07fd))
+
 ## Thursday, 10 December 2026
 
 ### Changed
@@ -66,12 +78,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 - Model Links, scaling, and data tiers, and fix the bugs the models found ([e720655](https://github.com/elianiva/quorum/commit/e7206552ca47e358a6968463def97d7e6c404d6d))
 - Check the state machines with spock instead of TLA+ and everystate ([1166099](https://github.com/elianiva/quorum/commit/116609954335de8ba8c3e4f28fd3e41787a99daf))
 - Add the changelog entry for 2026-12-04 ([fa135f4](https://github.com/elianiva/quorum/commit/fa135f4b4331ab5cddd10ee338c6a667de52e9f2))
-
-## Friday, 4 December 2026
-
-### Changed
-
-- Found a Company in one click from the first-run title ([eb2ce36](https://github.com/elianiva/quorum/commit/eb2ce36bb33cf43aef4b67bf5acdd6f87beaa66f))
-- Name the Research when Users cannot reach a second host yet ([0ffbf67](https://github.com/elianiva/quorum/commit/0ffbf67681cc37d053003e7cc9065e63358bac08))
-- Start analytics, Sentry, the app badge, and seat presence in the Effect UI app ([c8ff88f](https://github.com/elianiva/quorum/commit/c8ff88f15e1be76125a4a464271946c0ec597e94))
-- Add the changelog entry for 2026-12-03 ([4a6b67c](https://github.com/elianiva/quorum/commit/4a6b67cb481f70dffc6d7a72adf3fa54d35a006e))

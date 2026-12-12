@@ -9,6 +9,18 @@ toc: top
 
 Every day that changed Quorum, newest first. The [changelog](/about/changelog) shows only the latest days.
 
+## Friday, 11 December 2026
+
+### Changed
+
+- Give the glass window the card's own corners and drop its inner top line ([85a3e2a](https://github.com/elianiva/quorum/commit/85a3e2a63618050255243b1e8974779b69dda4b3))
+- Give node cards a tinted glass header and a lit keycap badge ([4ff3707](https://github.com/elianiva/quorum/commit/4ff3707033d862a94f3cc065fe6dafe7e48e5f17))
+- Add the changelog entry for 2026-12-10 ([82ef4e8](https://github.com/elianiva/quorum/commit/82ef4e88ee810bfe771209cde09cc65c119c9e36))
+- Compute the Legacy multiplier from the Venture and Mutators only ([58c2e04](https://github.com/elianiva/quorum/commit/58c2e046c5ed008d9ed4ab0ff3edfa4c66d4e35b))
+- Let the founder pick the founding language and rebalance the economy ([ce60676](https://github.com/elianiva/quorum/commit/ce606769e01a03c0deb90f2a522f4bdf67e9fa9e))
+- Give the board the same lit shell as the homepage ([c6e564e](https://github.com/elianiva/quorum/commit/c6e564e3c870d01fcf5968acee6d24b52be11797))
+- Redraw company logos as glossy app icons and add eight more ([eabfaf4](https://github.com/elianiva/quorum/commit/eabfaf49c5169fb3aa5555725bd4c9f50cfa07fd))
+
 ## Thursday, 10 December 2026
 
 ### Changed

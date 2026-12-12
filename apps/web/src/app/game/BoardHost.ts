@@ -64,6 +64,13 @@ const BOARD_HOST = cx(
     inset: '0',
     '&[data-board-unavailable="webgl"] [data-unavailable="error"]': { display: 'none' },
     '&[data-board-unavailable="error"] [data-unavailable="webgl"]': { display: 'none' },
+    /* In play the board is the window inside the frame. A phone keeps it edge to edge. */
+    '[data-framed] > &': {
+      inset: 'var(--frame-inset)',
+      borderRadius: 'var(--frame-radius)',
+      overflow: 'hidden',
+      _compact: { inset: '0', borderRadius: '0' },
+    },
   }),
 )
 

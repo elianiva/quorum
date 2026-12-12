@@ -24,13 +24,12 @@ import { isExited } from '../../game/company-machine.ts'
 import { freshBoard, sync } from '../../game/update/shared.ts'
 import { Option } from 'effect'
 import { dockItems } from '../../game/reveal.ts'
-import { activeIncident } from '@quorum/simulation/state'
 import { boardHost } from './BoardHost.ts'
 import { dock } from './Dock.ts'
 import * as Legacy from './Legacy.ts'
 import { challengeBar, challengeHud, challengePanel } from './Challenge.ts'
 import { objectiveBar, passedPanel, sandboxHud } from './Sandbox.ts'
-import { inboxButton, inboxPanel, mailQueueRow, peek, unreadCount } from './Inbox.ts'
+import { inboxButton, inboxPanel, peek, unreadCount } from './Inbox.ts'
 import { nodeList } from './NodeList.ts'
 import { alertsNotice, incidentNotice, researchOffer } from './Notices.ts'
 import { commandPalette } from './Palette.ts'
@@ -91,10 +90,84 @@ const STAGE = css({
   backgroundColor: 'canvas',
   color: 'foreground',
   userSelect: 'none',
+  '&[data-framed]': {
+    '--frame-inset': '12px',
+    '--frame-radius': 'var(--quorum-radii-2xl)',
+    backgroundColor: 'card',
+    _compact: { backgroundColor: 'canvas' },
+  },
+})
+
+/* The frame around the board and the panels on its edge are one surface. Each
+   panel stands on the window's edge with square corners where it meets the
+   frame and a fillet on either side of the join, the panels drop their own card
+   shadows, and one shadow traces the outline of the whole layer onto the board.
+   Fillets are the frame's colour cut by a circle as wide as the window's corner. */
+const FRAME = css({
+  pointerEvents: 'none',
+  position: 'absolute',
+  inset: '0',
+  zIndex: '20',
+  '--quorum-shadows-card': 'none',
+  '--quorum-shadows-float': 'none',
+  filter:
+    'drop-shadow(0 0 0.5px oklch(0.26 0.01 260 / 0.4)) drop-shadow(0 3px 8px oklch(0.26 0.01 260 / 0.1))',
+  _dark: {
+    filter: 'drop-shadow(0 0 0.5px oklch(0 0 0 / 0.9)) drop-shadow(0 3px 10px oklch(0 0 0 / 0.45))',
+  },
+  _compact: {
+    display: 'contents',
+    '--quorum-shadows-card': 'inherit',
+    '--quorum-shadows-float': 'inherit',
+  },
+})
+
+/* The frame itself: a ring of the panel surface around the board's window. */
+const RIM = css({
+  position: 'absolute',
+  inset: 'var(--frame-inset)',
+  borderRadius: 'var(--frame-radius)',
+  boxShadow: '0 0 0 calc(var(--frame-inset) + 32px) var(--card)',
+  _compact: { display: 'none' },
 })
 
 const TOP = css({
   display: 'contents',
+  /* The HUD hangs from the frame's top-left corner as one column, its modules on one surface. */
+  '@media (min-width: 640px) and (min-height: 500px)': {
+    /* On one surface the modules need no gap; their own padding already parts them. */
+    '& > div:first-child:not([data-frame-row]) > div': { gap: '0' },
+    '& > :first-child:not([data-frame-row])': {
+      top: 'var(--frame-inset)',
+      left: 'var(--frame-inset)',
+      pointerEvents: 'auto',
+      borderRadius: '0 0 var(--frame-radius) 0',
+      backgroundColor: 'card',
+      backgroundImage: 'none',
+      _before: {
+        content: '""',
+        position: 'absolute',
+        top: '-1px',
+        left: 'calc(100% - 1px)',
+        width: 'calc(var(--frame-radius) + 1px)',
+        height: 'calc(var(--frame-radius) + 1px)',
+        pointerEvents: 'none',
+        background:
+          'radial-gradient(circle at 100% 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+      },
+      _after: {
+        content: '""',
+        position: 'absolute',
+        top: 'calc(100% - 1px)',
+        left: '-1px',
+        width: 'calc(var(--frame-radius) + 1px)',
+        height: 'calc(var(--frame-radius) + 1px)',
+        pointerEvents: 'none',
+        background:
+          'radial-gradient(circle at 100% 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+      },
+    },
+  },
   _compact: {
     pointerEvents: 'none',
     position: 'absolute',
@@ -116,12 +189,42 @@ const TOP = css({
 const TOP_ROW = css({
   pointerEvents: 'none',
   position: 'absolute',
-  top: '3',
-  right: '3',
+  top: 'var(--frame-inset)',
+  right: 'var(--frame-inset)',
   zIndex: '20',
   display: 'flex',
   alignItems: 'flex-start',
   gap: '3',
+  /* The toolbar hangs from the frame's top-right corner. */
+  '@media (min-width: 640px) and (min-height: 500px)': {
+    '& > :last-child': {
+      position: 'relative',
+      borderRadius: '0 0 0 var(--frame-radius)',
+      backgroundImage: 'none',
+      _before: {
+        content: '""',
+        position: 'absolute',
+        top: '-1px',
+        right: 'calc(100% - 1px)',
+        width: 'calc(var(--frame-radius) + 1px)',
+        height: 'calc(var(--frame-radius) + 1px)',
+        pointerEvents: 'none',
+        background:
+          'radial-gradient(circle at 0 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+      },
+      _after: {
+        content: '""',
+        position: 'absolute',
+        top: 'calc(100% - 1px)',
+        right: '-1px',
+        width: 'calc(var(--frame-radius) + 1px)',
+        height: 'calc(var(--frame-radius) + 1px)',
+        pointerEvents: 'none',
+        background:
+          'radial-gradient(circle at 0 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+      },
+    },
+  },
   _compact: { display: 'contents' },
 })
 
@@ -132,13 +235,45 @@ const LANE = css({
   flexDirection: 'column',
   alignItems: 'center',
   gap: '2',
+  /* The first card in the lane hangs from the frame's top edge; the notices under it float. */
+  '@media (min-width: 640px) and (min-height: 500px)': {
+    '& > :first-child': {
+      position: 'relative',
+      overflow: 'visible',
+      borderTopLeftRadius: '0',
+      borderTopRightRadius: '0',
+      backgroundImage: 'none',
+      _before: {
+        content: '""',
+        position: 'absolute',
+        top: '-1px',
+        right: 'calc(100% - 1px)',
+        width: 'calc(var(--frame-radius) + 1px)',
+        height: 'calc(var(--frame-radius) + 1px)',
+        pointerEvents: 'none',
+        background:
+          'radial-gradient(circle at 0 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+      },
+      _after: {
+        content: '""',
+        position: 'absolute',
+        top: '-1px',
+        left: 'calc(100% - 1px)',
+        width: 'calc(var(--frame-radius) + 1px)',
+        height: 'calc(var(--frame-radius) + 1px)',
+        pointerEvents: 'none',
+        background:
+          'radial-gradient(circle at 100% 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+      },
+    },
+  },
   _compact: { alignItems: 'stretch', gap: '1.5' },
 })
 
 const BOTTOM = css({
   pointerEvents: 'none',
   position: 'absolute',
-  bottom: '3',
+  bottom: 'var(--frame-inset)',
   left: '50%',
   zIndex: '20',
   display: 'flex',
@@ -153,6 +288,77 @@ const BOTTOM = css({
     translate: '0 0',
     alignItems: 'stretch',
   },
+})
+
+/* The dock, or the bar that stands in for it, stands on the frame's bottom edge. The fillets
+   live on this slot because a morphing panel clips what it draws outside itself while it resizes. */
+const BASE = css({
+  position: 'relative',
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  '&:empty': { display: 'none' },
+  '@media (min-width: 640px) and (min-height: 500px)': {
+    '& > *': { borderBottomLeftRadius: '0', borderBottomRightRadius: '0' },
+    _before: {
+      content: '""',
+      position: 'absolute',
+      bottom: '-1px',
+      right: 'calc(100% - 1px)',
+      width: 'calc(var(--frame-radius) + 1px)',
+      height: 'calc(var(--frame-radius) + 1px)',
+      pointerEvents: 'none',
+      background:
+        'radial-gradient(circle at 0 0, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+    },
+    _after: {
+      content: '""',
+      position: 'absolute',
+      bottom: '-1px',
+      left: 'calc(100% - 1px)',
+      width: 'calc(var(--frame-radius) + 1px)',
+      height: 'calc(var(--frame-radius) + 1px)',
+      pointerEvents: 'none',
+      background:
+        'radial-gradient(circle at 100% 0, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+    },
+  },
+  _compact: { display: 'contents' },
+})
+
+/* The inbox sits in the frame's bottom-right corner. The fillets live on this slot because the
+   button draws its own ring when mail waits. */
+const INBOX = css({
+  position: 'absolute',
+  right: 'var(--frame-inset)',
+  bottom: 'var(--frame-inset)',
+  zIndex: '20',
+  pointerEvents: 'auto',
+  '&:empty': { display: 'none' },
+  '& > button': { position: 'static', borderRadius: 'var(--frame-radius) 0 0 0' },
+  _before: {
+    content: '""',
+    position: 'absolute',
+    bottom: 'calc(100% - 1px)',
+    right: '-1px',
+    width: 'calc(var(--frame-radius) + 1px)',
+    height: 'calc(var(--frame-radius) + 1px)',
+    pointerEvents: 'none',
+    background:
+      'radial-gradient(circle at 0 0, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+  },
+  _after: {
+    content: '""',
+    position: 'absolute',
+    bottom: '-1px',
+    right: 'calc(100% - 1px)',
+    width: 'calc(var(--frame-radius) + 1px)',
+    height: 'calc(var(--frame-radius) + 1px)',
+    pointerEvents: 'none',
+    background:
+      'radial-gradient(circle at 0 0, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+  },
+  _compact: { display: 'contents' },
 })
 
 const pageSubscriptions = [
@@ -307,90 +513,107 @@ export const CompanyPage = Html.component({
       return h.div
         .class(STAGE)
         .children(nodeList(h, model, ledger), boardHost(h, model), screenshotExit(h))
-    return h.div.class(STAGE).children(
-      nodeList(h, model, ledger),
-      boardHost(h, model),
-      h.div.class(TOP).children(
-        challenge !== null
-          ? challengeHud(h, model, ledger)
-          : sandbox !== null
-            ? sandboxHud(h, model, ledger)
-            : hud(h, model, ledger),
-        h.div
-          .class(TOP_ROW)
-          .style({ left: `calc(${hudWidth + 24}px * var(--type-scale))` })
-          .children(
+    return h.div
+      .class(STAGE)
+      .attr('data-framed', '')
+      .children(
+        nodeList(h, model, ledger),
+        boardHost(h, model),
+        h.div.class(FRAME).children(
+          h.div.class(RIM),
+          h.div.class(TOP).children(
+            challenge !== null
+              ? challengeHud(h, model, ledger)
+              : sandbox !== null
+                ? sandboxHud(h, model, ledger)
+                : hud(h, model, ledger),
             h.div
-              .attr('data-flip', 'notice')
-              .class(LANE)
+              .class(TOP_ROW)
+              .attr('data-frame-row', '')
+              .style({
+                left: `calc(${hudWidth}px * var(--type-scale) + var(--frame-inset) + 12px)`,
+              })
               .children(
-                regionTabs(h, model),
-                challenge !== null
-                  ? challengeBar(h, model)
-                  : sandbox !== null
-                    ? objectiveBar(h, model)
-                    : firstStepsBar(h, model),
-                incidentNotice(h, model),
-                activeIncident(model.board.game) !== null ? null : mailQueueRow(h, model),
-                alertsNotice(h, model),
+                h.div
+                  .attr('data-flip', 'notice')
+                  .class(LANE)
+                  .children(
+                    regionTabs(h, model),
+                    challenge !== null
+                      ? challengeBar(h, model)
+                      : sandbox !== null
+                        ? objectiveBar(h, model)
+                        : firstStepsBar(h, model),
+                    incidentNotice(h, model),
+                    alertsNotice(h, model),
+                  ),
+                toolbar(h, model),
               ),
-            toolbar(h, model),
           ),
-      ),
-      h.div
-        .attr('data-flip', 'gesture')
-        .class(BOTTOM)
-        .children(
-          changeBar(h, model, cx('enter-pop', css({ _compact: { display: 'none' } }))),
           h.div
-            .class(css({ display: 'none', _compact: { display: 'contents' } }))
-            .children(phoneOffer(h, model)),
-          confirmSellOf(model.board) !== null
-            ? Legacy.sellBar(h, model)
-            : model.board.selection.length > 0
-              ? Legacy.selectionBar(h, model)
-              : stampedClip(model)
-                ? Legacy.stampBar(h, model)
-                : dock(h, model),
+            .attr('data-flip', 'gesture')
+            .class(BOTTOM)
+            .children(
+              changeBar(h, model, cx('enter-pop', css({ _compact: { display: 'none' } }))),
+              h.div
+                .class(css({ display: 'none', _compact: { display: 'contents' } }))
+                .children(phoneOffer(h, model)),
+              h.div
+                .class(BASE)
+                .children(
+                  confirmSellOf(model.board) !== null
+                    ? Legacy.sellBar(h, model)
+                    : model.board.selection.length > 0
+                      ? Legacy.selectionBar(h, model)
+                      : stampedClip(model)
+                        ? Legacy.stampBar(h, model)
+                        : dock(h, model),
+                ),
+            ),
+          h.div
+            .class(INBOX)
+            .children(
+              challenge !== null ||
+                model.board.game.nodes.some((node) => node.id === model.board.selected)
+                ? null
+                : inboxButton(h, model),
+            ),
         ),
-      inspector(h, model, ledger),
-      tradeoffCard(h, model),
-      model.panel === 'research' ? researchPanel(h, model) : null,
-      model.panel === 'team' ? teamPanel(h, model) : null,
-      model.panel === 'exit' ? Legacy.exitPanel(h, model) : null,
-      model.panel === 'help' ? helpPanel(h, model) : null,
-      model.panel === 'menu' ? menuPanel(h, model) : null,
-      model.panel === 'room' ? roomPanel(h, model) : null,
-      model.panel === 'settings' ? settingsPanel(h, model) : null,
-      model.panel === 'inbox' ? inboxPanel(h, model) : null,
-      model.panel === 'dashboard' ? dashboardPanel(h, model, ledger) : null,
-      model.panel === 'churn' ? churnPanel(h, model) : null,
-      model.panel === 'cost' ? costPanel(h, model) : null,
-      model.panel === 'mirror' ? mirrorPanel(h, model) : null,
-      model.panel === 'vitals' ? vitalsPanel(h, model, ledger) : null,
-      model.panel === 'shop' ? Shop(h, model) : null,
-      model.panel === 'offer' ? offerPanel(h, model) : null,
-      model.panel === 'era' ? eraPanel(h, model) : null,
-      model.panel === 'end' ? endPanel(h, model) : null,
-      model.panel === 'story' ? storyPanel(h, model) : null,
-      model.panel === 'dev' ? devPanel(h, model) : null,
-      model.panel === 'passed' ? passedPanel(h, model) : null,
-      model.panel === 'challenge' ? challengePanel(h, model) : null,
-      h.div
-        .class(css({ display: 'contents', _compact: { display: 'none' } }))
-        .children(peek(h, model), researchOffer(h, model)),
-      challenge !== null || model.board.game.nodes.some((node) => node.id === model.board.selected)
-        ? null
-        : inboxButton(h, model),
-      commandPalette(h, model),
-      toast(
-        h,
-        model.toast,
-        model.panel !== 'none' && !model.board.screenshot,
-        model.board.buildGroup === null
-          ? 0
-          : dockItems(model.board.game, model.board.buildGroup).length,
-      ),
-    )
+        inspector(h, model, ledger),
+        tradeoffCard(h, model),
+        model.panel === 'research' ? researchPanel(h, model) : null,
+        model.panel === 'team' ? teamPanel(h, model) : null,
+        model.panel === 'exit' ? Legacy.exitPanel(h, model) : null,
+        model.panel === 'help' ? helpPanel(h, model) : null,
+        model.panel === 'menu' ? menuPanel(h, model) : null,
+        model.panel === 'room' ? roomPanel(h, model) : null,
+        model.panel === 'settings' ? settingsPanel(h, model) : null,
+        model.panel === 'inbox' ? inboxPanel(h, model) : null,
+        model.panel === 'dashboard' ? dashboardPanel(h, model, ledger) : null,
+        model.panel === 'churn' ? churnPanel(h, model) : null,
+        model.panel === 'cost' ? costPanel(h, model) : null,
+        model.panel === 'mirror' ? mirrorPanel(h, model) : null,
+        model.panel === 'vitals' ? vitalsPanel(h, model, ledger) : null,
+        model.panel === 'shop' ? Shop(h, model) : null,
+        model.panel === 'offer' ? offerPanel(h, model) : null,
+        model.panel === 'era' ? eraPanel(h, model) : null,
+        model.panel === 'end' ? endPanel(h, model) : null,
+        model.panel === 'story' ? storyPanel(h, model) : null,
+        model.panel === 'dev' ? devPanel(h, model) : null,
+        model.panel === 'passed' ? passedPanel(h, model) : null,
+        model.panel === 'challenge' ? challengePanel(h, model) : null,
+        h.div
+          .class(css({ display: 'contents', _compact: { display: 'none' } }))
+          .children(peek(h, model), researchOffer(h, model)),
+        commandPalette(h, model),
+        toast(
+          h,
+          model.toast,
+          model.panel !== 'none' && !model.board.screenshot,
+          model.board.buildGroup === null
+            ? 0
+            : dockItems(model.board.game, model.board.buildGroup).length,
+        ),
+      )
   },
 })

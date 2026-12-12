@@ -772,7 +772,8 @@ const insightCard = (h: H<Message>, model: Model, ledger: Ledger): Content => {
             display: 'flex',
             flexDirection: 'column',
             gap: '2',
-            padding: '2.5',
+            padding: '1.5',
+            paddingTop: '2.5',
             _compact: {
               pointerEvents: 'auto',
               padding: '2',
@@ -784,12 +785,15 @@ const insightCard = (h: H<Message>, model: Model, ledger: Ledger): Content => {
       ),
     )
     .children(
+      /* The title row sits a step inside the well, so its text lines up with the rows below. */
       h.div
         .class(
           css({
             display: 'flex',
             alignItems: 'center',
             gap: '1',
+            paddingInline: '1',
+            _compact: { paddingInline: '0' },
           }),
         )
         .children(
@@ -1014,9 +1018,9 @@ const funding = (h: H<Message>, model: Model): Content => {
       css({
         display: 'flex',
         flexDirection: 'column',
-        gap: '1.5',
+        gap: '1',
         paddingInline: '2.5',
-        paddingTop: '1.5',
+        paddingTop: '0.5',
         paddingBottom: '2',
         _compact: {
           paddingBottom: '1',

@@ -330,6 +330,7 @@ export class BoardController {
     this.chevrons.init(this.app.renderer)
     this.packets.init(this.app.renderer)
     this.cardArt.init(this.app.renderer)
+    this.cardArt.bake(palette())
     this.wires.addChild(this.bodies, this.chevrons.root, this.portals, this.splitters)
     this.boxLayer.addChild(this.boxes, this.replication, this.boxNames)
     this.boxLayer.isRenderGroup = true
@@ -423,8 +424,11 @@ export class BoardController {
   }
 
   repaint(): void {
-    for (const view of this.views.values()) view.root.destroy({ children: true })
+    for (const view of [...this.views.values(), ...this.leaving])
+      view.root.destroy({ children: true })
     this.views.clear()
+    this.leaving = []
+    if (this.started) this.cardArt.bake(palette())
     this.ghostType = null
     if (this.state) this.draw(this.state)
   }

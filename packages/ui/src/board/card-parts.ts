@@ -147,23 +147,6 @@ export const recess = (
 
 export const pipsWidth = (total: number): number => total * (total > 5 ? 5.5 : 7) - 2
 
-export const pips = (
-  g: Graphics,
-  x: number,
-  y: number,
-  filled: number,
-  total: number,
-  on: number,
-  off: number,
-): void => {
-  const w = total > 5 ? 3.5 : 5
-  const step = w + 2
-  for (let index = 0; index < total; index += 1) {
-    const at = x + index * step
-    g.poly([at + 2, y, at + w + 2, y, at + w, y + 9, at, y + 9]).fill(index < filled ? on : off)
-  }
-}
-
 export const inFooter = (node: GameNode, point: Pt): boolean => {
   if (!layoutOf(node.type).footer) return false
   const rect = footerRect(node.type)

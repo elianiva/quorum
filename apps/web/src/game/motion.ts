@@ -45,10 +45,19 @@ const morph = (element: HTMLElement): void => {
     ...(width ? { width: `${size.width}px` } : {}),
     ...(height ? { height: `${size.height}px` } : {}),
   })
-  morphs.set(
-    element,
-    element.animate([frame(from), frame(to)], { duration: MORPH_MS, easing: DRAWER_EASE }),
-  )
+  const animation = element.animate([frame(from), frame(to)], {
+    duration: MORPH_MS,
+    easing: DRAWER_EASE,
+  })
+  /* The box clips only while it resizes (see `[data-morphing]` in the preset). A newer morph
+     cancels this one and has already set the mark again, so only the last one clears it. */
+  element.dataset['morphing'] = ''
+  const settled = () => {
+    if (morphs.get(element) === animation) delete element.dataset['morphing']
+  }
+  animation.addEventListener('finish', settled)
+  animation.addEventListener('cancel', settled)
+  morphs.set(element, animation)
 }
 
 const places = new WeakMap<HTMLElement, Readonly<{ top: number; left: number }>>()

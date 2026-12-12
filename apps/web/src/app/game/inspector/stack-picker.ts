@@ -180,10 +180,10 @@ const pickerView = <Item extends string>(config: PickerConfig<Item>, h: H<Messag
     .class(
       cx(
         WELL,
+        'round-ends',
         css({
           display: 'flex',
           flexDirection: 'column',
-          overflow: 'hidden',
         }),
       ),
     )

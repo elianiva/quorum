@@ -304,22 +304,24 @@ const OVERLAY = cx(
   }),
 )
 
-const DIALOG = css({
-  display: 'flex',
-  maxHeight: '100%',
-  width: '100%',
-  flexDirection: 'column',
-  overflow: 'hidden',
-  outlineStyle: 'none',
-  _compact: {
-    height: '100%',
-    maxHeight: 'none',
-    maxWidth: 'none',
-    borderRadius: '0',
-    paddingBottom: 'env(safe-area-inset-bottom)',
-    boxShadow: 'none',
-  },
-})
+const DIALOG = cx(
+  'round-ends',
+  css({
+    display: 'flex',
+    maxHeight: '100%',
+    width: '100%',
+    flexDirection: 'column',
+    outlineStyle: 'none',
+    _compact: {
+      height: '100%',
+      maxHeight: 'none',
+      maxWidth: 'none',
+      borderRadius: '0',
+      paddingBottom: 'env(safe-area-inset-bottom)',
+      boxShadow: 'none',
+    },
+  }),
+)
 
 const SHELL_HEAD = css({
   display: 'flex',
@@ -5618,17 +5620,19 @@ const shelfRow = (
     )
 
 /* The shelf: one raised panel that holds a list of items, lit along its top edge. */
-const SHELF = css({
-  display: 'flex',
-  flexDirection: 'column',
-  margin: '0',
-  padding: '0',
-  listStyle: 'none',
-  overflow: 'hidden',
-  borderRadius: 'xl',
-  layerStyle: 'raised',
-  boxShadow: 'raised',
-})
+const SHELF = cx(
+  'round-ends',
+  css({
+    display: 'flex',
+    flexDirection: 'column',
+    margin: '0',
+    padding: '0',
+    listStyle: 'none',
+    borderRadius: 'xl',
+    layerStyle: 'raised',
+    boxShadow: 'raised',
+  }),
+)
 
 /* A kind's dot: which column of the Board an item belongs to. */
 const kindDot = (fill: string, h: H<Message>): Content =>

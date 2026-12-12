@@ -93,22 +93,24 @@ const OVERLAY = cx(
   }),
 )
 
-const DIALOG = css({
-  display: 'flex',
-  maxHeight: '100%',
-  width: '100%',
-  flexDirection: 'column',
-  overflow: 'hidden',
-  outlineStyle: 'none',
-  _compact: {
-    height: '100%',
-    maxHeight: 'none',
-    maxWidth: 'none',
-    borderRadius: '0',
-    paddingBottom: 'env(safe-area-inset-bottom)',
-    boxShadow: 'none',
-  },
-})
+const DIALOG = cx(
+  'round-ends',
+  css({
+    display: 'flex',
+    maxHeight: '100%',
+    width: '100%',
+    flexDirection: 'column',
+    outlineStyle: 'none',
+    _compact: {
+      height: '100%',
+      maxHeight: 'none',
+      maxWidth: 'none',
+      borderRadius: '0',
+      paddingBottom: 'env(safe-area-inset-bottom)',
+      boxShadow: 'none',
+    },
+  }),
+)
 
 const SHELL_HEAD = css({
   display: 'flex',
@@ -831,14 +833,13 @@ export const exitScreen = (h: H<Message>, model: Model): Child => {
         .class(
           cx(
             FLOAT,
-            'enter-modal',
+            'enter-modal round-ends',
             css({
               display: 'flex',
               maxHeight: '100%',
               width: '100%',
               maxWidth: '680px',
               flexDirection: 'column',
-              overflow: 'hidden',
               _compact: {
                 height: '100%',
                 maxHeight: 'none',

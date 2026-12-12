@@ -165,22 +165,24 @@ const OVERLAY = cx(
   }),
 )
 
-const DIALOG = css({
-  display: 'flex',
-  maxHeight: '100%',
-  width: '100%',
-  flexDirection: 'column',
-  overflow: 'hidden',
-  outlineStyle: 'none',
-  _compact: {
-    height: '100%',
-    maxHeight: 'none',
-    maxWidth: 'none',
-    borderRadius: '0',
-    paddingBottom: 'env(safe-area-inset-bottom)',
-    boxShadow: 'none',
-  },
-})
+const DIALOG = cx(
+  'round-ends',
+  css({
+    display: 'flex',
+    maxHeight: '100%',
+    width: '100%',
+    flexDirection: 'column',
+    outlineStyle: 'none',
+    _compact: {
+      height: '100%',
+      maxHeight: 'none',
+      maxWidth: 'none',
+      borderRadius: '0',
+      paddingBottom: 'env(safe-area-inset-bottom)',
+      boxShadow: 'none',
+    },
+  }),
+)
 
 const SHELL_HEAD = css({
   display: 'flex',
@@ -1557,10 +1559,10 @@ const settingSection = (label: string, rows: ReadonlyArray<Child>, h: H<Message>
         .class(
           cx(
             NESTED,
+            'round-ends',
             css({
               display: 'flex',
               flexDirection: 'column',
-              overflow: 'hidden',
             }),
           ),
         )

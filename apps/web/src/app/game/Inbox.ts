@@ -1915,7 +1915,6 @@ export const inboxPanel = (h: H<Message>, model: Model): Content => {
         height: 'min(520px, calc(100% - 96px))',
         width: 'min(720px, calc(100% - 24px))',
         flexDirection: 'column',
-        overflow: 'hidden',
         _compact: {
           left: '0',
           right: '0',
@@ -1935,7 +1934,7 @@ export const inboxPanel = (h: H<Message>, model: Model): Content => {
         },
       }),
       FLOAT,
-      'enter-panel sheet',
+      'enter-panel sheet round-ends',
     )
     .children(
       h.div

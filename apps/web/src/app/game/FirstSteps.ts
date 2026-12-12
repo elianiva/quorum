@@ -20,7 +20,6 @@ const CARD = css({
   width: '380px',
   maxWidth: '100%',
   minWidth: '0',
-  overflow: 'hidden',
   flexDirection: 'column',
   borderRadius: 'xl',
   layerStyle: 'surface',

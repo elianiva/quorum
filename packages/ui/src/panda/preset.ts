@@ -351,8 +351,20 @@ const motion = {
     },
   },
 
-  /* A morphing box clips what does not fit it yet. */
-  '[data-morph]': { overflow: 'clip !important' },
+  /* A morphing box clips what does not fit it yet, only while it morphs (src/game/motion.ts),
+     so at rest its badges, rings, and shadows reach past its edge. */
+  '[data-morph][data-morphing]': { overflow: 'clip !important' },
+
+  /* A rounded box needs no clip to keep its sections inside its corners: its first and last
+     children take them, so nothing a section draws past its edge is cut off. */
+  '.round-ends > :where(:first-child)': {
+    borderTopLeftRadius: 'inherit',
+    borderTopRightRadius: 'inherit',
+  },
+  '.round-ends > :where(:last-child)': {
+    borderBottomLeftRadius: 'inherit',
+    borderBottomRightRadius: 'inherit',
+  },
 
   /* Exits. A removed surface stays a moment, inert, and leaves the way it came, a little faster
      than it arrived (src/game/motion.ts removes it after). */

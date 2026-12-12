@@ -350,12 +350,11 @@ export const commandPalette = (h: H<Message>, model: Model): Child => {
               display: 'flex',
               width: 'min(620px,100%)',
               flexDirection: 'column',
-              overflow: 'hidden',
               borderRadius: '2xl',
               layerStyle: 'surface',
               boxShadow: 'float',
             }),
-            'enter-modal',
+            'enter-modal round-ends',
           ),
         )
         .children(

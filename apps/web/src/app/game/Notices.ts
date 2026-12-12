@@ -536,7 +536,6 @@ export const researchOffer = (h: H<Message>, model: Model): View.Input<Message> 
           left: '3',
           zIndex: '20',
           width: 'min(21rem,calc(100%-16px))',
-          overflow: 'hidden',
           borderRadius: 'xl',
           layerStyle: 'surface',
           boxShadow: 'float',

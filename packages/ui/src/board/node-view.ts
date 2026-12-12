@@ -24,7 +24,16 @@ import {
   slotTop,
   type Pt,
 } from './geometry.ts'
-import { FOOT_ICONS, ROW_ICONS, footerOf, rowsOf, sizePips, slotsOf, type RowTone } from './card.ts'
+import {
+  FOOT_ICONS,
+  ROW_ICONS,
+  footerOf,
+  rowsOf,
+  sizePips,
+  slotsOf,
+  type RowTone,
+  type Slot,
+} from './card.ts'
 import { COMPONENT_ICONS } from '../game/component-icons.ts'
 import { type Palette, mix, gradient } from './palette.ts'
 import { silhouette, badgeGlyph } from './shapes.ts'
@@ -48,23 +57,17 @@ import {
 } from './card-parts.ts'
 import { MONO, SANS, fitText, label } from './text.ts'
 import { OFF_PATH_ALPHA } from './belt-view.ts'
+import { ART_PAD, paletteId, type CardArt } from './card-art.ts'
 
 export const MIN_FIT_SCALE = 0.85
 export const MIN_FIT_SCALE_PHONE = 0.85
 
-/* Card art is a dozen blended layers over the same rectangle. Baking them into
-   one texture turns the per-frame cost into a single quad, and the texture is
-   only re-rendered when a card's content changes. */
-const ART_RESOLUTION = 2
-
 export class NodeView {
   readonly root = new Container()
-  private readonly art = new Container()
-  private artCached = false
+  private readonly art = new Sprite()
+  private artKey = ''
   private readonly shadow = new Graphics()
   private readonly ring = new Graphics()
-  private readonly frame = new Graphics()
-  private readonly medal = new Graphics()
   private readonly bars = new Graphics()
   private readonly ports = new Graphics()
   private readonly mark = glyph(12)
@@ -83,7 +86,6 @@ export class NodeView {
   private readonly rows = new Container()
   private readonly live = new Container()
   private readonly slotsLayer = new Container()
-  private readonly slotPads = new Graphics()
   private readonly slotNames: Array<Text> = []
   private readonly slotValues: Array<Text> = []
   private readonly chipLayer = new Container()
@@ -99,8 +101,6 @@ export class NodeView {
   private cheer = -1
   private readonly burst = new Graphics()
   private digest = ''
-  private frameKey = ''
-  private medalKey = ''
   private barsKey = ''
   private stranded: boolean | null = null
   private crossInDrawn = false
@@ -125,6 +125,7 @@ export class NodeView {
   constructor(
     readonly type: ComponentId,
     enter: boolean,
+    private readonly arts: CardArt,
   ) {
     const layout = layoutOf(type)
     this.group = COMPONENTS[type].group
@@ -139,18 +140,17 @@ export class NodeView {
     for (const part of [
       this.shadow,
       this.ring,
-      this.frame,
       this.chip,
       this.holdFill,
       this.burst,
       this.bars,
       this.ports,
-      this.medal,
       this.markRing,
     ])
       part.context.batchMode = 'batch'
     this.chipLayer.addChild(this.chip)
-    this.art.addChild(this.frame, this.slotPads, this.medal)
+    this.art.position.set(-ART_PAD, -ART_PAD)
+    this.root.once('destroyed', () => this.arts.release(this.artKey))
     this.root.addChild(
       this.shadow,
       this.ring,
@@ -195,7 +195,6 @@ export class NodeView {
     this.root.addChild(this.live)
     this.foot.anchor.set(0, 0.5)
     if (layout.slots) {
-      this.slotPads.context.batchMode = 'batch'
       for (let index = 0; index < 3; index += 1) {
         const name = label(8, SANS, '600')
         const value = label(13, MONO, '700')
@@ -267,15 +266,6 @@ export class NodeView {
 
   leave(): void {
     this.leaving = 0
-  }
-
-  private refreshArt(): void {
-    if (this.artCached) {
-      this.art.updateCacheTexture()
-      return
-    }
-    this.artCached = true
-    this.art.cacheAsTexture({ resolution: ART_RESOLUTION, antialias: false })
   }
 
   private drawMarkRing(): void {
@@ -476,28 +466,25 @@ export class NodeView {
     const badgeTone = node.life._tag === 'Stopped' ? colors.muted : hue
     const rect = footerRect(node.type)
     const sink = footer && pressed && footer.enabled && footer.tone !== 'muted' ? 2 : 0
-    const frameKey = `${edge}:${isDown(node.life)}:${footer?.tone}:${sink}:${selected}:${colors.card}:${colors.shade}`
-    if (frameKey !== this.frameKey) {
-      this.frameKey = frameKey
-      this.frame.clear()
-      silhouette(this.frame, group, 1, 4, CARD_W - 2, height).fill({
+    const drawFrame = (g: Graphics): void => {
+      silhouette(g, group, 1, 4, CARD_W - 2, height).fill({
         color: colors.shade,
         alpha: 0.06,
       })
-      silhouette(this.frame, group, 0, 2, CARD_W, height).fill(mix(colors.card, colors.shade, 0.3))
-      silhouette(this.frame, group, 0, 0, CARD_W, height).fill(
+      silhouette(g, group, 0, 2, CARD_W, height).fill(mix(colors.card, colors.shade, 0.3))
+      silhouette(g, group, 0, 0, CARD_W, height).fill(
         gradient(mix(colors.card, 0xffffff, 0.5), mix(colors.card, colors.shade, 0.05)),
       )
-      headerBand(this.frame, colors)
+      headerBand(g, colors)
       const glint = mix(colors.card, 0xffffff, 0.25)
-      silhouette(this.frame, group, 0, 0, CARD_W, height, -1.5).stroke({
+      silhouette(g, group, 0, 0, CARD_W, height, -1.5).stroke({
         color: glint,
         width: 1,
         alpha: 0.5,
       })
       if (layout.rows > 0)
         recess(
-          this.frame,
+          g,
           group,
           INSET,
           HEAD + INSET,
@@ -507,17 +494,15 @@ export class NodeView {
           mix(colors.card, colors.well, 0.5),
         )
       for (let index = 1; index < layout.rows; index += 1) {
-        this.frame
-          .moveTo(14, rowTop(index))
+        g.moveTo(14, rowTop(index))
           .lineTo(CARD_W - 14, rowTop(index))
           .stroke({ color: colors.shade, width: 1, alpha: 0.1 })
-        this.frame
-          .moveTo(14, rowTop(index) + 1)
+        g.moveTo(14, rowTop(index) + 1)
           .lineTo(CARD_W - 14, rowTop(index) + 1)
           .stroke({ color: glint, width: 1, alpha: 0.6 })
       }
       if (isDown(node.life))
-        silhouette(this.frame, group, 0, 0, CARD_W, height).fill({
+        silhouette(g, group, 0, 0, CARD_W, height).fill({
           color: colors.danger,
           alpha: 0.07,
         })
@@ -532,74 +517,53 @@ export class NodeView {
                 : colors.track
         const { x, y, w, h } = rect
         if (footer.tone === 'muted') {
-          this.frame.roundRect(x, y + 1, w, h, 8).fill(fill)
-          this.frame
-            .roundRect(x, y + 1, w, h, 8)
-            .stroke({ color: colors.shade, width: 1, alignment: 1, alpha: 0.06 })
-          this.frame
-            .moveTo(x + 8, y + 1.5)
+          g.roundRect(x, y + 1, w, h, 8).fill(fill)
+          g.roundRect(x, y + 1, w, h, 8).stroke({
+            color: colors.shade,
+            width: 1,
+            alignment: 1,
+            alpha: 0.06,
+          })
+          g.moveTo(x + 8, y + 1.5)
             .lineTo(x + w - 8, y + 1.5)
             .stroke({ color: colors.shade, width: 1, alpha: 0.06 })
         } else {
           const top = footer.tone === 'accent' ? colors.fillTop : mix(fill, 0xffffff, 0.16)
           const bottom = footer.tone === 'accent' ? colors.fillBottom : mix(fill, 0x000000, 0.08)
           const lifted = y + sink
-          if (!sink)
-            this.frame.roundRect(x, y + 3, w, h, 8).fill({ color: colors.shade, alpha: 0.12 })
-          this.frame.roundRect(x, y + 2, w, h, 8).fill(mix(bottom, 0x000000, 0.28))
-          this.frame.roundRect(x, lifted, w, h, 8).fill(gradient(top, bottom))
-          this.frame
-            .roundRect(x, lifted, w, h, 8)
-            .stroke({ color: mix(bottom, 0x000000, 0.3), width: 1, alignment: 1, alpha: 0.7 })
-          this.frame
-            .moveTo(x + 8, lifted + 1.5)
+          if (!sink) g.roundRect(x, y + 3, w, h, 8).fill({ color: colors.shade, alpha: 0.12 })
+          g.roundRect(x, y + 2, w, h, 8).fill(mix(bottom, 0x000000, 0.28))
+          g.roundRect(x, lifted, w, h, 8).fill(gradient(top, bottom))
+          g.roundRect(x, lifted, w, h, 8).stroke({
+            color: mix(bottom, 0x000000, 0.3),
+            width: 1,
+            alignment: 1,
+            alpha: 0.7,
+          })
+          g.moveTo(x + 8, lifted + 1.5)
             .lineTo(x + w - 8, lifted + 1.5)
             .stroke({ color: 0xffffff, width: 1, alpha: 0.28 })
         }
       }
-      this.frame
-        .moveTo(10, height - 0.5)
+      g.moveTo(10, height - 0.5)
         .lineTo(CARD_W - 10, height - 0.5)
         .stroke({ color: colors.shade, width: 1, alpha: 0.28 })
-      silhouette(this.frame, group, 0, 0, CARD_W, height).stroke({
+      silhouette(g, group, 0, 0, CARD_W, height).stroke({
         color: edge,
         width: 1,
         alignment: 1,
         alpha: 0.8,
       })
       if (selected)
-        silhouette(this.frame, group, 0, 0, CARD_W, height, 4).stroke({
+        silhouette(g, group, 0, 0, CARD_W, height, 4).stroke({
           color: colors.accent,
           width: 2.5,
           alpha: 0.55,
         })
-      this.refreshArt()
     }
-    this.footed = Boolean(footer)
-    if (footer) {
-      const { x, y, w, h } = rect
-      const ink =
-        footer.tone === 'muted' ? colors.muted : footer.tone === 'accent' ? colors.onFill : 0xffffff
-      this.foot.text = t(footer.text)
-      const ringed = footer.enabled && (footer.glyph === 'resize' || footer.glyph === 'more')
-      const pad = ringed ? 5 : 0
-      const start = x + pad + (w - (14 + 6 + this.foot.width + pad * 2)) / 2
-      const mid = y + h / 2 + (footer.tone === 'muted' ? 1 : sink)
-      paint(this.footMark, FOOT_ICONS[footer.glyph], ink)
-      this.footMark.position.set(start, mid - 7)
-      this.ringAt = ringed ? { x: start + 7, y: mid, ink } : null
-      this.drawMarkRing()
-      this.foot.position.set(start + 20 + pad, mid)
-      this.foot.style.fill = ink
-    } else {
-      this.foot.text = ''
-      this.ringAt = null
-      this.drawMarkRing()
-    }
-    if (slots) {
-      this.slotPads.clear()
+    const drawSlots = (g: Graphics, slots: ReadonlyArray<Slot>): void => {
       recess(
-        this.slotPads,
+        g,
         this.group,
         INSET,
         bayTop(node.type),
@@ -623,73 +587,149 @@ export class NodeView {
         const gold = mix(colors.warn, 0xffffff, 0.35)
         const socket = mix(colors.card, colors.well, 0.7)
 
-        this.slotPads.roundRect(x - 2, y - 2, SLOT_W + 4, SLOT_H + 4, 11).fill(socket)
-        this.slotPads.roundRect(x, y, SLOT_W, SLOT_H, 9).fill({ color: colors.shade, alpha: 0.12 })
+        g.roundRect(x - 2, y - 2, SLOT_W + 4, SLOT_H + 4, 11).fill(socket)
+        g.roundRect(x, y, SLOT_W, SLOT_H, 9).fill({ color: colors.shade, alpha: 0.12 })
 
         if (!slot.empty) {
-          this.slotPads
-            .roundRect(x + 0.5, y + 2.5, SLOT_W - 1, SLOT_H - 1, 8)
-            .fill({ color: colors.shade, alpha: 0.26 })
-          this.slotPads
-            .roundRect(x + 0.5, y + 0.5, SLOT_W - 1, SLOT_H - 1, 8)
-            .fill(gradient(mix(body, 0xffffff, 0.1), mix(body, 0x000000, 0.5)))
-          this.slotPads
-            .roundRect(x + 0.5, y + 0.5, SLOT_W - 1, SLOT_H - 1, 8)
-            .stroke({ color: mix(body, 0x000000, 0.5), width: 1, alignment: 1 })
-          this.slotPads.roundRect(x + 3, y + 3, SLOT_W - 6, SLOT_H - 6, 6).stroke({
+          g.roundRect(x + 0.5, y + 2.5, SLOT_W - 1, SLOT_H - 1, 8).fill({
+            color: colors.shade,
+            alpha: 0.26,
+          })
+          g.roundRect(x + 0.5, y + 0.5, SLOT_W - 1, SLOT_H - 1, 8).fill(
+            gradient(mix(body, 0xffffff, 0.1), mix(body, 0x000000, 0.5)),
+          )
+          g.roundRect(x + 0.5, y + 0.5, SLOT_W - 1, SLOT_H - 1, 8).stroke({
+            color: mix(body, 0x000000, 0.5),
+            width: 1,
+            alignment: 1,
+          })
+          g.roundRect(x + 3, y + 3, SLOT_W - 6, SLOT_H - 6, 6).stroke({
             color: mix(hue, 0xffffff, 0.45),
             width: 1,
             alignment: 1,
             alpha: 0.28,
           })
-          this.slotPads
-            .moveTo(x + 6, y + 2.6)
+          g.moveTo(x + 6, y + 2.6)
             .lineTo(x + SLOT_W - 6, y + 2.6)
             .stroke({ color: 0xffffff, width: 1, alpha: 0.16 })
-          this.slotPads
-            .roundRect(x + 5, y + SLOT_H - 11, SLOT_W - 10, 6, 3)
-            .fill({ color: 0x000000, alpha: 0.2 })
+          g.roundRect(x + 5, y + SLOT_H - 11, SLOT_W - 10, 6, 3).fill({
+            color: 0x000000,
+            alpha: 0.2,
+          })
           for (let pin = 0; pin < 9; pin += 1)
-            this.slotPads
-              .roundRect(x + pinsAt + pin * 4.2, y + SLOT_H - 6, 2.6, 3.6, 0.9)
-              .fill(gold)
-          screw(this.slotPads, x + 8, y + 8, colors, false)
-          screw(this.slotPads, x + SLOT_W - 8, y + 8, colors, false)
-          screw(this.slotPads, x + 8, y + SLOT_H - 10, colors, false)
-          screw(this.slotPads, x + SLOT_W - 8, y + SLOT_H - 10, colors, false)
+            g.roundRect(x + pinsAt + pin * 4.2, y + SLOT_H - 6, 2.6, 3.6, 0.9).fill(gold)
+          screw(g, x + 8, y + 8, colors, false)
+          screw(g, x + SLOT_W - 8, y + 8, colors, false)
+          screw(g, x + 8, y + SLOT_H - 10, colors, false)
+          screw(g, x + SLOT_W - 8, y + SLOT_H - 10, colors, false)
         } else {
-          screw(this.slotPads, x + 8, y + 8, colors, true)
-          screw(this.slotPads, x + SLOT_W - 8, y + 8, colors, true)
-          screw(this.slotPads, x + 8, y + SLOT_H - 10, colors, true)
-          screw(this.slotPads, x + SLOT_W - 8, y + SLOT_H - 10, colors, true)
+          screw(g, x + 8, y + 8, colors, true)
+          screw(g, x + SLOT_W - 8, y + 8, colors, true)
+          screw(g, x + 8, y + SLOT_H - 10, colors, true)
+          screw(g, x + SLOT_W - 8, y + SLOT_H - 10, colors, true)
           for (let pin = 0; pin < 9; pin += 1)
-            this.slotPads
-              .roundRect(x + pinsAt + pin * 4.2, y + SLOT_H - 6, 2.6, 3.6, 0.9)
-              .fill({ color: mix(gold, colors.shade, 0.5), alpha: 0.7 })
-          this.slotPads
-            .roundRect(x + 3, y + 3, SLOT_W - 6, SLOT_H - 6, 6)
-            .stroke({ color: colors.border, width: 1, alignment: 1, alpha: 0.8 })
+            g.roundRect(x + pinsAt + pin * 4.2, y + SLOT_H - 6, 2.6, 3.6, 0.9).fill({
+              color: mix(gold, colors.shade, 0.5),
+              alpha: 0.7,
+            })
+          g.roundRect(x + 3, y + 3, SLOT_W - 6, SLOT_H - 6, 6).stroke({
+            color: colors.border,
+            width: 1,
+            alignment: 1,
+            alpha: 0.8,
+          })
         }
 
-        this.slotPads.roundRect(x - 2, y - 2, SLOT_W + 4, SLOT_H + 4, 11).stroke({
+        g.roundRect(x - 2, y - 2, SLOT_W + 4, SLOT_H + 4, 11).stroke({
           color: alert ?? colors.shade,
           width: alert ? 1.5 : 1,
           alignment: 1,
           alpha: alert ? 1 : 0.1,
         })
-
-        const name = this.slotNames[index]
-        const value = this.slotValues[index]
-        if (!name || !value) return
-        name.text = t(slot.label)
-        name.style.fill = slot.empty ? colors.muted : mix(0xffffff, hue, 0.18)
-        name.position.set(x + SLOT_W / 2, y + 12)
-        value.text = t(slot.value)
-        value.style.fill = slot.empty ? (alert ?? colors.muted) : 0xffffff
-        value.position.set(x + SLOT_W / 2, y + 27)
       })
-      this.refreshArt()
     }
+    const drawMedal = (g: Graphics): void => {
+      medallion(g, group, badgeTone, colors, node.life._tag !== 'Stopped')
+      if (status !== colors.border) {
+        const sx = BADGE_X + 13
+        const sy = BADGE_Y + 12
+        g.circle(sx, sy, 6).fill(colors.card)
+        if (own.status === 'ok') g.circle(sx, sy, 3.5).fill(status)
+        else if (own.status === 'warn')
+          g.poly([sx, sy - 4, sx + 4.2, sy + 3.2, sx - 4.2, sy + 3.2]).fill(status)
+        else if (own.status === 'danger') g.rect(sx - 3.3, sy - 3.3, 6.6, 6.6).fill(status)
+        else
+          g.moveTo(sx - 3.5, sy - 3.5)
+            .lineTo(sx + 3.5, sy + 3.5)
+            .moveTo(sx + 3.5, sy - 3.5)
+            .lineTo(sx - 3.5, sy + 3.5)
+            .stroke({ color: status, width: 2.2, cap: 'round' })
+      }
+    }
+    const artKey = JSON.stringify([
+      node.type,
+      edge,
+      isDown(node.life),
+      footer?.tone,
+      sink,
+      selected,
+      slots?.map((slot) => [slot.kind, slot.empty, slot.tone]),
+      badgeTone,
+      own.status,
+      node.life._tag !== 'Stopped',
+      paletteId(colors),
+    ])
+    if (artKey !== this.artKey) {
+      const texture = this.arts.take(artKey, height, (g) => {
+        drawFrame(g)
+        if (slots) drawSlots(g, slots)
+        drawMedal(g)
+      })
+      this.arts.release(this.artKey)
+      this.artKey = texture ? artKey : ''
+      if (texture) this.art.texture = texture
+    }
+    this.footed = Boolean(footer)
+    if (footer) {
+      const { x, y, w, h } = rect
+      const ink =
+        footer.tone === 'muted' ? colors.muted : footer.tone === 'accent' ? colors.onFill : 0xffffff
+      this.foot.text = t(footer.text)
+      const ringed = footer.enabled && (footer.glyph === 'resize' || footer.glyph === 'more')
+      const pad = ringed ? 5 : 0
+      const start = x + pad + (w - (14 + 6 + this.foot.width + pad * 2)) / 2
+      const mid = y + h / 2 + (footer.tone === 'muted' ? 1 : sink)
+      paint(this.footMark, FOOT_ICONS[footer.glyph], ink)
+      this.footMark.position.set(start, mid - 7)
+      this.ringAt = ringed ? { x: start + 7, y: mid, ink } : null
+      this.drawMarkRing()
+      this.foot.position.set(start + 20 + pad, mid)
+      this.foot.style.fill = ink
+    } else {
+      this.foot.text = ''
+      this.ringAt = null
+      this.drawMarkRing()
+    }
+    slots?.forEach((slot, index) => {
+      const name = this.slotNames[index]
+      const value = this.slotValues[index]
+      if (!name || !value) return
+      const x = slotLeft(index)
+      const y = slotTop(node.type)
+      const hue =
+        slot.kind === 'cpu'
+          ? colors.groups.compute
+          : slot.kind === 'ram'
+            ? colors.groups.data
+            : colors.warn
+      const alert = slot.tone === 'danger' ? hotDanger : slot.tone === 'warn' ? hotWarn : null
+      name.text = t(slot.label)
+      name.style.fill = slot.empty ? colors.muted : mix(0xffffff, hue, 0.18)
+      name.position.set(x + SLOT_W / 2, y + 12)
+      value.text = t(slot.value)
+      value.style.fill = slot.empty ? (alert ?? colors.muted) : 0xffffff
+      value.position.set(x + SLOT_W / 2, y + 27)
+    })
     if (!this.shadowDrawn) {
       this.shadowDrawn = true
       silhouette(this.shadow, group, 6, 18, CARD_W - 12, height - 6, 10).fill({
@@ -700,29 +740,6 @@ export class NodeView {
         color: colors.shade,
         alpha: 0.08,
       })
-    }
-    const medalKey = `${badgeTone}:${own.status}:${colors.card}`
-    if (medalKey !== this.medalKey) {
-      this.medalKey = medalKey
-      this.medal.clear()
-      medallion(this.medal, group, badgeTone, colors, node.life._tag !== 'Stopped')
-      if (status !== colors.border) {
-        const sx = BADGE_X + 13
-        const sy = BADGE_Y + 12
-        this.medal.circle(sx, sy, 6).fill(colors.card)
-        if (own.status === 'ok') this.medal.circle(sx, sy, 3.5).fill(status)
-        else if (own.status === 'warn')
-          this.medal.poly([sx, sy - 4, sx + 4.2, sy + 3.2, sx - 4.2, sy + 3.2]).fill(status)
-        else if (own.status === 'danger') this.medal.rect(sx - 3.3, sy - 3.3, 6.6, 6.6).fill(status)
-        else
-          this.medal
-            .moveTo(sx - 3.5, sy - 3.5)
-            .lineTo(sx + 3.5, sy + 3.5)
-            .moveTo(sx + 3.5, sy - 3.5)
-            .lineTo(sx - 3.5, sy + 3.5)
-            .stroke({ color: status, width: 2.2, cap: 'round' })
-      }
-      this.refreshArt()
     }
 
     paint(this.mark, COMPONENT_ICONS[node.type], 0xffffff)

@@ -49,6 +49,7 @@ import {
 import { pointOn, distanceTo, laneUnder, routeOf, ROUTE_SLACK_PX, bent, dashed } from './paths.ts'
 import { SANS, label } from './text.ts'
 import { MIN_FIT_SCALE, MIN_FIT_SCALE_PHONE, NodeView } from './node-view.ts'
+import { CardArt } from './card-art.ts'
 import { BeltView, linkKey, type Mouth } from './belt-view.ts'
 import { ChevronLayer, PacketLayer, NoteLayer } from './layers.ts'
 import {
@@ -143,6 +144,7 @@ export class BoardController {
   readonly overlay = new Graphics()
   readonly ghost = new Container()
   readonly views = new Map<string, NodeView>()
+  readonly cardArt = new CardArt()
   readonly shownCards = new Map<string, GameNode>()
   readonly drawnCards = new Map<string, { source: GameNode; drawn: Mutable<GameNode> }>()
   leaving: Array<NodeView> = []
@@ -327,6 +329,7 @@ export class BoardController {
     this.app.stage.addChild(this.world)
     this.chevrons.init(this.app.renderer)
     this.packets.init(this.app.renderer)
+    this.cardArt.init(this.app.renderer)
     this.wires.addChild(this.bodies, this.chevrons.root, this.portals, this.splitters)
     this.boxLayer.addChild(this.boxes, this.replication, this.boxNames)
     this.boxLayer.isRenderGroup = true
@@ -437,6 +440,7 @@ export class BoardController {
     this.cursorLayer.destroy()
     this.events.onCursorGone?.()
     if (this.started) this.app.destroy(KEEP_SHARED_POOLS, { children: true })
+    this.cardArt.destroy()
   }
 
   onResize(): void {
@@ -1033,7 +1037,7 @@ export class BoardController {
       let view = this.views.get(node.id)
       if (!view || view.type !== node.type) {
         view?.root.destroy({ children: true })
-        view = new NodeView(node.type, this.seeded)
+        view = new NodeView(node.type, this.seeded, this.cardArt)
         this.views.set(node.id, view)
         this.cards.addChild(view.root)
       }

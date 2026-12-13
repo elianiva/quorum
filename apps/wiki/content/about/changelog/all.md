@@ -9,6 +9,19 @@ toc: top
 
 Every day that changed Quorum, newest first. The [changelog](/about/changelog) shows only the latest days.
 
+## Saturday, 12 December 2026
+
+### Changed
+
+- Add the changelog entry for 2026-12-11 ([181102c](https://github.com/elianiva/quorum/commit/181102c96e19552a8be6db4c64a3ba2934ae48e9))
+- Bake every card part into one atlas when the board starts ([6142cf3](https://github.com/elianiva/quorum/commit/6142cf36be4e1ec673818877dd1d51d2d610aba3))
+- Share one baked texture per card look across all cards ([5bd2180](https://github.com/elianiva/quorum/commit/5bd21802f45a0aa660ec40bd9464ba1554b85e99))
+- Drop the panel sheen where panels join the frame ([a371d7d](https://github.com/elianiva/quorum/commit/a371d7d52cc092000330db7a80ef56918b7957b0))
+- Stop clipping shadows, badges, and rings at panel edges ([60a792a](https://github.com/elianiva/quorum/commit/60a792a31fa639352ca2287f6512befa2be483da))
+- Line up the free Sandbox controls on one column ([9ee96e9](https://github.com/elianiva/quorum/commit/9ee96e92e399b30f8ede1d23fd9dd8be733c8d80))
+- Set the board in a frame that the HUD, toolbar, dock, and inbox join ([305d606](https://github.com/elianiva/quorum/commit/305d606cf7e9de91ed99ca9487f1fe8635e8c38d))
+- Wrap each card's top-left corner around a larger badge ([64086b7](https://github.com/elianiva/quorum/commit/64086b74113d6c5f9a6e2032264e479a099f229a))
+
 ## Friday, 11 December 2026
 
 ### Changed

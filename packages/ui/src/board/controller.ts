@@ -79,6 +79,10 @@ const GLIDE_STOPPED_PX_PER_S = 20
 /* A paused board shows the same frame every tick; keep drawing only while the
    pause is fresh, an input is in flight, or a transition is still settling. */
 const PAUSED_SETTLE_MS = 600
+/* Pixi truncates each frame's gap to whole milliseconds before it compares
+   it with 1000 / maxFPS, so 30 would skip a 33 ms frame and drop to 20. */
+const AMBIENT_FPS = 31
+const INPUT_SMOOTH_MS = 1000
 
 const isWebKit = (): boolean =>
   /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent)
@@ -234,6 +238,7 @@ export class BoardController {
   stillSettled = false
   stillTimer: ReturnType<typeof setTimeout> | null = null
   settleAt = 0
+  inputAt = 0
 
   constructor(
     readonly host: HTMLElement,
@@ -283,6 +288,7 @@ export class BoardController {
   /** Draws again after input, and restarts a paused board that stopped its ticker. */
   wake(): void {
     this.settleAt = performance.now()
+    this.inputAt = this.settleAt
     if (!this.started || this.destroyed || !this.onScreen || this.state?.suspended === true) return
     if (this.state?.animate === false) {
       if (this.stillSettled) this.paint()
@@ -291,26 +297,48 @@ export class BoardController {
     this.app.start()
   }
 
+  /** A gesture, a glide, or a card or link transition is still moving. */
+  private moving(): boolean {
+    return (
+      this.gesture._tag !== 'Idle' ||
+      this.hoverAim !== null ||
+      this.panSpeed !== 0 ||
+      this.leaving.length > 0 ||
+      this.fresh.size > 0 ||
+      this.cuts.length > 0 ||
+      this.retract !== null
+    )
+  }
+
   private settle(): void {
     const state = this.state
     if (!state?.paused || state.animate === false) return
-    if (this.gesture._tag !== 'Idle' || this.hoverAim !== null || this.panSpeed !== 0) return
-    if (this.leaving.length > 0 || this.fresh.size > 0 || this.cuts.length > 0) return
-    if (this.retract !== null) return
+    if (this.moving()) return
     if (performance.now() - this.settleAt < PAUSED_SETTLE_MS) return
     this.app.stop()
     this.paint()
   }
 
+  /* Untouched, a running board only moves its belts and packets, and every
+     frame costs a full-window composite; it draws every other frame until
+     input or a transition needs them all. */
+  private pace(): void {
+    const busy = this.moving() || performance.now() - this.inputAt < INPUT_SMOOTH_MS
+    this.app.ticker.maxFPS = busy ? 0 : AMBIENT_FPS
+  }
+
   async start(initial: BoardState | undefined): Promise<void> {
     this.state = initial ?? null
     const preferred = await rendererPreference()
+    const resolution = Math.min(window.devicePixelRatio || 1, 2)
     await this.app.init({
       autoStart: false,
       /* Clear to transparent: the host paints the lit shell behind the board. */
       backgroundAlpha: 0,
-      antialias: true,
-      resolution: Math.min(window.devicePixelRatio || 1, 2),
+      /* At 2x the edges look the same without MSAA, and its 4x target was a
+         third of the board's GPU time on a Retina screen. */
+      antialias: resolution < 2,
+      resolution,
       autoDensity: true,
       width: Math.max(1, this.host.clientWidth),
       height: Math.max(1, this.host.clientHeight),
@@ -1268,6 +1296,7 @@ export class BoardController {
     this.glide(seconds)
     animate(this, seconds)
     this.settle()
+    this.pace()
   }
 
   flushCursor(now: number): void {

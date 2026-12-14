@@ -9,6 +9,13 @@ toc: top
 
 Every day that changed Quorum, newest first. The [changelog](/about/changelog) shows only the latest days.
 
+## Sunday, 13 December 2026
+
+### Changed
+
+- Draw an untouched board at 30 fps and skip MSAA at 2x ([7d7e776](https://github.com/elianiva/quorum/commit/7d7e7769a8698d420d05b367a494f76984f4284b))
+- Add the changelog entry for 2026-12-12 ([05e49ac](https://github.com/elianiva/quorum/commit/05e49ac5ebedc3c736d8274e12402ea950ae5024))
+
 ## Saturday, 12 December 2026
 
 ### Changed

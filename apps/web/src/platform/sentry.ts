@@ -77,7 +77,6 @@ export const reportBoardStart = (start: BoardStart): void => {
   if (!DSN) return
   const attributes: Record<string, string | number | boolean> = {
     'board.ms': Math.round(start.ms),
-    'board.backend': start.backend ?? 'none',
     'board.reused': start.reused,
     'board.restart': start.restart ?? 'none',
     'board.stuck': start.stuck ?? 'none',
@@ -100,7 +99,6 @@ export const reportBoardStart = (start: BoardStart): void => {
       tags: {
         board: start.stuck === null ? 'slow-start' : 'stuck-start',
         board_stuck: start.stuck ?? 'none',
-        board_backend: start.backend ?? 'none',
         board_restart: start.restart ?? 'none',
       },
       contexts: { board: attributes },

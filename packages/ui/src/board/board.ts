@@ -133,7 +133,6 @@ export const attachBoard = (
         took,
         ms: performance.now() - began,
         stuck,
-        backend: startedRenderer()?.backend ?? null,
         reused,
         restart,
       })

@@ -6,7 +6,7 @@ import { type SeatActivity } from '@quorum/simulation/room'
 
 export type BoardSound = 'pull' | 'lift' | 'detent' | 'snap' | 'release'
 
-/** A board's start, in order: the GPU device, the fonts, the card art (these three only
+/** A board's start, in order: the WebGL context, the fonts, the card art (these three only
     when the page's renderer starts with it), then its own scene. */
 export type StartPhase = 'device' | 'fonts' | 'art' | 'scene'
 
@@ -17,7 +17,6 @@ export type BoardStart = Readonly<{
   ms: number
   /** The phase still running when the watchdog fired; null once the board is ready. */
   stuck: StartPhase | null
-  backend: 'webgpu' | 'webgl' | null
   /** The page's renderer was already running, so this board started none. */
   reused: boolean
   /** Why the board started over, or null for its first start. */

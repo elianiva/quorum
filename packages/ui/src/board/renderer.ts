@@ -1,5 +1,5 @@
 import 'pixi.js/unsafe-eval'
-import { autoDetectRenderer, type Renderer, type RendererPreference } from 'pixi.js'
+import { WebGLRenderer } from 'pixi.js'
 import { CardArt } from './card-art.ts'
 import { palette } from './palette.ts'
 import { resetText } from './text.ts'
@@ -70,20 +70,13 @@ export class Screen<C extends Movable, T extends Holder<C>> {
    the fallback font, and starts over once the fonts arrive. */
 const FONT_WAIT_MS = 1000
 
-const isWebKit = (): boolean =>
-  /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent)
-
-/* Pixi asks for an adapter itself when WebGPU comes first, and falls back to WebGL. */
-const preference = (): Array<RendererPreference> =>
-  isWebKit() || !navigator.gpu ? ['webgl'] : ['webgpu', 'webgl']
-
 export class PageRenderer {
   readonly art: CardArt
   private readonly tenants = new Set<Tenant>()
   readonly screen: Screen<HTMLCanvasElement, Tenant>
 
   constructor(
-    readonly renderer: Renderer,
+    readonly renderer: WebGLRenderer,
     canvas: HTMLCanvasElement,
   ) {
     this.art = new CardArt(renderer)
@@ -91,16 +84,11 @@ export class PageRenderer {
       this.resize(holder)
       holder.redraw()
     })
-    /* After a lost WebGPU device or WebGL context, Pixi restores the renderer, but every
-       texture drawn on the GPU comes back empty: the art is baked again and every board
-       starts over. */
+    /* After a lost WebGL context, Pixi restores the renderer, but every texture drawn on
+       the GPU comes back empty: the art is baked again and every board starts over. */
     renderer.runners.contextChange.add({
       contextChange: () => queueMicrotask(() => this.contextChanged()),
     })
-  }
-
-  get backend(): 'webgpu' | 'webgl' {
-    return this.renderer.name === 'webgpu' ? 'webgpu' : 'webgl'
   }
 
   /** Adds a board. A board on screen takes the canvas from the board that held it. */
@@ -162,7 +150,7 @@ let page: Readonly<{ start: PageStart; promise: Promise<PageRenderer> }> | null 
 
 const create = async (start: PageStart): Promise<PageRenderer> => {
   const began = performance.now()
-  /* The fonts download while the GPU device is created. */
+  /* The fonts download while the WebGL context is created. */
   const fonts = Promise.all([
     document.fonts.load('600 13px "Geist"'),
     document.fonts.load('500 10px "Geist Mono"'),
@@ -176,9 +164,10 @@ const create = async (start: PageStart): Promise<PageRenderer> => {
   ])
   const resolution = Math.min(window.devicePixelRatio || 1, 2)
   const canvas = document.createElement('canvas')
-  const renderer = await autoDetectRenderer({
+  /* WebGPU drew no faster than WebGL here, and cost an adapter request at start. */
+  const renderer = new WebGLRenderer()
+  await renderer.init({
     canvas,
-    preference: preference(),
     /* Clear to transparent: the host paints the lit shell behind the board. */
     backgroundAlpha: 0,
     /* At 2x the edges look the same without MSAA, and its 4x target was a

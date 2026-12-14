@@ -243,6 +243,7 @@ export class BoardController {
   constructor(
     readonly host: HTMLElement,
     readonly events: BoardEvents,
+    private readonly onLost: () => void = () => undefined,
   ) {
     this.resize = new ResizeObserver(() => this.onResize())
     this.sight = new IntersectionObserver((entries) => {
@@ -382,6 +383,15 @@ export class BoardController {
     this.ghost.visible = false
     this.bindPointer()
     this.app.ticker.add((ticker) => this.animate(ticker.deltaMS / 1000))
+    /* After a lost GPU device or WebGL context, Pixi restores the renderer,
+       but the card art and every other texture drawn on the GPU come back
+       empty, so the board has to start over. */
+    this.app.renderer.runners.contextChange.add({
+      contextChange: () =>
+        queueMicrotask(() => {
+          if (!this.destroyed) this.onLost()
+        }),
+    })
     this.started = true
     this.resize.observe(this.host)
     this.sight.observe(this.host)

@@ -92,19 +92,35 @@ export const attachBoard = (key: string, host: HTMLElement, events: BoardEvents)
     events.onUnavailable?.('webgl')
     return () => undefined
   }
-  const controller = new BoardController(host, events)
-  controllers.set(key, controller)
-  controller
-    .start(desired.get(key))
-    .then(() => {
-      controller.fit()
-      events.onReady?.()
+  let controller: BoardController
+  /* A board that lost its GPU starts over in a new one, where the player left the camera. */
+  const open = (camera: Readonly<{ x: number; y: number; scale: number }> | null): void => {
+    const opened = new BoardController(host, events, () => {
+      const { position, scale } = opened.world
+      const camera = { x: position.x, y: position.y, scale: scale.x }
+      opened.destroy()
+      open(camera)
     })
-    .catch((error: unknown) => {
-      console.error(`Quorum: the "${key}" board failed to start`, error)
-      events.onUnavailable?.('start')
-      events.onStartFailed?.(error)
-    })
+    controller = opened
+    controllers.set(key, opened)
+    opened
+      .start(desired.get(key))
+      .then(() => {
+        if (camera === null) opened.fit()
+        else {
+          opened.world.scale.set(camera.scale)
+          opened.world.position.set(camera.x, camera.y)
+          opened.paint()
+        }
+        events.onReady?.()
+      })
+      .catch((error: unknown) => {
+        console.error(`Quorum: the "${key}" board failed to start`, error)
+        events.onUnavailable?.('start')
+        events.onStartFailed?.(error)
+      })
+  }
+  open(null)
   return () => {
     controller.destroy()
     if (controllers.get(key) === controller) controllers.delete(key)

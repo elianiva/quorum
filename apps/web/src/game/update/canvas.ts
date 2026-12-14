@@ -77,15 +77,18 @@ export const canvasHandlers = (
   model: Model,
   route: Dispatch,
 ): MessageCases<UpdateResult, CanvasTag> => ({
-  BoardReady: () => ({
-    model: {
+  /* A board that mounts again starts with no state, so it never draws the Company it
+     showed before; the board gets the current one as soon as it is ready. */
+  BoardReady: () => {
+    const next: Model = {
       ...model,
       board: {
         ...model.board,
         surface: boardSurfaceStep(model.board.surface, { _tag: 'Started' }),
       },
-    },
-  }),
+    }
+    return { model: next, commands: [sync(next, false)] }
+  },
 
   BoardFailed: ({ reason }) => ({
     model: {

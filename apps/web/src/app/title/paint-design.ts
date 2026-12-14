@@ -18,8 +18,9 @@ const DETAIL_ZOOM = 0.5
 const SOFTEN = 'blur(1.5px) saturate(0.85)'
 
 /* Draws the `frame` of the Design once with Pixi in a hidden host, softened,
-   at `resolution` pixels per world unit, and lets the board go, so no WebGL
-   or WebGPU context outlives the picture. */
+   at `resolution` pixels per world unit, and lets the board go. It draws through
+   the page's renderer, which stays up for the board the player opens next, and
+   never takes the canvas from a board on screen. */
 export const paintDesign = async (
   game: Game,
   frame: Readonly<{ x: number; y: number; width: number; height: number }>,
@@ -60,20 +61,25 @@ export const paintDesign = async (
   document.body.append(host)
   let detach: () => void = noop
   const ready = await new Promise<boolean>((resolve) => {
-    detach = attachBoard(KEY, host, {
-      onNodeTap: noop,
-      onSlot: noop,
-      onNodeMove: noop,
-      onFooter: noop,
-      onLink: noop,
-      onUnlink: noop,
-      onPlace: noop,
-      onEmptyTap: noop,
-      onNodeToggle: noop,
-      onBox: noop,
-      onReady: () => resolve(true),
-      onUnavailable: () => resolve(false),
-    })
+    detach = attachBoard(
+      KEY,
+      host,
+      {
+        onNodeTap: noop,
+        onSlot: noop,
+        onNodeMove: noop,
+        onFooter: noop,
+        onLink: noop,
+        onUnlink: noop,
+        onPlace: noop,
+        onEmptyTap: noop,
+        onNodeToggle: noop,
+        onBox: noop,
+        onReady: () => resolve(true),
+        onUnavailable: () => resolve(false),
+      },
+      { offscreen: true },
+    )
   })
   const picture = ready
     ? snapshotBoard(KEY, frame, { zoom: DETAIL_ZOOM, resolution, filter: SOFTEN })

@@ -1,18 +1,10 @@
-import {
-  Container,
-  Graphics,
-  Particle,
-  ParticleContainer,
-  Rectangle,
-  Text,
-  Texture,
-  type Renderer,
-} from 'pixi.js'
+import { Container, Graphics, Particle, ParticleContainer, Text, Texture } from 'pixi.js'
 import { type Box, type Pt, type Route } from './geometry.ts'
 import { type PacketShape } from '../game/packets.ts'
-import { CHEVRON_GAP_PX, CHEVRON_HALF, CHEVRON_DEPTH, packetAt } from './marks.ts'
+import { CHEVRON_GAP_PX } from './marks.ts'
 import { arcOf } from './paths.ts'
 import { MONO } from './text.ts'
+import { type CardArt } from './card-art.ts'
 
 export class ChevronLayer {
   readonly root = new ParticleContainer<Particle>({
@@ -23,22 +15,9 @@ export class ChevronLayer {
   private used = 0
   private grown = false
 
-  init(renderer: Renderer): void {
-    const pad = 1.5
-    const shape = new Graphics()
-      .moveTo(pad, pad)
-      .lineTo(pad + CHEVRON_DEPTH, pad + CHEVRON_HALF)
-      .lineTo(pad, pad + 2 * CHEVRON_HALF)
-      .stroke({ color: 0xffffff, width: 1 })
-    const w = CHEVRON_DEPTH + 2 * pad
-    const h = 2 * CHEVRON_HALF + 2 * pad
-    this.texture = renderer.generateTexture({
-      target: shape,
-      resolution: 4,
-      frame: new Rectangle(0, 0, w, h),
-    })
-    shape.destroy()
-    this.anchor = { x: (pad + CHEVRON_DEPTH) / w, y: (pad + CHEVRON_HALF) / h }
+  init(art: CardArt): void {
+    this.texture = art.chevron.texture
+    this.anchor = { x: art.chevron.anchorX, y: art.chevron.anchorY }
   }
 
   begin(): void {
@@ -106,39 +85,16 @@ export class ChevronLayer {
   }
 }
 
-const PACKET_R = 2.4
-const PACKET_CELL = 10
-const PACKET_SHAPES: ReadonlyArray<PacketShape> = ['circle', 'square', 'triangle', 'diamond']
-
 export class PacketLayer {
   readonly root = new ParticleContainer<Particle>({
     dynamicProperties: { position: true, color: true, uvs: true },
   })
-  private textures = new Map<PacketShape, Texture>()
+  private textures: ReadonlyMap<PacketShape, Texture> = new Map()
   private used = 0
   private grown = false
 
-  init(renderer: Renderer): void {
-    const shapes = new Graphics()
-    PACKET_SHAPES.forEach((shape, index) =>
-      packetAt(shapes, shape, PACKET_CELL * (index + 0.5), PACKET_CELL / 2, PACKET_R),
-    )
-    shapes.fill(0xffffff)
-    const sheet = renderer.generateTexture({
-      target: shapes,
-      resolution: 4,
-      frame: new Rectangle(0, 0, PACKET_CELL * PACKET_SHAPES.length, PACKET_CELL),
-    })
-    shapes.destroy()
-    PACKET_SHAPES.forEach((shape, index) =>
-      this.textures.set(
-        shape,
-        new Texture({
-          source: sheet.source,
-          frame: new Rectangle(PACKET_CELL * index, 0, PACKET_CELL, PACKET_CELL),
-        }),
-      ),
-    )
+  init(art: CardArt): void {
+    this.textures = art.packets
   }
 
   begin(): void {

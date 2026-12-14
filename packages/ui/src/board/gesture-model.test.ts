@@ -74,7 +74,7 @@ const board = () => {
   const c = Object.assign(
     Object.create(BoardController.prototype) as BoardController,
     {
-      app: { canvas },
+      surface: canvas,
       abort: new AbortController(),
       events,
       views,

@@ -21,6 +21,9 @@ const widthOf = (text: string, font: string): number => {
   return width
 }
 
+/** Forgets every measured width, after a font loads that labels were measured without. */
+export const resetText = (): void => widths.clear()
+
 /* A label is cut where a line could break: around a run of spaces other than
    no-break ones, after a hyphen, or between two CJK characters. */
 const SPACE = '[^\\S\\u00a0\\u202f]'

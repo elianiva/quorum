@@ -6,6 +6,24 @@ import { type SeatActivity } from '@quorum/simulation/room'
 
 export type BoardSound = 'pull' | 'lift' | 'detent' | 'snap' | 'release'
 
+/** A board's start, in order: the GPU device, the fonts, the card art (these three only
+    when the page's renderer starts with it), then its own scene. */
+export type StartPhase = 'device' | 'fonts' | 'art' | 'scene'
+
+export type BoardStart = Readonly<{
+  /** Milliseconds each finished phase took. */
+  took: Readonly<Partial<Record<StartPhase, number>>>
+  /** Milliseconds from attach to ready, or to the watchdog. */
+  ms: number
+  /** The phase still running when the watchdog fired; null once the board is ready. */
+  stuck: StartPhase | null
+  backend: 'webgpu' | 'webgl' | null
+  /** The page's renderer was already running, so this board started none. */
+  reused: boolean
+  /** Why the board started over, or null for its first start. */
+  restart: 'context' | 'fonts' | null
+}>
+
 export type BoardEvents = Readonly<{
   onNodeTap: (nodeId: string) => void
   onSlot: (nodeId: string, slot: SlotKind) => void
@@ -29,6 +47,8 @@ export type BoardEvents = Readonly<{
   onReady?: () => void
   onUnavailable?: (reason: 'webgl' | 'start') => void
   onStartFailed?: (error: unknown) => void
+  /** Each start once ready, and a start still not ready after the watchdog's wait. */
+  onStart?: (start: BoardStart) => void
   onSound?: (sound: BoardSound, pitch?: number, spatial?: boolean) => void
 }>
 

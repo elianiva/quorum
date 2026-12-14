@@ -3,9 +3,13 @@ import { BoardController } from './controller.ts'
 import { type SeatCursor } from './cursors.ts'
 import { Rectangle } from 'pixi.js'
 import { palette, resetPalette } from './palette.ts'
-import type { BoardEvents, BoardState } from './types.ts'
+import { pageRenderer, startedRenderer, type RestartReason } from './renderer.ts'
+import type { BoardEvents, BoardStart, BoardState } from './types.ts'
 
-export type { BoardEvents, BoardSound, BoardState, Stamp } from './types.ts'
+export type { BoardEvents, BoardSound, BoardStart, BoardState, Stamp } from './types.ts'
+
+/* A start still not ready after this long is reported with the phase it is stuck in. */
+const WATCHDOG_MS = 5000
 
 export const ZOOM_STEP = 1.2
 
@@ -32,7 +36,8 @@ export const snapshotBoard = (
   { zoom, resolution, filter }: Readonly<{ zoom: number; resolution: number; filter: string }>,
 ): HTMLCanvasElement | null => {
   const controller = controllers.get(key)
-  if (!controller?.started || controller.destroyed) return null
+  const renderer = controller?.page?.renderer
+  if (!controller?.started || controller.destroyed || !renderer) return null
   const { host, world } = controller
   const { width, height } = host.style
   /* A frame culls what lies outside its host, so the host spans the whole
@@ -47,14 +52,13 @@ export const snapshotBoard = (
   /* The extract takes `frame` and `resolution` in the world's own units. */
   world.scale.set(1)
   world.position.set(0, 0)
-  const drawn = controller.app.renderer.extract.canvas({
+  const drawn = renderer.extract.canvas({
     target: world,
     frame: new Rectangle(frame.x, frame.y, frame.width, frame.height),
     resolution,
     clearColor: palette().canvas,
   })
-  /* Under WebGPU the drawn canvas lives only as long as the board, so the
-     picture is copied out now, through `filter`. */
+  /* The picture is copied out through `filter`, into a canvas the renderer never touches. */
   const picture = document.createElement('canvas')
   picture.width = drawn.width
   picture.height = drawn.height
@@ -67,6 +71,7 @@ export const snapshotBoard = (
 
 export const repaintBoards = (): void => {
   resetPalette()
+  startedRenderer()?.rebake()
   for (const controller of controllers.values()) controller.repaint()
 }
 
@@ -78,34 +83,74 @@ export const watchBoardTheme = (): void => {
   window.addEventListener('quorum:theme', repaintBoards)
 }
 
+let webgl: boolean | undefined
+
+/* Asked once per page. The probe gives its context back at once: a page keeps only about
+   16 WebGL contexts, and the browser drops the oldest one, maybe the board's, past that. */
 const hasWebgl = (): boolean => {
+  if (webgl !== undefined) return webgl
   try {
     const canvas = document.createElement('canvas')
-    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl'))
+    const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    webgl = gl !== null
   } catch {
-    return false
+    webgl = false
   }
+  return webgl
 }
 
-export const attachBoard = (key: string, host: HTMLElement, events: BoardEvents): (() => void) => {
-  if (!hasWebgl()) {
+/** Mounts the board `key` in `host`. An `offscreen` board never takes the page's canvas;
+    it only draws pictures through `snapshotBoard`. */
+export const attachBoard = (
+  key: string,
+  host: HTMLElement,
+  events: BoardEvents,
+  { offscreen = false }: Readonly<{ offscreen?: boolean }> = {},
+): (() => void) => {
+  if (startedRenderer() === null && !hasWebgl()) {
     events.onUnavailable?.('webgl')
     return () => undefined
   }
   let controller: BoardController
-  /* A board that lost its GPU starts over in a new one, where the player left the camera. */
-  const open = (camera: Readonly<{ x: number; y: number; scale: number }> | null): void => {
-    const opened = new BoardController(host, events, () => {
+  /* A board whose GPU context was lost, or whose fonts came late, starts over in the same
+     renderer, where the player left the camera. */
+  const open = (
+    camera: Readonly<{ x: number; y: number; scale: number }> | null,
+    restart: RestartReason | null,
+  ): void => {
+    const opened = new BoardController(host, events, offscreen, (reason) => {
       const { position, scale } = opened.world
       const camera = { x: position.x, y: position.y, scale: scale.x }
       opened.destroy()
-      open(camera)
+      open(camera, reason)
     })
     controller = opened
     controllers.set(key, opened)
+    const began = performance.now()
+    const report = (took: BoardStart['took'], stuck: BoardStart['stuck'], reused: boolean): void =>
+      events.onStart?.({
+        took,
+        ms: performance.now() - began,
+        stuck,
+        backend: startedRenderer()?.backend ?? null,
+        reused,
+        restart,
+      })
+    const page = pageRenderer()
+    const reused = page.start.ready !== null
+    let ready = false
+    const watchdog = setTimeout(() => {
+      if (ready || opened.destroyed) return
+      const waiting = page.start.ready === null
+      report({ ...page.start.took }, waiting ? page.start.phase : 'scene', reused)
+    }, WATCHDOG_MS)
     opened
       .start(desired.get(key))
-      .then(() => {
+      .then(({ scene }) => {
+        ready = true
+        clearTimeout(watchdog)
+        if (opened.destroyed) return
         if (camera === null) opened.fit()
         else {
           opened.world.scale.set(camera.scale)
@@ -113,17 +158,24 @@ export const attachBoard = (key: string, host: HTMLElement, events: BoardEvents)
           opened.paint()
         }
         events.onReady?.()
+        report({ ...(reused ? {} : page.start.took), scene }, null, reused)
       })
       .catch((error: unknown) => {
+        ready = true
+        clearTimeout(watchdog)
         console.error(`Quorum: the "${key}" board failed to start`, error)
         events.onUnavailable?.('start')
         events.onStartFailed?.(error)
       })
   }
-  open(null)
+  open(null, null)
   return () => {
     controller.destroy()
-    if (controllers.get(key) === controller) controllers.delete(key)
+    if (controllers.get(key) !== controller) return
+    controllers.delete(key)
+    /* A board mounted again under this key waits for its state, instead of drawing the
+       last one for the moment before its owner sends the current state. */
+    desired.delete(key)
   }
 }
 

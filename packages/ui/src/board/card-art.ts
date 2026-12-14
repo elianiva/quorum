@@ -33,10 +33,14 @@ import { BADGE_X, BADGE_Y, headerBand, medallion, recess, screw } from './card-p
 import { type Palette, mix, gradient } from './palette.ts'
 import { silhouette } from './shapes.ts'
 import { bakeGlyphs } from './glyphs.ts'
+import { CHEVRON_DEPTH, CHEVRON_HALF, packetAt } from './marks.ts'
+import { type PacketShape } from '../game/packets.ts'
 
-/* Every shape a card is drawn from, baked once into one texture when the board starts and
+/* Every shape a card is drawn from, baked once into one texture for the page's renderer and
    again only when the palette changes. A card is then a stack of sprites cut from that
-   texture, so creating, restyling or drawing one never runs a vector shape. */
+   texture, so creating, restyling or drawing one never runs a vector shape. The white
+   shapes that boards tint (the load bar, belt chevrons, and packets) do not depend on the
+   palette, so they are baked once per GPU context. */
 const RESOLUTION = 2
 /* Wide enough for eight shells side by side, and under 4096 device pixels. */
 const ATLAS_W = 1880
@@ -72,22 +76,33 @@ const shapeKey = (type: (typeof COMPONENT_IDS)[number]): string => {
 
 type Draw = Readonly<{ key: string; draw: (g: Graphics) => void }>
 
+const PACKET_R = 2.4
+const PACKET_CELL = 10
+const PACKET_SHAPES: ReadonlyArray<PacketShape> = ['circle', 'square', 'triangle', 'diamond']
+const CHEVRON_PAD = 1.5
+
 export class CardArt {
-  private renderer: Renderer | null = null
   private atlas: RenderTexture | null = null
   private readonly pieces = new Map<string, Piece>()
   private readonly masks = new Map<string, Texture>()
+  /* The palette the parts were baked for, as text, so a palette read again with the same
+     colours bakes nothing. */
+  private bakedFor: string | null = null
   bar: Texture = Texture.EMPTY
-
-  init(renderer: Renderer): void {
-    this.renderer = renderer
+  chevron: Readonly<{ texture: Texture; anchorX: number; anchorY: number }> = {
+    texture: Texture.EMPTY,
+    anchorX: 0,
+    anchorY: 0,
   }
+  readonly packets = new Map<PacketShape, Texture>()
+  private packetSheet: Texture | null = null
 
-  /** Bakes every card part for `colors`, and the icons cards draw. */
-  bake(colors: Palette): void {
+  constructor(private readonly renderer: Renderer) {}
+
+  /** Bakes the white shapes boards tint, and the icons cards draw. */
+  bakeShared(): void {
     const renderer = this.renderer
-    if (!renderer) return
-    this.release()
+    this.releaseShared()
     bakeGlyphs(
       [
         ...Object.values(ROW_ICONS),
@@ -97,6 +112,58 @@ export class CardArt {
       ],
       Object.values(STACK_LOGOS).map((logo) => logo.path),
     )
+    const bar = new Graphics().roundRect(0, 0, 12, 3, 1.5).fill(0xffffff)
+    this.bar = renderer.generateTexture({ target: bar, resolution: 4 })
+    bar.destroy()
+    const pad = CHEVRON_PAD
+    const shape = new Graphics()
+      .moveTo(pad, pad)
+      .lineTo(pad + CHEVRON_DEPTH, pad + CHEVRON_HALF)
+      .lineTo(pad, pad + 2 * CHEVRON_HALF)
+      .stroke({ color: 0xffffff, width: 1 })
+    const w = CHEVRON_DEPTH + 2 * pad
+    const h = 2 * CHEVRON_HALF + 2 * pad
+    this.chevron = {
+      texture: renderer.generateTexture({
+        target: shape,
+        resolution: 4,
+        frame: new Rectangle(0, 0, w, h),
+      }),
+      anchorX: (pad + CHEVRON_DEPTH) / w,
+      anchorY: (pad + CHEVRON_HALF) / h,
+    }
+    shape.destroy()
+    const shapes = new Graphics()
+    PACKET_SHAPES.forEach((kind, index) =>
+      packetAt(shapes, kind, PACKET_CELL * (index + 0.5), PACKET_CELL / 2, PACKET_R),
+    )
+    shapes.fill(0xffffff)
+    const sheet = renderer.generateTexture({
+      target: shapes,
+      resolution: 4,
+      frame: new Rectangle(0, 0, PACKET_CELL * PACKET_SHAPES.length, PACKET_CELL),
+    })
+    shapes.destroy()
+    this.packetSheet = sheet
+    PACKET_SHAPES.forEach((kind, index) =>
+      this.packets.set(
+        kind,
+        new Texture({
+          source: sheet.source,
+          frame: new Rectangle(PACKET_CELL * index, 0, PACKET_CELL, PACKET_CELL),
+        }),
+      ),
+    )
+  }
+
+  /** Bakes every card part for `colors` unless they are already baked for those colours.
+      Returns whether it baked. */
+  bake(colors: Palette, force = false): boolean {
+    const key = JSON.stringify(colors)
+    if (!force && key === this.bakedFor) return false
+    const renderer = this.renderer
+    this.releaseParts()
+    this.bakedFor = key
     /* Each part's frame is measured from what it draws, so a part that reaches outside the
        card, as the badge does above and left of it, is never cut off. */
     const draws = partsOf(colors).map((part) => {
@@ -166,9 +233,7 @@ export class CardArt {
         )
         g.destroy()
       }
-    const bar = new Graphics().roundRect(0, 0, 12, 3, 1.5).fill(0xffffff)
-    this.bar = renderer.generateTexture({ target: bar, resolution: 4 })
-    bar.destroy()
+    return true
   }
 
   shell(type: (typeof COMPONENT_IDS)[number]): Piece {
@@ -216,20 +281,25 @@ export class CardArt {
     return this.masks.get(`${group}:${kind}`) ?? Texture.EMPTY
   }
 
-  private release(): void {
+  private releaseParts(): void {
     for (const piece of this.pieces.values()) piece.texture.destroy()
     this.pieces.clear()
     this.atlas?.destroy(true)
     this.atlas = null
     for (const mask of this.masks.values()) mask.destroy(true)
     this.masks.clear()
-    if (this.bar !== Texture.EMPTY) this.bar.destroy(true)
-    this.bar = Texture.EMPTY
+    this.bakedFor = null
   }
 
-  destroy(): void {
-    this.release()
-    this.renderer = null
+  private releaseShared(): void {
+    if (this.bar !== Texture.EMPTY) this.bar.destroy(true)
+    this.bar = Texture.EMPTY
+    if (this.chevron.texture !== Texture.EMPTY) this.chevron.texture.destroy(true)
+    this.chevron = { texture: Texture.EMPTY, anchorX: 0, anchorY: 0 }
+    for (const texture of this.packets.values()) texture.destroy()
+    this.packets.clear()
+    this.packetSheet?.destroy(true)
+    this.packetSheet = null
   }
 }
 

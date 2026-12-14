@@ -9,7 +9,7 @@ import { surfaceUnavailable } from '../../game/board-surface-machine.ts'
 import { Message } from '../../game/message.ts'
 import type { Model } from '../../game/model.ts'
 import { play } from '../../game/sound.ts'
-import { reportBoardFailure } from '../../platform/sentry.ts'
+import { reportBoardFailure, reportBoardStart } from '../../platform/sentry.ts'
 import { hideCursor, sendCursor } from '../../platform/room-socket.ts'
 
 type BoardMessage =
@@ -47,6 +47,7 @@ const BoardMounted = Mount.makeStream('BoardMounted', {}, (element: HTMLElement)
         onReady: () => offer(Message.BoardReady()),
         onUnavailable: (reason) => offer(Message.BoardFailed({ reason })),
         onStartFailed: reportBoardFailure,
+        onStart: reportBoardStart,
       }
       yield* Effect.acquireRelease(
         Effect.sync(() => attachBoard('board', element, events)),

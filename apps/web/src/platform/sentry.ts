@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/browser'
 import { Option, Schema } from 'effect'
 import { API_PREFIX, ApiError } from '@quorum/rpc'
 import { SIM_VERSION } from '@quorum/simulation/version'
+import type { BoardStart } from '@quorum/ui/board/board'
 import { PREFS_KEY, readStored } from '../game/storage.ts'
 
 const DSN = import.meta.env.VITE_SENTRY_DSN
@@ -65,6 +66,47 @@ export const reportBoardFailure = (error: unknown): void => {
     level: 'error',
     tags: { board: 'start-failed' },
   })
+}
+
+/* A start this slow is also sent as a warning, beside the span every start sends. */
+const SLOW_START_MS = 1000
+
+/** Sends a board's start as a span with how long each phase took, and a warning when it was
+    slow or the watchdog found it stuck. */
+export const reportBoardStart = (start: BoardStart): void => {
+  if (!DSN) return
+  const attributes: Record<string, string | number | boolean> = {
+    'board.ms': Math.round(start.ms),
+    'board.backend': start.backend ?? 'none',
+    'board.reused': start.reused,
+    'board.restart': start.restart ?? 'none',
+    'board.stuck': start.stuck ?? 'none',
+  }
+  for (const [phase, ms] of Object.entries(start.took))
+    attributes[`board.${phase}_ms`] = Math.round(ms)
+  const end = performance.timeOrigin + performance.now()
+  Sentry.startInactiveSpan({
+    name: 'board.start',
+    op: 'board',
+    startTime: end - start.ms,
+    attributes,
+    forceTransaction: true,
+  }).end(end)
+  if (start.stuck === null && start.ms < SLOW_START_MS) return
+  Sentry.captureMessage(
+    start.stuck === null ? 'The board started slowly' : 'The board did not start in time',
+    {
+      level: 'warning',
+      tags: {
+        board: start.stuck === null ? 'slow-start' : 'stuck-start',
+        board_stuck: start.stuck ?? 'none',
+        board_backend: start.backend ?? 'none',
+        board_restart: start.restart ?? 'none',
+      },
+      contexts: { board: attributes },
+      fingerprint: ['board-start', start.stuck ?? 'slow'],
+    },
+  )
 }
 
 export const reportSurveyFailure = (

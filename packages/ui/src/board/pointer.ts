@@ -3,20 +3,20 @@ import { CARD_W, heightOf, outPort } from './geometry.ts'
 import type { BoardController } from './controller.ts'
 
 export const bindPointer = (c: BoardController): void => {
-  const canvas = c.app.canvas
+  const surface = c.surface
   const { signal } = c.abort
-  canvas.style.touchAction = 'none'
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault(), { signal })
+  surface.style.touchAction = 'none'
+  surface.addEventListener('contextmenu', (event) => event.preventDefault(), { signal })
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'])
-    canvas.addEventListener(type, () => c.wake(), { signal, passive: true })
+    surface.addEventListener(type, () => c.wake(), { signal, passive: true })
 
-  canvas.addEventListener(
+  surface.addEventListener(
     'pointerdown',
     (event) => {
       c.coarse = event.pointerType !== 'mouse'
       c.panSpeed = 0
       if (event.pointerType !== 'mouse') {
-        canvas.setPointerCapture(event.pointerId)
+        surface.setPointerCapture(event.pointerId)
         const touch = { id: event.pointerId, x: event.clientX, y: event.clientY }
         if (c.gesture._tag === 'Pinching') {
           if (c.gesture.touches.length >= 2) return
@@ -41,7 +41,7 @@ export const bindPointer = (c: BoardController): void => {
         return
       }
       if (event.button !== 0) return
-      canvas.setPointerCapture(event.pointerId)
+      surface.setPointerCapture(event.pointerId)
       if (c.state?.readOnly) {
         c.gestureStep({
           _tag: 'EmptyPressed',
@@ -88,7 +88,7 @@ export const bindPointer = (c: BoardController): void => {
             y: event.clientY,
             moved: false,
           }
-          canvas.style.cursor = 'pointer'
+          surface.style.cursor = 'pointer'
           return
         }
         if (c.footerAt(node, point)) {
@@ -178,7 +178,7 @@ export const bindPointer = (c: BoardController): void => {
     { signal },
   )
 
-  canvas.addEventListener(
+  surface.addEventListener(
     'pointermove',
     (event) => {
       if (c.gesture._tag === 'Pinching') {
@@ -203,7 +203,7 @@ export const bindPointer = (c: BoardController): void => {
       if (c.slotPress) {
         if (Math.hypot(event.clientX - c.slotPress.x, event.clientY - c.slotPress.y) >= 4)
           c.slotPress.moved = true
-        canvas.style.cursor = 'pointer'
+        surface.style.cursor = 'pointer'
         return
       }
       const gesture = c.gesture
@@ -220,7 +220,7 @@ export const bindPointer = (c: BoardController): void => {
         c.world.position.x += event.clientX - gesture.x
         c.world.position.y += event.clientY - gesture.y
         c.paint()
-        canvas.style.cursor = 'grabbing'
+        surface.style.cursor = 'grabbing'
         return
       }
       if (
@@ -248,7 +248,7 @@ export const bindPointer = (c: BoardController): void => {
         const held = c.heldOf(next)
         if (last && held && (last.x !== held.x || last.y !== held.y)) c.events.onSound?.('detent')
         c.syncCards()
-        canvas.style.cursor = 'grabbing'
+        surface.style.cursor = 'grabbing'
         return
       }
       if (gesture._tag === 'Linking' || gesture._tag === 'Boxing') {
@@ -266,22 +266,22 @@ export const bindPointer = (c: BoardController): void => {
             else c.events.onSound?.('detent', 2 ** (-5 / 12))
           }
         }
-        canvas.style.cursor = 'crosshair'
+        surface.style.cursor = 'crosshair'
         return
       }
       if (c.state?.stamp) {
-        canvas.style.cursor = 'copy'
+        surface.style.cursor = 'copy'
         return
       }
       if (c.state?.placing) {
-        canvas.style.cursor = 'copy'
+        surface.style.cursor = 'copy'
         return
       }
       const node = c.nodeAt(point)
       const port = c.outPortAt(point)
       const link = node || port ? null : c.linkAt(point)
       c.aimHover(node?.id ?? null, link)
-      canvas.style.cursor = port
+      surface.style.cursor = port
         ? 'crosshair'
         : node
           ? c.slotAt(node, point)
@@ -300,14 +300,14 @@ export const bindPointer = (c: BoardController): void => {
     if (c.slotPress) {
       const press = c.slotPress
       c.slotPress = null
-      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId)
+      if (surface.hasPointerCapture(event.pointerId)) surface.releasePointerCapture(event.pointerId)
       if (!cancelled && !press.moved) c.events.onSlot(press.id, press.slot)
       return
     }
     const gesture = c.gesture
     if (gesture._tag === 'Pinching') {
       c.gestureStep({ _tag: 'TouchEnded', pointerId: event.pointerId })
-      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId)
+      if (surface.hasPointerCapture(event.pointerId)) surface.releasePointerCapture(event.pointerId)
       return
     }
     const point = c.toWorld(event)
@@ -318,8 +318,8 @@ export const bindPointer = (c: BoardController): void => {
     )
     c.letGo()
     if (pressed) c.syncCards()
-    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId)
-    canvas.style.cursor = 'grab'
+    if (surface.hasPointerCapture(event.pointerId)) surface.releasePointerCapture(event.pointerId)
+    surface.style.cursor = 'grab'
     if (cancelled) {
       if (gesture._tag === 'Linking') c.springBack(gesture.from)
       c.dropped = null
@@ -400,9 +400,9 @@ export const bindPointer = (c: BoardController): void => {
       )
     }
   }
-  canvas.addEventListener('pointerup', (event) => finish(event, false), { signal })
-  canvas.addEventListener('pointercancel', (event) => finish(event, true), { signal })
-  canvas.addEventListener(
+  surface.addEventListener('pointerup', (event) => finish(event, false), { signal })
+  surface.addEventListener('pointercancel', (event) => finish(event, true), { signal })
+  surface.addEventListener(
     'pointerleave',
     () => {
       c.over = false
@@ -444,7 +444,7 @@ export const bindPointer = (c: BoardController): void => {
     { signal },
   )
 
-  canvas.addEventListener(
+  surface.addEventListener(
     'wheel',
     (event) => {
       if (c.state?.readOnly && !event.ctrlKey && !event.metaKey) return

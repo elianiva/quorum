@@ -1,7 +1,6 @@
-import 'pixi.js/unsafe-eval'
 import type { Ledger } from '@quorum/simulation/ledger'
 import { inFooter } from './card-parts.ts'
-import { Application, Container, Graphics, Point, type RendererPreference } from 'pixi.js'
+import { Container, Graphics, Point, Ticker } from 'pixi.js'
 import { COMPONENTS, type ComponentId } from '@quorum/simulation/catalog'
 import { type SlotKind } from '@quorum/simulation/parts'
 import { replicationPairsOf, zoneMs } from '@quorum/simulation/lookups'
@@ -49,7 +48,7 @@ import {
 import { pointOn, distanceTo, laneUnder, routeOf, ROUTE_SLACK_PX, bent, dashed } from './paths.ts'
 import { SANS, label } from './text.ts'
 import { MIN_FIT_SCALE, MIN_FIT_SCALE_PHONE, NodeView } from './node-view.ts'
-import { CardArt } from './card-art.ts'
+import { pageRenderer, type PageRenderer, type RestartReason, type Tenant } from './renderer.ts'
 import { BeltView, linkKey, type Mouth } from './belt-view.ts'
 import { ChevronLayer, PacketLayer, NoteLayer } from './layers.ts'
 import {
@@ -84,23 +83,15 @@ const PAUSED_SETTLE_MS = 600
 const AMBIENT_FPS = 31
 const INPUT_SMOOTH_MS = 1000
 
-const isWebKit = (): boolean =>
-  /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent)
-
 const NO_TARGETS: ReadonlyMap<string, string | null> = new Map()
 
-/* `destroy(true)` also releases Pixi's global pools, and the batch pool still holds batches
-   that other live boards draw with. Releasing it breaks the next frame of every other board. */
-const KEEP_SHARED_POOLS = { removeView: true, releaseGlobalResources: false } as const
-
-const rendererPreference = async (): Promise<Array<RendererPreference>> => {
-  if (isWebKit() || !navigator.gpu) return ['webgl']
-  const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-  return adapter ? ['webgpu', 'webgl'] : ['webgl']
-}
-
-export class BoardController {
-  readonly app = new Application()
+export class BoardController implements Tenant {
+  /** The page's renderer, once the board has started. */
+  page: PageRenderer | null = null
+  readonly stage = new Container()
+  readonly ticker = new Ticker()
+  /** Takes the board's input, and the page's canvas while the board holds it. */
+  readonly surface = document.createElement('div')
   readonly world = new Container()
   readonly wires = new Container()
   readonly bodies = new Container()
@@ -148,7 +139,6 @@ export class BoardController {
   readonly overlay = new Graphics()
   readonly ghost = new Container()
   readonly views = new Map<string, NodeView>()
-  readonly cardArt = new CardArt()
   readonly shownCards = new Map<string, GameNode>()
   readonly drawnCards = new Map<string, { source: GameNode; drawn: Mutable<GameNode> }>()
   leaving: Array<NodeView> = []
@@ -243,8 +233,11 @@ export class BoardController {
   constructor(
     readonly host: HTMLElement,
     readonly events: BoardEvents,
-    private readonly onLost: () => void = () => undefined,
+    /* An offscreen board is only ever drawn into a picture, so it never takes the canvas. */
+    private readonly offscreen: boolean,
+    private readonly onRestart: (reason: RestartReason) => void,
   ) {
+    Object.assign(this.surface.style, { position: 'absolute', inset: '0' })
     this.resize = new ResizeObserver(() => this.onResize())
     this.sight = new IntersectionObserver((entries) => {
       const entry = entries.at(-1)
@@ -255,18 +248,19 @@ export class BoardController {
   }
 
   run(): void {
+    if (this.offscreen) return
     if (this.state?.animate === false) {
       if (this.stillSettled) {
-        this.app.stop()
+        this.ticker.stop()
         this.paint()
         return
       }
       if (this.stillTimer !== null) return
-      this.app.start()
+      this.ticker.start()
       this.stillTimer = setTimeout(() => {
         this.stillTimer = null
         this.stillSettled = true
-        this.app.stop()
+        this.ticker.stop()
         this.paint()
       }, 600)
       return
@@ -276,14 +270,28 @@ export class BoardController {
       this.stillTimer = null
       this.stillSettled = false
     }
-    if (this.onScreen && !this.state?.suspended) this.app.start()
-    else this.app.stop()
+    if (this.onScreen && !this.state?.suspended) this.ticker.start()
+    else this.ticker.stop()
   }
 
   paint(): void {
     if (!this.started || this.destroyed) return
-    if (this.state?.animate !== false && this.app.ticker.started) return
-    this.app.render()
+    if (this.state?.animate !== false && this.ticker.started) return
+    this.render()
+  }
+
+  /** Draws the board to the screen, when it holds the canvas. */
+  private render(): void {
+    if (this.page?.holds(this)) this.page.renderer.render({ container: this.stage })
+  }
+
+  redraw(): void {
+    this.wake()
+    this.paint()
+  }
+
+  restart(reason: RestartReason): void {
+    if (!this.destroyed) this.onRestart(reason)
   }
 
   /** Draws again after input, and restarts a paused board that stopped its ticker. */
@@ -295,7 +303,7 @@ export class BoardController {
       if (this.stillSettled) this.paint()
       return
     }
-    this.app.start()
+    this.ticker.start()
   }
 
   /** A gesture, a glide, or a card or link transition is still moving. */
@@ -316,7 +324,7 @@ export class BoardController {
     if (!state?.paused || state.animate === false) return
     if (this.moving()) return
     if (performance.now() - this.settleAt < PAUSED_SETTLE_MS) return
-    this.app.stop()
+    this.ticker.stop()
     this.paint()
   }
 
@@ -325,41 +333,26 @@ export class BoardController {
      input or a transition needs them all. */
   private pace(): void {
     const busy = this.moving() || performance.now() - this.inputAt < INPUT_SMOOTH_MS
-    this.app.ticker.maxFPS = busy ? 0 : AMBIENT_FPS
+    this.ticker.maxFPS = busy ? 0 : AMBIENT_FPS
   }
 
-  async start(initial: BoardState | undefined): Promise<void> {
+  /** Waits for the page's renderer, then builds the board's scene in it. Resolves with
+      whether the renderer was already running, and how long the scene took. */
+  async start(
+    initial: BoardState | undefined,
+  ): Promise<Readonly<{ reused: boolean; scene: number }>> {
     this.state = initial ?? null
-    const preferred = await rendererPreference()
-    const resolution = Math.min(window.devicePixelRatio || 1, 2)
-    await this.app.init({
-      autoStart: false,
-      /* Clear to transparent: the host paints the lit shell behind the board. */
-      backgroundAlpha: 0,
-      /* At 2x the edges look the same without MSAA, and its 4x target was a
-         third of the board's GPU time on a Retina screen. */
-      antialias: resolution < 2,
-      resolution,
-      autoDensity: true,
-      width: Math.max(1, this.host.clientWidth),
-      height: Math.max(1, this.host.clientHeight),
-      preference: preferred,
-    })
-    await Promise.all([
-      document.fonts.load('600 13px "Geist"'),
-      document.fonts.load('500 10px "Geist Mono"'),
-    ]).catch(() => undefined)
-    if (this.destroyed) {
-      this.app.destroy(KEEP_SHARED_POOLS, { children: true })
-      return
-    }
-    this.host.append(this.app.canvas)
+    const { start, promise } = pageRenderer()
+    const reused = start.ready !== null
+    const page = await promise
+    const began = performance.now()
+    if (this.destroyed) return { reused, scene: 0 }
+    this.page = page
+    if (!this.offscreen) this.host.append(this.surface)
     this.cursorLayer.mount(this.host)
-    this.app.stage.addChild(this.world)
-    this.chevrons.init(this.app.renderer)
-    this.packets.init(this.app.renderer)
-    this.cardArt.init(this.app.renderer)
-    this.cardArt.bake(palette())
+    this.stage.addChild(this.world)
+    this.chevrons.init(page.art)
+    this.packets.init(page.art)
     this.wires.addChild(this.bodies, this.chevrons.root, this.portals, this.splitters)
     this.boxLayer.addChild(this.boxes, this.replication, this.boxNames)
     this.boxLayer.isRenderGroup = true
@@ -382,22 +375,19 @@ export class BoardController {
     this.ghost.alpha = 0.55
     this.ghost.visible = false
     this.bindPointer()
-    this.app.ticker.add((ticker) => this.animate(ticker.deltaMS / 1000))
-    /* After a lost GPU device or WebGL context, Pixi restores the renderer,
-       but the card art and every other texture drawn on the GPU come back
-       empty, so the board has to start over. */
-    this.app.renderer.runners.contextChange.add({
-      contextChange: () =>
-        queueMicrotask(() => {
-          if (!this.destroyed) this.onLost()
-        }),
+    this.ticker.add((ticker) => {
+      this.animate(ticker.deltaMS / 1000)
+      /* `animate` may have settled a paused board, which stops the ticker and paints. */
+      if (ticker.started) this.render()
     })
     this.started = true
+    page.join(this, !this.offscreen)
     this.resize.observe(this.host)
     this.sight.observe(this.host)
     this.onResize()
     if (this.state !== null) this.draw(this.state)
     this.run()
+    return { reused, scene: performance.now() - began }
   }
 
   draw(state: BoardState): void {
@@ -413,7 +403,7 @@ export class BoardController {
     }
     if (!this.started) return
     if (state.suspended) {
-      this.app.stop()
+      this.ticker.stop()
       return
     }
     if (!this.fitted) this.fit()
@@ -466,7 +456,6 @@ export class BoardController {
       view.root.destroy({ children: true })
     this.views.clear()
     this.leaving = []
-    if (this.started) this.cardArt.bake(palette())
     this.ghostType = null
     if (this.state) this.draw(this.state)
   }
@@ -481,14 +470,17 @@ export class BoardController {
     this.stillTimer = null
     this.cursorLayer.destroy()
     this.events.onCursorGone?.()
-    if (this.started) this.app.destroy(KEEP_SHARED_POOLS, { children: true })
-    this.cardArt.destroy()
+    this.ticker.destroy()
+    /* The page's renderer and its card art outlive the board; only its scene goes. */
+    this.page?.leave(this)
+    this.surface.remove()
+    this.stage.destroy({ children: true })
   }
 
   onResize(): void {
     const { clientWidth: w, clientHeight: h } = this.host
     if (w === 0 || h === 0) return
-    this.app.renderer.resize(w, h)
+    this.page?.resize(this)
     if (!this.fitted || this.fittedWidth === null || Math.abs(w - this.fittedWidth) > 32) this.fit()
     this.paint()
     this.wake()
@@ -1061,7 +1053,8 @@ export class BoardController {
 
   syncCards(): void {
     const state = this.state
-    if (!state) return
+    const art = this.page?.art
+    if (!state || !art) return
     const colors = palette()
     const live = new Set<string>()
     const path = this.pathOf(state)
@@ -1079,7 +1072,7 @@ export class BoardController {
       let view = this.views.get(node.id)
       if (!view || view.type !== node.type) {
         view?.root.destroy({ children: true })
-        view = new NodeView(node.type, this.seeded, this.cardArt)
+        view = new NodeView(node.type, this.seeded, art)
         this.views.set(node.id, view)
         this.cards.addChild(view.root)
       }

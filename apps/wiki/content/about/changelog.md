@@ -9,6 +9,15 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Monday, 14 December 2026
+
+### Changed
+
+- Add the changelog entry for 2026-12-13 ([4f67cfe](https://github.com/elianiva/quorum/commit/4f67cfe1932cd73fd6c0fbabd0ad7a5b1072bd6b))
+- Draw the board with WebGL only ([47cc8fa](https://github.com/elianiva/quorum/commit/47cc8fa492add481dd9d15897b9b4a0549b4f0d7))
+- Draw every board on a page through one shared renderer ([d921e97](https://github.com/elianiva/quorum/commit/d921e976bf71ea35cd1c96ba5a2d6deeaf0052f1))
+- Start the board over when its GPU context is lost ([5762647](https://github.com/elianiva/quorum/commit/5762647bbb66c51fc9c74af28130b073fd0274d2))
+
 ## Sunday, 13 December 2026
 
 ### Changed
@@ -74,9 +83,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 - Stop answered Sandbox incidents from firing again ([e5a231e](https://github.com/elianiva/quorum/commit/e5a231e2b04d6cd06842902c0f5c565631571e93))
 - Let the desktop Inspector scroll as one region with the footer pinned (#84) ([8754bd3](https://github.com/elianiva/quorum/commit/8754bd37558d7577e49e4afb2a41c9dcd8b71202))
 - docs: fix broken Gunicorn docs link (#89) ([16ee6b8](https://github.com/elianiva/quorum/commit/16ee6b88ec0b2ba188bce303910377adfb152259))
-
-## Monday, 7 December 2026
-
-### Changed
-
-- Add the changelog entry for 2026-12-06 ([86e8e60](https://github.com/elianiva/quorum/commit/86e8e60f781eeba13fa1374d2c92bd703938d92b))

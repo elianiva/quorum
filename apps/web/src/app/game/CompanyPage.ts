@@ -101,8 +101,12 @@ const STAGE = css({
 /* The frame around the board and the panels on its edge are one surface. Each
    panel stands on the window's edge with square corners where it meets the
    frame and a fillet on either side of the join, the panels drop their own card
-   shadows, and one shadow traces the outline of the whole layer onto the board.
-   Fillets are the frame's colour cut by a circle as wide as the window's corner. */
+   shadows, and one faint line traces the outline of the whole layer onto the board.
+   Fillets are the frame's colour cut by a circle as wide as the window's corner.
+   The line is painted box shadows, not a `filter`: a filter on this layer runs
+   over the whole screen on every frame the board draws. The window's edge and each
+   panel draw their own line, and a ring of the frame's colour above the panels hides
+   where a panel's line crosses the frame. */
 const FRAME = css({
   pointerEvents: 'none',
   position: 'absolute',
@@ -110,11 +114,11 @@ const FRAME = css({
   zIndex: '20',
   '--quorum-shadows-card': 'none',
   '--quorum-shadows-float': 'none',
-  filter:
-    'drop-shadow(0 0 0.5px oklch(0.26 0.01 260 / 0.4)) drop-shadow(0 3px 8px oklch(0.26 0.01 260 / 0.1))',
-  _dark: {
-    filter: 'drop-shadow(0 0 0.5px oklch(0 0 0 / 0.9)) drop-shadow(0 3px 10px oklch(0 0 0 / 0.45))',
-  },
+  '--frame-line': 'oklch(0.26 0.01 260 / 0.14)',
+  '--frame-outline': '0 0 0 1px var(--frame-line)',
+  '--fillet':
+    'transparent calc(var(--frame-radius) - 1.5px), var(--frame-line) calc(var(--frame-radius) - 1px), var(--frame-line) calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius)',
+  _dark: { '--frame-line': 'oklch(1 0 0 / 0.08)' },
   _compact: {
     display: 'contents',
     '--quorum-shadows-card': 'inherit',
@@ -122,12 +126,21 @@ const FRAME = css({
   },
 })
 
-/* The frame itself: a ring of the panel surface around the board's window. */
+/* The frame itself: a ring of the panel surface around the board's window. The window's
+   edge draws its line under the panels, and the ring lies over them. */
 const RIM = css({
   position: 'absolute',
   inset: 'var(--frame-inset)',
   borderRadius: 'var(--frame-radius)',
-  boxShadow: '0 0 0 calc(var(--frame-inset) + 32px) var(--card)',
+  boxShadow: 'inset var(--frame-outline)',
+  _after: {
+    content: '""',
+    position: 'absolute',
+    inset: '0',
+    zIndex: '30',
+    borderRadius: 'inherit',
+    boxShadow: '0 0 0 calc(var(--frame-inset) + 32px) var(--card)',
+  },
   _compact: { display: 'none' },
 })
 
@@ -146,6 +159,7 @@ const TOP = css({
       borderRadius: '0 0 var(--frame-radius) 0',
       backgroundColor: 'card',
       backgroundImage: 'none',
+      boxShadow: 'var(--frame-outline)',
       _before: {
         content: '""',
         position: 'absolute',
@@ -154,8 +168,7 @@ const TOP = css({
         width: 'calc(var(--frame-radius) + 1px)',
         height: 'calc(var(--frame-radius) + 1px)',
         pointerEvents: 'none',
-        background:
-          'radial-gradient(circle at 100% 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+        background: 'radial-gradient(circle at 100% 100%, var(--fillet))',
       },
       _after: {
         content: '""',
@@ -165,8 +178,7 @@ const TOP = css({
         width: 'calc(var(--frame-radius) + 1px)',
         height: 'calc(var(--frame-radius) + 1px)',
         pointerEvents: 'none',
-        background:
-          'radial-gradient(circle at 100% 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+        background: 'radial-gradient(circle at 100% 100%, var(--fillet))',
       },
     },
   },
@@ -203,6 +215,7 @@ const TOP_ROW = css({
       position: 'relative',
       borderRadius: '0 0 0 var(--frame-radius)',
       backgroundImage: 'none',
+      boxShadow: 'var(--frame-outline)',
       _before: {
         content: '""',
         position: 'absolute',
@@ -211,8 +224,7 @@ const TOP_ROW = css({
         width: 'calc(var(--frame-radius) + 1px)',
         height: 'calc(var(--frame-radius) + 1px)',
         pointerEvents: 'none',
-        background:
-          'radial-gradient(circle at 0 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+        background: 'radial-gradient(circle at 0 100%, var(--fillet))',
       },
       _after: {
         content: '""',
@@ -222,8 +234,7 @@ const TOP_ROW = css({
         width: 'calc(var(--frame-radius) + 1px)',
         height: 'calc(var(--frame-radius) + 1px)',
         pointerEvents: 'none',
-        background:
-          'radial-gradient(circle at 0 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+        background: 'radial-gradient(circle at 0 100%, var(--fillet))',
       },
     },
   },
@@ -239,6 +250,7 @@ const LANE = css({
   gap: '2',
   /* The first card in the lane hangs from the frame's top edge; the notices under it float. */
   '@media (min-width: 640px) and (min-height: 500px)': {
+    '& > :nth-child(n)': { boxShadow: 'var(--frame-outline)' },
     '& > :first-child': {
       position: 'relative',
       overflow: 'visible',
@@ -253,8 +265,7 @@ const LANE = css({
         width: 'calc(var(--frame-radius) + 1px)',
         height: 'calc(var(--frame-radius) + 1px)',
         pointerEvents: 'none',
-        background:
-          'radial-gradient(circle at 0 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+        background: 'radial-gradient(circle at 0 100%, var(--fillet))',
       },
       _after: {
         content: '""',
@@ -264,8 +275,7 @@ const LANE = css({
         width: 'calc(var(--frame-radius) + 1px)',
         height: 'calc(var(--frame-radius) + 1px)',
         pointerEvents: 'none',
-        background:
-          'radial-gradient(circle at 100% 100%, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+        background: 'radial-gradient(circle at 100% 100%, var(--fillet))',
       },
     },
   },
@@ -283,6 +293,10 @@ const BOTTOM = css({
   flexDirection: 'column',
   alignItems: 'center',
   gap: '2',
+  /* The change bar floats over the board above the dock. */
+  '@media (min-width: 640px) and (min-height: 500px)': {
+    '& > :not(:last-child)': { boxShadow: 'var(--frame-outline)' },
+  },
   _compact: {
     right: 'max(8px, env(safe-area-inset-right))',
     bottom: 'max(8px, env(safe-area-inset-bottom))',
@@ -301,7 +315,12 @@ const BASE = css({
   alignItems: 'center',
   '&:empty': { display: 'none' },
   '@media (min-width: 640px) and (min-height: 500px)': {
-    '& > *': { borderBottomLeftRadius: '0', borderBottomRightRadius: '0', backgroundImage: 'none' },
+    '& > *': {
+      borderBottomLeftRadius: '0',
+      borderBottomRightRadius: '0',
+      backgroundImage: 'none',
+      boxShadow: 'var(--frame-outline)',
+    },
     _before: {
       content: '""',
       position: 'absolute',
@@ -310,8 +329,7 @@ const BASE = css({
       width: 'calc(var(--frame-radius) + 1px)',
       height: 'calc(var(--frame-radius) + 1px)',
       pointerEvents: 'none',
-      background:
-        'radial-gradient(circle at 0 0, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+      background: 'radial-gradient(circle at 0 0, var(--fillet))',
     },
     _after: {
       content: '""',
@@ -321,8 +339,7 @@ const BASE = css({
       width: 'calc(var(--frame-radius) + 1px)',
       height: 'calc(var(--frame-radius) + 1px)',
       pointerEvents: 'none',
-      background:
-        'radial-gradient(circle at 100% 0, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+      background: 'radial-gradient(circle at 100% 0, var(--fillet))',
     },
   },
   _compact: { display: 'contents' },
@@ -339,7 +356,10 @@ const INBOX = css({
   '&:empty': { display: 'none' },
   '& > button': { position: 'static', borderRadius: 'var(--frame-radius) 0 0 0' },
   '@media (min-width: 640px) and (min-height: 500px)': {
-    '& > button': { backgroundImage: 'none' },
+    '& > button': { backgroundImage: 'none', boxShadow: 'var(--frame-outline)' },
+    /* The frame's ring lies over the inbox's right edge, so the unread count sits on its
+       top-left corner, over the board. */
+    '& > button > span': { left: '-0.375rem', right: 'auto' },
   },
   _before: {
     content: '""',
@@ -349,8 +369,7 @@ const INBOX = css({
     width: 'calc(var(--frame-radius) + 1px)',
     height: 'calc(var(--frame-radius) + 1px)',
     pointerEvents: 'none',
-    background:
-      'radial-gradient(circle at 0 0, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+    background: 'radial-gradient(circle at 0 0, var(--fillet))',
   },
   _after: {
     content: '""',
@@ -360,8 +379,7 @@ const INBOX = css({
     width: 'calc(var(--frame-radius) + 1px)',
     height: 'calc(var(--frame-radius) + 1px)',
     pointerEvents: 'none',
-    background:
-      'radial-gradient(circle at 0 0, transparent calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius))',
+    background: 'radial-gradient(circle at 0 0, var(--fillet))',
   },
   _compact: { display: 'contents' },
 })

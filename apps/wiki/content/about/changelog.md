@@ -9,6 +9,12 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Wednesday, 16 December 2026
+
+### Changed
+
+- Add the changelog entry for 2026-12-15 ([964e8fe](https://github.com/elianiva/quorum/commit/964e8fee8de942b105c682ab7441f926687b6f50))
+
 ## Tuesday, 15 December 2026
 
 ### Changed
@@ -73,11 +79,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 - Run the big board behind a centred title menu ([b514faa](https://github.com/elianiva/quorum/commit/b514faa396704623560b75ac15a2b841f391d7fe))
 - Declare the big board as a content Design of a food delivery marketplace ([5cf6572](https://github.com/elianiva/quorum/commit/5cf6572569d008fe0fb6bce8d7bdc691c3970eb1))
 - Show a back control on the Sandbox, Challenge, and Research screens ([d460d00](https://github.com/elianiva/quorum/commit/d460d00454a7ca26ac076196aebd201c71c267c0))
-
-## Wednesday, 9 December 2026
-
-### Changed
-
-- Clean up the typescript pack's small rules and deny them (#91) ([92b9e04](https://github.com/elianiva/quorum/commit/92b9e04921c6dc57ba579569de738f0b0eff97f9))
-- Add semguard rules and raise Effect diagnostics to errors (#90) ([09c3bfe](https://github.com/elianiva/quorum/commit/09c3bfe4b8241129e32c84bb22c185d670d25641))
-- Add the changelog entry for 2026-12-08 ([a89274f](https://github.com/elianiva/quorum/commit/a89274fb958b42e22cf51b3ec3994d7d63ad09e6))

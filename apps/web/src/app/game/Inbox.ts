@@ -1907,6 +1907,8 @@ export const inboxPanel = (h: H<Message>, model: Model): Content => {
     .attr('aria-label', t.inbox.inbox)
     .class(
       css({
+        '--expand-w': 'min(720px, calc(100vw - 24px))',
+        '--expand-h': 'min(520px, calc(100dvh - 96px))',
         position: 'absolute',
         right: '3',
         bottom: '68px',
@@ -1932,320 +1934,395 @@ export const inboxPanel = (h: H<Message>, model: Model): Content => {
           borderTopColor: 'hairline',
           paddingBottom: 'env(safe-area-inset-bottom)',
         },
+        '@media (min-width: 640px) and (min-height: 500px)': {
+          '[data-framed] > &': {
+            right: 'var(--frame-inset)',
+            /* Leave 36px to the mail button so its fillet and the button's meet in one bay. */
+            bottom: '92px',
+            width: 'var(--expand-w)',
+            height: 'var(--expand-h)',
+            borderRadius: 'var(--frame-radius) 0 0 var(--frame-radius)',
+            backgroundColor: 'card',
+            backgroundImage: 'none',
+            boxShadow: 'var(--frame-outline)',
+            _before: {
+              content: '""',
+              position: 'absolute',
+              bottom: 'calc(100% - 1px)',
+              right: '-1px',
+              width: 'calc(var(--frame-radius) + 1px)',
+              height: 'calc(var(--frame-radius) + 1px)',
+              pointerEvents: 'none',
+              background: 'radial-gradient(circle at 0 0, var(--fillet))',
+            },
+            _after: {
+              content: '""',
+              position: 'absolute',
+              top: 'calc(100% - 1px)',
+              right: '-1px',
+              width: 'calc(var(--frame-radius) + 1px)',
+              height: 'calc(var(--frame-radius) + 1px)',
+              pointerEvents: 'none',
+              background: 'radial-gradient(circle at 0 100%, var(--fillet))',
+            },
+          },
+        },
       }),
       FLOAT,
-      'enter-panel sheet round-ends',
+      'enter-panel sheet enter-mail round-ends',
     )
     .children(
       h.div
         .class(
           css({
-            display: 'none',
-            flexShrink: '0',
-            justifyContent: 'center',
-            paddingTop: '2',
-            _compact: {
-              display: 'flex',
+            display: 'contents',
+            '@media (min-width: 640px) and (min-height: 500px)': {
+              '[data-framed] > section > &': {
+                position: 'absolute',
+                inset: '0',
+                overflow: 'hidden',
+                borderRadius: 'inherit',
+              },
             },
           }),
         )
         .children(
-          h.span
-            .class(
-              css({
-                height: '1',
-                width: '10',
-                borderRadius: 'full',
-                backgroundColor: 'color-mix(in oklab, var(--foreground) 15%, transparent)',
-              }),
-            )
-            .children(),
-        ),
-      h.div
-        .class(
-          css({
-            display: 'flex',
-            alignItems: 'center',
-            gap: '2',
-            paddingInline: '3',
-            paddingBlock: '2.5',
-            _compact: {
-              paddingTop: '1',
-            },
-          }),
-        )
-        .children(
-          phone && open
-            ? button(
-                h,
-                {
-                  onClick: Message.InboxChanged({ message: InboxMessage.Opened({ id: null }) }),
-                  variant: 'ghost',
-                  size: 'sm',
-                  className: css({
-                    marginLeft: '-0.25rem',
-                    height: '2.75rem !important',
-                    gap: '1.5',
-                    paddingInline: '2',
-                    color: 'mutedForeground',
-                  }),
-                  attributes: { 'aria-label': t.inbox.inbox },
-                },
-                [
-                  icon(
-                    h,
-                    ArrowLeft,
-                    css({
-                      width: '4',
-                      height: '4',
-                    }),
-                  ),
-                  t.inbox.inbox,
-                ],
-              )
-            : undefined,
           h.div
+            .attr('data-frame-content', '')
             .class(
               css({
-                display: 'flex',
-                maxWidth: '100%',
-                gap: '0.5',
-                overflowX: 'auto',
-                borderRadius: 'xl',
-                backgroundColor: 'well',
-                padding: '0.5',
-                boxShadow: 'well',
-                scrollbarWidth: 'none',
-              }),
-              phone &&
-                open &&
-                css({
-                  _compact: {
-                    display: 'none',
-                  },
-                }),
-            )
-            .children(
-              folderTab(
-                'action',
-                t.inbox.needsAction,
-                openCount(model),
-                model.board.inbox.folder === 'action',
-                h,
-              ),
-              folderTab(
-                'fyi',
-                t.inbox.fYI,
-                unreadIn(model, 'fyi'),
-                model.board.inbox.folder === 'fyi',
-                h,
-              ),
-              folderTab(
-                'spam',
-                t.inbox.spam,
-                unreadIn(model, 'spam'),
-                model.board.inbox.folder === 'spam',
-                h,
-              ),
-              folderTab('trash', t.inbox.trash, 0, model.board.inbox.folder === 'trash', h),
-            ),
-          h.span
-            .class(
-              css({
-                flex: '1 1 0%',
-              }),
-            )
-            .children(),
-          has(model.board.game, 'spam-filter')
-            ? h.button
-                .key('filter')
-                .attr('type', 'button')
-                .attr('aria-pressed', model.board.inbox.filter ? 'true' : 'false')
-                .on('click', () => Message.InboxChanged({ message: InboxMessage.FilterToggled() }))
-                .class(
-                  css({
+                display: 'contents',
+                '@media (min-width: 640px) and (min-height: 500px)': {
+                  '[data-framed] > section > * > &': {
+                    position: 'absolute',
+                    right: '0',
+                    bottom: '0',
                     display: 'flex',
-                    height: '6',
-                    alignItems: 'center',
-                    borderRadius: 'lg',
-                    paddingInline: '2.5',
-                    fontSize: 'type.12',
-                    _compact: {
-                      display: 'none',
-                    },
-                  }),
-                  'press',
-                  model.board.inbox.filter
-                    ? css({
-                        layerStyle: 'raised',
-                        color: 'foreground',
-                        boxShadow: 'raised',
-                      })
-                    : css({
-                        color: 'mutedForeground',
-                      }),
-                )
-                .children(
-                  model.board.inbox.filter ? t.changes.spamFilterOn : t.changes.spamFilterOff,
-                )
-            : undefined,
-          h.span
-            .class(
-              css({
-                _compact: {
-                  display: 'none',
+                    width: 'var(--expand-w)',
+                    height: 'var(--expand-h)',
+                    flexDirection: 'column',
+                  },
                 },
               }),
-            )
-            .children(kbdGroup(h, [kbd(h, 'J'), kbd(h, 'K')])),
-          h.span
-            .class(
-              css({
-                _compact: {
-                  display: 'none',
-                },
-              }),
-            )
-            .children(kbd(h, t.inbox.esc)),
-          button(
-            h,
-            {
-              onClick: Message.PanelClosed(),
-              variant: 'ghost',
-              size: 'icon-sm',
-              className: css({
-                color: 'mutedForeground',
-                _compact: {
-                  width: '11',
-                  height: '11',
-                },
-              }),
-              attributes: { 'aria-label': t.inbox.closeEsc },
-            },
-            icon(
-              h,
-              X,
-              css({
-                width: '3.5',
-                height: '3.5',
-              }),
-            ),
-          ),
-        ),
-      boardSandbox(model.board) ? generator(h, model) : undefined,
-      h.div
-        .class(
-          css({
-            display: 'grid',
-            minHeight: '0',
-            flex: '1 1 0%',
-            gridTemplateColumns: '264px minmax(0,1fr)',
-            borderTopWidth: '1px',
-            borderTopStyle: 'solid',
-            borderColor: 'hairline',
-            _compact: {
-              gridTemplateColumns: 'repeat(1, minmax(0, 1fr))',
-              gridTemplateRows: 'repeat(1, minmax(0, 1fr))',
-            },
-          }),
-        )
-        .children(
-          h.div
-            .class(
-              css({
-                display: 'flex',
-                minHeight: '0',
-                flexDirection: 'column',
-                borderRightWidth: '1px',
-                borderRightStyle: 'solid',
-                borderColor: 'hairline',
-                _compact: {
-                  borderRightWidth: '0px',
-                  borderBottomWidth: '1px',
-                  borderBottomStyle: 'solid',
-                },
-              }),
-              phone && open ? css({ _compact: { display: 'none' } }) : '',
             )
             .children(
               h.div
-                .attr('aria-label', t.inbox.labels)
                 .class(
                   css({
-                    display: 'flex',
+                    display: 'none',
                     flexShrink: '0',
-                    flexWrap: 'nowrap',
-                    gap: '1.5',
-                    overflowX: 'auto',
-                    borderBottomWidth: '1px',
-                    borderBottomStyle: 'solid',
-                    borderColor: 'hairline',
-                    paddingInline: '3',
-                    paddingBlock: '2',
+                    justifyContent: 'center',
+                    paddingTop: '2',
+                    _compact: {
+                      display: 'flex',
+                    },
                   }),
                 )
                 .children(
-                  labelChip(null, t.inbox.all, null, model.board.inbox.label === null, h),
-                  ...labels.map((entry) =>
-                    labelChip(
-                      entry.label,
-                      t.inbox.kinds[entry.label],
-                      entry.count,
-                      model.board.inbox.label === entry.label,
+                  h.span
+                    .class(
+                      css({
+                        height: '1',
+                        width: '10',
+                        borderRadius: 'full',
+                        backgroundColor: 'color-mix(in oklab, var(--foreground) 15%, transparent)',
+                      }),
+                    )
+                    .children(),
+                ),
+              h.div
+                .class(
+                  css({
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '2',
+                    paddingInline: '3',
+                    paddingBlock: '2.5',
+                    _compact: {
+                      paddingTop: '1',
+                    },
+                  }),
+                )
+                .children(
+                  phone && open
+                    ? button(
+                        h,
+                        {
+                          onClick: Message.InboxChanged({
+                            message: InboxMessage.Opened({ id: null }),
+                          }),
+                          variant: 'ghost',
+                          size: 'sm',
+                          className: css({
+                            marginLeft: '-0.25rem',
+                            height: '2.75rem !important',
+                            gap: '1.5',
+                            paddingInline: '2',
+                            color: 'mutedForeground',
+                          }),
+                          attributes: { 'aria-label': t.inbox.inbox },
+                        },
+                        [
+                          icon(
+                            h,
+                            ArrowLeft,
+                            css({
+                              width: '4',
+                              height: '4',
+                            }),
+                          ),
+                          t.inbox.inbox,
+                        ],
+                      )
+                    : undefined,
+                  h.div
+                    .class(
+                      css({
+                        display: 'flex',
+                        maxWidth: '100%',
+                        gap: '0.5',
+                        overflowX: 'auto',
+                        borderRadius: 'xl',
+                        backgroundColor: 'well',
+                        padding: '0.5',
+                        boxShadow: 'well',
+                        scrollbarWidth: 'none',
+                      }),
+                      phone &&
+                        open &&
+                        css({
+                          _compact: {
+                            display: 'none',
+                          },
+                        }),
+                    )
+                    .children(
+                      folderTab(
+                        'action',
+                        t.inbox.needsAction,
+                        openCount(model),
+                        model.board.inbox.folder === 'action',
+                        h,
+                      ),
+                      folderTab(
+                        'fyi',
+                        t.inbox.fYI,
+                        unreadIn(model, 'fyi'),
+                        model.board.inbox.folder === 'fyi',
+                        h,
+                      ),
+                      folderTab(
+                        'spam',
+                        t.inbox.spam,
+                        unreadIn(model, 'spam'),
+                        model.board.inbox.folder === 'spam',
+                        h,
+                      ),
+                      folderTab('trash', t.inbox.trash, 0, model.board.inbox.folder === 'trash', h),
+                    ),
+                  h.span
+                    .class(
+                      css({
+                        flex: '1 1 0%',
+                      }),
+                    )
+                    .children(),
+                  has(model.board.game, 'spam-filter')
+                    ? h.button
+                        .key('filter')
+                        .attr('type', 'button')
+                        .attr('aria-pressed', model.board.inbox.filter ? 'true' : 'false')
+                        .on('click', () =>
+                          Message.InboxChanged({ message: InboxMessage.FilterToggled() }),
+                        )
+                        .class(
+                          css({
+                            display: 'flex',
+                            height: '6',
+                            alignItems: 'center',
+                            borderRadius: 'lg',
+                            paddingInline: '2.5',
+                            fontSize: 'type.12',
+                            _compact: {
+                              display: 'none',
+                            },
+                          }),
+                          'press',
+                          model.board.inbox.filter
+                            ? css({
+                                layerStyle: 'raised',
+                                color: 'foreground',
+                                boxShadow: 'raised',
+                              })
+                            : css({
+                                color: 'mutedForeground',
+                              }),
+                        )
+                        .children(
+                          model.board.inbox.filter
+                            ? t.changes.spamFilterOn
+                            : t.changes.spamFilterOff,
+                        )
+                    : undefined,
+                  h.span
+                    .class(
+                      css({
+                        _compact: {
+                          display: 'none',
+                        },
+                      }),
+                    )
+                    .children(kbdGroup(h, [kbd(h, 'J'), kbd(h, 'K')])),
+                  h.span
+                    .class(
+                      css({
+                        _compact: {
+                          display: 'none',
+                        },
+                      }),
+                    )
+                    .children(kbd(h, t.inbox.esc)),
+                  button(
+                    h,
+                    {
+                      onClick: Message.PanelClosed(),
+                      variant: 'ghost',
+                      size: 'icon-sm',
+                      className: css({
+                        color: 'mutedForeground',
+                        _compact: {
+                          width: '11',
+                          height: '11',
+                        },
+                      }),
+                      attributes: { 'aria-label': t.inbox.closeEsc },
+                    },
+                    icon(
                       h,
+                      X,
+                      css({
+                        width: '3.5',
+                        height: '3.5',
+                      }),
                     ),
                   ),
                 ),
-              h.ul
-                .attr('aria-label', t.inbox.mail)
+              boardSandbox(model.board) ? generator(h, model) : undefined,
+              h.div
                 .class(
-                  cx(
-                    css({
-                      display: 'flex',
-                      minHeight: '0',
-                      flex: '1 1 0%',
-                      flexDirection: 'column',
-                      '& > :not(:last-child)': {
-                        borderBottomWidth: '1px',
-                        borderBottomStyle: 'solid',
-                        borderColor: 'hairline',
-                      },
-                    }),
-                    SCROLL,
-                  ),
+                  css({
+                    display: 'grid',
+                    minHeight: '0',
+                    flex: '1 1 0%',
+                    gridTemplateColumns: '264px minmax(0,1fr)',
+                    borderTopWidth: '1px',
+                    borderTopStyle: 'solid',
+                    borderColor: 'hairline',
+                    _compact: {
+                      gridTemplateColumns: 'repeat(1, minmax(0, 1fr))',
+                      gridTemplateRows: 'repeat(1, minmax(0, 1fr))',
+                    },
+                  }),
                 )
                 .children(
-                  ...(newest.length === 0
-                    ? [
-                        h.li
-                          .class(
-                            css({
-                              paddingInline: '4',
-                              paddingBlock: '4',
-                              fontSize: 'type.12-5',
-                              color: 'mutedForeground',
-                            }),
-                          )
-                          .children(
-                            model.board.inbox.label === null
-                              ? emptyOf(t)[model.board.inbox.folder]
-                              : t.inbox.noMailWithThatLabelHere,
+                  h.div
+                    .class(
+                      css({
+                        display: 'flex',
+                        minHeight: '0',
+                        flexDirection: 'column',
+                        borderRightWidth: '1px',
+                        borderRightStyle: 'solid',
+                        borderColor: 'hairline',
+                        _compact: {
+                          borderRightWidth: '0px',
+                          borderBottomWidth: '1px',
+                          borderBottomStyle: 'solid',
+                        },
+                      }),
+                      phone && open ? css({ _compact: { display: 'none' } }) : '',
+                    )
+                    .children(
+                      h.div
+                        .attr('aria-label', t.inbox.labels)
+                        .class(
+                          css({
+                            display: 'flex',
+                            flexShrink: '0',
+                            flexWrap: 'nowrap',
+                            gap: '1.5',
+                            overflowX: 'auto',
+                            borderBottomWidth: '1px',
+                            borderBottomStyle: 'solid',
+                            borderColor: 'hairline',
+                            paddingInline: '3',
+                            paddingBlock: '2',
+                          }),
+                        )
+                        .children(
+                          labelChip(null, t.inbox.all, null, model.board.inbox.label === null, h),
+                          ...labels.map((entry) =>
+                            labelChip(
+                              entry.label,
+                              t.inbox.kinds[entry.label],
+                              entry.count,
+                              model.board.inbox.label === entry.label,
+                              h,
+                            ),
                           ),
-                      ]
-                    : newest.map((mail) => row(mail, mail.id === open?.id, folded, h))),
+                        ),
+                      h.ul
+                        .attr('aria-label', t.inbox.mail)
+                        .class(
+                          cx(
+                            css({
+                              display: 'flex',
+                              minHeight: '0',
+                              flex: '1 1 0%',
+                              flexDirection: 'column',
+                              '& > :not(:last-child)': {
+                                borderBottomWidth: '1px',
+                                borderBottomStyle: 'solid',
+                                borderColor: 'hairline',
+                              },
+                            }),
+                            SCROLL,
+                          ),
+                        )
+                        .children(
+                          ...(newest.length === 0
+                            ? [
+                                h.li
+                                  .class(
+                                    css({
+                                      paddingInline: '4',
+                                      paddingBlock: '4',
+                                      fontSize: 'type.12-5',
+                                      color: 'mutedForeground',
+                                    }),
+                                  )
+                                  .children(
+                                    model.board.inbox.label === null
+                                      ? emptyOf(t)[model.board.inbox.folder]
+                                      : t.inbox.noMailWithThatLabelHere,
+                                  ),
+                              ]
+                            : newest.map((mail) => row(mail, mail.id === open?.id, folded, h))),
+                        ),
+                    ),
+                  h.div
+                    .class(
+                      css({
+                        display: 'flex',
+                        minHeight: '0',
+                        minWidth: '0',
+                        flexDirection: 'column',
+                      }),
+                      phone && !open ? css({ _compact: { display: 'none' } }) : '',
+                    )
+                    .children(...(open ? [letter(open, folded, h)] : [])),
                 ),
             ),
-          h.div
-            .class(
-              css({
-                display: 'flex',
-                minHeight: '0',
-                minWidth: '0',
-                flexDirection: 'column',
-              }),
-              phone && !open ? css({ _compact: { display: 'none' } }) : '',
-            )
-            .children(...(open ? [letter(open, folded, h)] : [])),
         ),
     )
 }

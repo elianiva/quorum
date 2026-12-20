@@ -2199,6 +2199,17 @@ test('the Inbox opens on Needs action while something needs the player, and on F
   expect(opened([letter, offer])).toMatchObject({ folder: 'action', focus: null })
 })
 
+test('opening the Inbox drops the board selection so the Inspector cannot overlap it', () => {
+  const start: Model = {
+    ...inLab(),
+    board: { ...inLab().board, selected: 'server', selection: ['server'] },
+  }
+  const opened = update(start, Message.PanelOpened({ panel: 'inbox' })).model
+  expect(opened.panel).toBe('inbox')
+  expect(opened.board.selected).toBe(null)
+  expect(opened.board.selection).toEqual([])
+})
+
 test('a stalled running Study raises a teammate alert that opens Research and closes when it moves', () => {
   const start: Model = {
     ...inLab(),

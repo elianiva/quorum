@@ -2013,6 +2013,7 @@ export const inspector = (h: H<Message>, model: Model, ledger: Ledger): View.Con
     .class(
       cx(
         css({
+          '--expand-w': '348px',
           position: 'absolute',
           top: '76px',
           right: '3',
@@ -2041,394 +2042,470 @@ export const inspector = (h: H<Message>, model: Model, ledger: Ledger): View.Con
             width: '320px',
             maxHeight: 'none',
           },
+          '@media (min-width: 640px) and (min-height: 500px)': {
+            '[data-framed] > &': {
+              /* Leave 36px below the toolbar so both fillets meet in one bay. */
+              top: '100px',
+              right: 'var(--frame-inset)',
+              bottom: 'var(--frame-inset)',
+              width: 'var(--expand-w)',
+              borderRadius: 'var(--frame-radius) 0 0 0',
+              backgroundColor: 'card',
+              backgroundImage: 'none',
+              boxShadow: 'var(--frame-outline)',
+              overflowY: 'visible',
+              _before: {
+                content: '""',
+                position: 'absolute',
+                bottom: 'calc(100% - 1px)',
+                right: '-1px',
+                width: 'calc(var(--frame-radius) + 1px)',
+                height: 'calc(var(--frame-radius) + 1px)',
+                pointerEvents: 'none',
+                background: 'radial-gradient(circle at 0 0, var(--fillet))',
+              },
+              _after: {
+                content: '""',
+                position: 'absolute',
+                bottom: '-1px',
+                right: 'calc(100% - 1px)',
+                width: 'calc(var(--frame-radius) + 1px)',
+                height: 'calc(var(--frame-radius) + 1px)',
+                pointerEvents: 'none',
+                background: 'radial-gradient(circle at 0 0, var(--fillet))',
+              },
+            },
+          },
         }),
         PANEL,
         'enter-panel sheet-screen',
       ),
     )
     .children(
-      closeButton(localized, {
-        label: t.inspector.close,
-        onClick: Message.EmptyTapped(),
-        className: css({
-          _compact: {
-            width: '11',
-            height: '11',
-          },
-        }),
-      }),
       h.div
         .class(
           css({
-            display: 'flex',
-            alignItems: 'center',
-            gap: '3',
-            paddingInline: '4',
-            paddingTop: '4',
-            paddingRight: '10',
-            paddingBottom: '2',
-            _compact: {
-              paddingRight: '14',
+            display: 'contents',
+            '@media (min-width: 640px) and (min-height: 500px)': {
+              '[data-framed] > aside > &': {
+                position: 'absolute',
+                inset: '0',
+                overflow: 'hidden',
+                borderRadius: 'inherit',
+              },
             },
           }),
         )
         .children(
-          groupBadge(
-            def.group,
-            COMPONENT_ICONS[node.type],
-            css({ width: '10', height: '10' }),
-            localized,
-          ),
           h.div
+            .attr('data-frame-content', '')
             .class(
               css({
-                display: 'flex',
-                minWidth: '0',
-                flex: '1 1 0%',
-                flexDirection: 'column',
+                display: 'contents',
+                '@media (min-width: 640px) and (min-height: 500px)': {
+                  '[data-framed] > aside > * > &': {
+                    position: 'absolute',
+                    top: '0',
+                    right: '0',
+                    display: 'flex',
+                    width: 'var(--expand-w)',
+                    height: '100%',
+                    flexDirection: 'column',
+                    overflowY: 'auto',
+                    overscrollBehavior: 'contain',
+                    scrollbarWidth: 'thin',
+                  },
+                },
               }),
             )
             .children(
-              h.span
+              closeButton(localized, {
+                label: t.inspector.close,
+                onClick: Message.EmptyTapped(),
+                className: css({
+                  _compact: {
+                    width: '11',
+                    height: '11',
+                  },
+                }),
+              }),
+              h.div
                 .class(
                   css({
-                    fontSize: 'type.17',
-                    fontWeight: 'semibold',
-                    letterSpacing: 'tight',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '3',
+                    paddingInline: '4',
+                    paddingTop: '4',
+                    paddingRight: '10',
+                    paddingBottom: '2',
+                    _compact: {
+                      paddingRight: '14',
+                    },
                   }),
                 )
-                .children(label.name, ...(label.ordinal > 0 ? [` ${label.ordinal}`] : [])),
-              h.span
-                .class(
-                  cx(
-                    FIGURE,
-                    css({
-                      fontSize: 'type.11-5',
-                      color: 'mutedForeground',
-                    }),
-                  ),
-                )
-                .children(def.product),
-            ),
-          ...(sizeLabel
-            ? [
-                badge(
-                  localized,
-                  {
-                    variant: 'secondary',
-                    className: css({
-                      fontFamily: 'mono',
-                    }),
-                  },
-                  [sizeLabel],
-                ),
-              ]
-            : []),
-        ),
-      h.p
-        .class(
-          css({
-            paddingInline: '4',
-            paddingBottom: '3',
-            fontSize: 'type.12-5',
-            lineHeight: 'snug',
-            color: 'mutedForeground',
-          }),
-        )
-        .children(def.blurb),
-      ...(def.control ? [] : trafficMeters(game, node, ledger, localized)),
-      ...warnings(game, node, ledger, localized),
-      h.div
-        .class(
-          css({
-            display: 'flex',
-            flex: 'none',
-            flexDirection: 'column',
-            overflow: 'visible',
-            '& > :not(:last-child)': {
-              borderBottomWidth: '1px',
-              borderBottomStyle: 'solid',
-              borderColor: 'hairline',
-            },
-          }),
-        )
-        .children(
-          h.div
-            .class(
-              css({
-                paddingInline: '4',
-                paddingTop: '1',
-                paddingBottom: '2',
-              }),
-            )
-            .children(
-              ...(hasTraffic(node)
-                ? [
-                    h.p
-                      .class(
-                        cx(
-                          EYEBROW,
-                          css({
-                            marginBottom: '2',
-                            color: 'mutedForeground',
-                          }),
-                        ),
-                      )
-                      .children(t.inspector.liveNow),
-                  ]
-                : []),
-              h.div.class(NESTED).children(...stats(game, node, ledger, localized)),
-            ),
-          ...(hasTraffic(node) ? [trafficBreakdown(model, node, ledger, localized)] : []),
-          ...(has(game, 'metrics') && history.length > 1 && !def.fixed && !hasTraffic(node)
-            ? [
-                section(h, t.inspector.loadLastDay, [
-                  sparkline(
-                    history.map((sample) => sample.utilization),
+                .children(
+                  groupBadge(
+                    def.group,
+                    COMPONENT_ICONS[node.type],
+                    css({ width: '10', height: '10' }),
                     localized,
                   ),
-                ]),
-              ]
-            : []),
-          ...resources(node, ledger, localized),
-          ...(panel?.top?.(context) ?? []),
-          ...(def.sized
-            ? node.type === 'server' || node.type === 'database'
-              ? partsUnlocked(game)
-                ? [partsPanel(game, node, localized)]
-                : [instance(game, node, localized)]
-              : [instance(game, node, localized)]
-            : []),
-          ...(panel?.body?.(context) ?? []),
-          ...(has(game, 'multi-az') && zoned(node) ? [placement(node, localized)] : []),
-          ...regionSection(game, node, localized),
-          ...(panel?.late?.(context) ?? []),
-          ...(has(game, 'timeouts') ? calls(game, node, localized) : []),
-          ...upgradeAll(game, node, localized),
-        ),
-      h.div
-        .class(
-          css({
-            display: 'flex',
-            gap: '2',
-            borderTopWidth: '1px',
-            borderTopStyle: 'solid',
-            borderColor: 'hairline',
-            backgroundColor: 'nested',
-            padding: '3',
-            position: 'sticky',
-            bottom: '0',
-            zIndex: '5',
-            marginTop: 'auto',
-          }),
-        )
-        .children(
-          ...(node.type === 'payments' && game.pending > 0
-            ? [
-                h.button
-                  .attr('type', 'button')
-                  .on('click', () => Message.Collected())
-                  .class(
-                    css({
-                      display: 'flex',
-                      height: '9',
-                      flex: '1 1 0%',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '2',
-                      borderRadius: 'lg',
-                      backgroundColor: 'ok',
-                      fontSize: 'type.13',
-                      fontWeight: 'medium',
-                      color: 'white',
-                      boxShadow:
-                        'inset 0 1px 0 oklch(1 0 0/0.25),0 0 0 1px color-mix(in oklch,var(--ok),black 25%),0 2px 6px -2px color-mix(in oklch,var(--ok) 50%,transparent)',
-                      transitionProperty: 'filter',
-                      transitionDuration: 'fast',
-                      transitionTimingFunction: 'out',
-                      _hover: {
-                        filter: 'brightness(105%)',
-                      },
-                      _active: {
-                        translate: '0 1px',
-                      },
-                    }),
-                  )
-                  .children(
-                    t.inspector.collect,
-                    h.span.class(FIGURE).children(money(game.pending)),
-                  ),
-              ]
-            : []),
-          ...(price !== null && node.life._tag !== 'Stopped'
-            ? [
-                button(
-                  localized,
-                  {
-                    onClick: Message.ResizeChosen({ nodeId: node.id, direction: 1 }),
-                    isDisabled: game.cash < price,
-                    size: 'lg',
-                    className: css({
-                      minWidth: '0',
-                      flex: '1 1 0%',
-                      justifyContent: 'space-between',
-                      paddingInline: '3',
-                    }),
-                    attributes: { title: 'U' },
-                  },
-                  [
-                    h.span
-                      .class(
-                        css({
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '1.5',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }),
-                      )
-                      .children(
-                        icon(
+                  h.div
+                    .class(
+                      css({
+                        display: 'flex',
+                        minWidth: '0',
+                        flex: '1 1 0%',
+                        flexDirection: 'column',
+                      }),
+                    )
+                    .children(
+                      h.span
+                        .class(
+                          css({
+                            fontSize: 'type.17',
+                            fontWeight: 'semibold',
+                            letterSpacing: 'tight',
+                          }),
+                        )
+                        .children(label.name, ...(label.ordinal > 0 ? [` ${label.ordinal}`] : [])),
+                      h.span
+                        .class(
+                          cx(
+                            FIGURE,
+                            css({
+                              fontSize: 'type.11-5',
+                              color: 'mutedForeground',
+                            }),
+                          ),
+                        )
+                        .children(def.product),
+                    ),
+                  ...(sizeLabel
+                    ? [
+                        badge(
                           localized,
-                          ArrowUp,
-                          css({
-                            width: '4',
-                            height: '4',
-                            flexShrink: '0',
-                          }),
+                          {
+                            variant: 'secondary',
+                            className: css({
+                              fontFamily: 'mono',
+                            }),
+                          },
+                          [sizeLabel],
                         ),
-                        node.type === 'payments'
-                          ? t.inspector.biggerDrawer
-                          : node.type === 'analytics'
-                            ? t.inspector.moreSamples
-                            : sizeLabelIn(t, node, node.size + 1),
+                      ]
+                    : []),
+                ),
+              h.p
+                .class(
+                  css({
+                    paddingInline: '4',
+                    paddingBottom: '3',
+                    fontSize: 'type.12-5',
+                    lineHeight: 'snug',
+                    color: 'mutedForeground',
+                  }),
+                )
+                .children(def.blurb),
+              ...(def.control ? [] : trafficMeters(game, node, ledger, localized)),
+              ...warnings(game, node, ledger, localized),
+              h.div
+                .class(
+                  css({
+                    display: 'flex',
+                    flex: 'none',
+                    flexDirection: 'column',
+                    overflow: 'visible',
+                    '& > :not(:last-child)': {
+                      borderBottomWidth: '1px',
+                      borderBottomStyle: 'solid',
+                      borderColor: 'hairline',
+                    },
+                  }),
+                )
+                .children(
+                  h.div
+                    .class(
+                      css({
+                        paddingInline: '4',
+                        paddingTop: '1',
+                        paddingBottom: '2',
+                      }),
+                    )
+                    .children(
+                      ...(hasTraffic(node)
+                        ? [
+                            h.p
+                              .class(
+                                cx(
+                                  EYEBROW,
+                                  css({
+                                    marginBottom: '2',
+                                    color: 'mutedForeground',
+                                  }),
+                                ),
+                              )
+                              .children(t.inspector.liveNow),
+                          ]
+                        : []),
+                      h.div.class(NESTED).children(...stats(game, node, ledger, localized)),
+                    ),
+                  ...(hasTraffic(node) ? [trafficBreakdown(model, node, ledger, localized)] : []),
+                  ...(has(game, 'metrics') && history.length > 1 && !def.fixed && !hasTraffic(node)
+                    ? [
+                        section(h, t.inspector.loadLastDay, [
+                          sparkline(
+                            history.map((sample) => sample.utilization),
+                            localized,
+                          ),
+                        ]),
+                      ]
+                    : []),
+                  ...resources(node, ledger, localized),
+                  ...(panel?.top?.(context) ?? []),
+                  ...(def.sized
+                    ? node.type === 'server' || node.type === 'database'
+                      ? partsUnlocked(game)
+                        ? [partsPanel(game, node, localized)]
+                        : [instance(game, node, localized)]
+                      : [instance(game, node, localized)]
+                    : []),
+                  ...(panel?.body?.(context) ?? []),
+                  ...(has(game, 'multi-az') && zoned(node) ? [placement(node, localized)] : []),
+                  ...regionSection(game, node, localized),
+                  ...(panel?.late?.(context) ?? []),
+                  ...(has(game, 'timeouts') ? calls(game, node, localized) : []),
+                  ...upgradeAll(game, node, localized),
+                ),
+              h.div
+                .class(
+                  css({
+                    display: 'flex',
+                    gap: '2',
+                    borderTopWidth: '1px',
+                    borderTopStyle: 'solid',
+                    borderColor: 'hairline',
+                    backgroundColor: 'nested',
+                    padding: '3',
+                    position: 'sticky',
+                    bottom: '0',
+                    zIndex: '5',
+                    marginTop: 'auto',
+                  }),
+                )
+                .children(
+                  ...(node.type === 'payments' && game.pending > 0
+                    ? [
+                        h.button
+                          .attr('type', 'button')
+                          .on('click', () => Message.Collected())
+                          .class(
+                            css({
+                              display: 'flex',
+                              height: '9',
+                              flex: '1 1 0%',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '2',
+                              borderRadius: 'lg',
+                              backgroundColor: 'ok',
+                              fontSize: 'type.13',
+                              fontWeight: 'medium',
+                              color: 'white',
+                              boxShadow:
+                                'inset 0 1px 0 oklch(1 0 0/0.25),0 0 0 1px color-mix(in oklch,var(--ok),black 25%),0 2px 6px -2px color-mix(in oklch,var(--ok) 50%,transparent)',
+                              transitionProperty: 'filter',
+                              transitionDuration: 'fast',
+                              transitionTimingFunction: 'out',
+                              _hover: {
+                                filter: 'brightness(105%)',
+                              },
+                              _active: {
+                                translate: '0 1px',
+                              },
+                            }),
+                          )
+                          .children(
+                            t.inspector.collect,
+                            h.span.class(FIGURE).children(money(game.pending)),
+                          ),
+                      ]
+                    : []),
+                  ...(price !== null && node.life._tag !== 'Stopped'
+                    ? [
+                        button(
+                          localized,
+                          {
+                            onClick: Message.ResizeChosen({ nodeId: node.id, direction: 1 }),
+                            isDisabled: game.cash < price,
+                            size: 'lg',
+                            className: css({
+                              minWidth: '0',
+                              flex: '1 1 0%',
+                              justifyContent: 'space-between',
+                              paddingInline: '3',
+                            }),
+                            attributes: { title: 'U' },
+                          },
+                          [
+                            h.span
+                              .class(
+                                css({
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '1.5',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }),
+                              )
+                              .children(
+                                icon(
+                                  localized,
+                                  ArrowUp,
+                                  css({
+                                    width: '4',
+                                    height: '4',
+                                    flexShrink: '0',
+                                  }),
+                                ),
+                                node.type === 'payments'
+                                  ? t.inspector.biggerDrawer
+                                  : node.type === 'analytics'
+                                    ? t.inspector.moreSamples
+                                    : sizeLabelIn(t, node, node.size + 1),
+                              ),
+                            h.span.class(FIGURE).children(priceLabel(game.sandbox, price)),
+                          ],
+                        ),
+                      ]
+                    : []),
+                  h.a
+                    .key('wiki')
+                    .attr('href', componentUrl(node.type, localeOf(localized)))
+                    .attr('target', '_blank')
+                    .attr('rel', 'noreferrer noopener')
+                    .attr('title', t.inspector.openOnTheWiki(label.name))
+                    .attr('aria-label', t.inspector.openOnTheWiki(label.name))
+                    .class(buttonClass('outline', 'icon-lg'))
+                    .children(
+                      icon(
+                        localized,
+                        BookOpen,
+                        css({
+                          width: '4',
+                          height: '4',
+                        }),
                       ),
-                    h.span.class(FIGURE).children(priceLabel(game.sandbox, price)),
-                  ],
+                    ),
+                  ...(restartable(node) && !isDown(node.life)
+                    ? [
+                        button(
+                          localized,
+                          {
+                            onClick: Message.RestartChosen({ nodeId: node.id }),
+                            variant: 'outline',
+                            size: 'icon-lg',
+                            attributes: {
+                              title: t.inspector.restartFreesLeakedMemoryComesBack,
+                              'aria-label': t.inspector.restart,
+                            },
+                          },
+                          icon(
+                            localized,
+                            RotateCcw,
+                            css({
+                              width: '4',
+                              height: '4',
+                            }),
+                          ),
+                        ),
+                      ]
+                    : []),
+                  ...(node.standby && isDown(node.life) && has(game, 'multi-az')
+                    ? [
+                        button(
+                          localized,
+                          {
+                            onClick: Message.FailedOver({ nodeId: node.id }),
+                            variant: 'outline',
+                            size: 'icon-lg',
+                            attributes: {
+                              title: t.inspector.failOverTheStandbyTakesOver,
+                              'aria-label': t.inspector.failOver,
+                            },
+                          },
+                          icon(
+                            localized,
+                            ArrowRightLeft,
+                            css({
+                              width: '4',
+                              height: '4',
+                            }),
+                          ),
+                        ),
+                      ]
+                    : []),
+                  ...(has(game, 'health-checks') &&
+                  !def.fixed &&
+                  !isDown(node.life) &&
+                  node.service._tag !== 'Draining'
+                    ? [
+                        button(
+                          localized,
+                          {
+                            onClick: Message.DrainChosen({ nodeId: node.id }),
+                            variant: 'outline',
+                            size: 'icon-lg',
+                            attributes: {
+                              title: t.inspector.drainTitle,
+                              'aria-label': t.inspector.drain,
+                            },
+                          },
+                          icon(
+                            localized,
+                            ArrowDownToLine,
+                            css({
+                              width: '4',
+                              height: '4',
+                            }),
+                          ),
+                        ),
+                      ]
+                    : []),
+                  ...(def.fixed || (node.type === 'auth' && !game.sandbox)
+                    ? []
+                    : [
+                        button(
+                          localized,
+                          {
+                            onClick: Message.SellAsked(),
+                            variant: 'outline',
+                            size: 'icon-lg',
+                            className: css({
+                              color: 'mutedForeground',
+                              _hover: {
+                                color: 'danger',
+                              },
+                            }),
+                            attributes: {
+                              title: t.inspector.sellForDelete(money(refundOf(game, node))),
+                              'aria-label': t.inspector.sell,
+                            },
+                          },
+                          icon(
+                            localized,
+                            Trash2,
+                            css({
+                              width: '4',
+                              height: '4',
+                            }),
+                          ),
+                        ),
+                      ]),
                 ),
-              ]
-            : []),
-          h.a
-            .key('wiki')
-            .attr('href', componentUrl(node.type, localeOf(localized)))
-            .attr('target', '_blank')
-            .attr('rel', 'noreferrer noopener')
-            .attr('title', t.inspector.openOnTheWiki(label.name))
-            .attr('aria-label', t.inspector.openOnTheWiki(label.name))
-            .class(buttonClass('outline', 'icon-lg'))
-            .children(
-              icon(
-                localized,
-                BookOpen,
-                css({
-                  width: '4',
-                  height: '4',
-                }),
-              ),
             ),
-          ...(restartable(node) && !isDown(node.life)
-            ? [
-                button(
-                  localized,
-                  {
-                    onClick: Message.RestartChosen({ nodeId: node.id }),
-                    variant: 'outline',
-                    size: 'icon-lg',
-                    attributes: {
-                      title: t.inspector.restartFreesLeakedMemoryComesBack,
-                      'aria-label': t.inspector.restart,
-                    },
-                  },
-                  icon(
-                    localized,
-                    RotateCcw,
-                    css({
-                      width: '4',
-                      height: '4',
-                    }),
-                  ),
-                ),
-              ]
-            : []),
-          ...(node.standby && isDown(node.life) && has(game, 'multi-az')
-            ? [
-                button(
-                  localized,
-                  {
-                    onClick: Message.FailedOver({ nodeId: node.id }),
-                    variant: 'outline',
-                    size: 'icon-lg',
-                    attributes: {
-                      title: t.inspector.failOverTheStandbyTakesOver,
-                      'aria-label': t.inspector.failOver,
-                    },
-                  },
-                  icon(
-                    localized,
-                    ArrowRightLeft,
-                    css({
-                      width: '4',
-                      height: '4',
-                    }),
-                  ),
-                ),
-              ]
-            : []),
-          ...(has(game, 'health-checks') &&
-          !def.fixed &&
-          !isDown(node.life) &&
-          node.service._tag !== 'Draining'
-            ? [
-                button(
-                  localized,
-                  {
-                    onClick: Message.DrainChosen({ nodeId: node.id }),
-                    variant: 'outline',
-                    size: 'icon-lg',
-                    attributes: { title: t.inspector.drainTitle, 'aria-label': t.inspector.drain },
-                  },
-                  icon(
-                    localized,
-                    ArrowDownToLine,
-                    css({
-                      width: '4',
-                      height: '4',
-                    }),
-                  ),
-                ),
-              ]
-            : []),
-          ...(def.fixed || (node.type === 'auth' && !game.sandbox)
-            ? []
-            : [
-                button(
-                  localized,
-                  {
-                    onClick: Message.SellAsked(),
-                    variant: 'outline',
-                    size: 'icon-lg',
-                    className: css({
-                      color: 'mutedForeground',
-                      _hover: {
-                        color: 'danger',
-                      },
-                    }),
-                    attributes: {
-                      title: t.inspector.sellForDelete(money(refundOf(game, node))),
-                      'aria-label': t.inspector.sell,
-                    },
-                  },
-                  icon(
-                    localized,
-                    Trash2,
-                    css({
-                      width: '4',
-                      height: '4',
-                    }),
-                  ),
-                ),
-              ]),
         ),
     )
 }

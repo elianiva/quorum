@@ -93,7 +93,12 @@ const STAGE = css({
   '&[data-framed]': {
     '--frame-inset': '12px',
     '--frame-radius': 'var(--quorum-radii-2xl)',
+    '--frame-line': 'oklch(0.26 0.01 260 / 0.14)',
+    '--frame-outline': '0 0 0 1px var(--frame-line)',
+    '--fillet':
+      'transparent calc(var(--frame-radius) - 1.5px), var(--frame-line) calc(var(--frame-radius) - 1px), var(--frame-line) calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius)',
     backgroundColor: 'card',
+    _dark: { '--frame-line': 'oklch(1 0 0 / 0.08)' },
     _compact: { backgroundColor: 'canvas' },
   },
 })
@@ -114,11 +119,6 @@ const FRAME = css({
   zIndex: '20',
   '--quorum-shadows-card': 'none',
   '--quorum-shadows-float': 'none',
-  '--frame-line': 'oklch(0.26 0.01 260 / 0.14)',
-  '--frame-outline': '0 0 0 1px var(--frame-line)',
-  '--fillet':
-    'transparent calc(var(--frame-radius) - 1.5px), var(--frame-line) calc(var(--frame-radius) - 1px), var(--frame-line) calc(var(--frame-radius) - 0.5px), var(--card) var(--frame-radius)',
-  _dark: { '--frame-line': 'oklch(1 0 0 / 0.08)' },
   _compact: {
     display: 'contents',
     '--quorum-shadows-card': 'inherit',
@@ -126,21 +126,24 @@ const FRAME = css({
   },
 })
 
-/* The frame itself: a ring of the panel surface around the board's window. The window's
-   edge draws its line under the panels, and the ring lies over them. */
+/* The frame itself: the window's edge draws its line under the panels. */
 const RIM = css({
   position: 'absolute',
   inset: 'var(--frame-inset)',
   borderRadius: 'var(--frame-radius)',
   boxShadow: 'inset var(--frame-outline)',
-  _after: {
-    content: '""',
-    position: 'absolute',
-    inset: '0',
-    zIndex: '30',
-    borderRadius: 'inherit',
-    boxShadow: '0 0 0 calc(var(--frame-inset) + 32px) var(--card)',
-  },
+  _compact: { display: 'none' },
+})
+
+/* The frame's colour painted around the window, above the panels, hides their outline
+   where it crosses into the frame so the panel and the frame read as one surface. */
+const FRAME_RING = css({
+  pointerEvents: 'none',
+  position: 'absolute',
+  inset: 'var(--frame-inset)',
+  zIndex: '35',
+  borderRadius: 'var(--frame-radius)',
+  boxShadow: '0 0 0 calc(var(--frame-inset) + 32px) var(--card)',
   _compact: { display: 'none' },
 })
 
@@ -625,6 +628,7 @@ export const CompanyPage = Html.component({
         model.panel === 'dev' ? devPanel(h, model) : null,
         model.panel === 'passed' ? passedPanel(h, model) : null,
         model.panel === 'challenge' ? challengePanel(h, model) : null,
+        h.div.class(FRAME_RING).attr('aria-hidden', 'true'),
         h.div
           .class(css({ display: 'contents', _compact: { display: 'none' } }))
           .children(peek(h, model), researchOffer(h, model)),

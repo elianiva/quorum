@@ -171,12 +171,16 @@ export const panelsHandlers = (
         buildGroup: null,
       },
     }
-    const next =
+    const next: Model =
       panel === 'inbox'
         ? {
             ...opened,
             board: {
               ...opened.board,
+              selected: null,
+              selection: [],
+              tradeoff: { _tag: 'Closed' },
+              nodeSample: null,
               inbox: listing(
                 {
                   ...opened.board.inbox,

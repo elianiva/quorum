@@ -334,9 +334,36 @@ const motion = {
   '.enter-panel.sheet[data-exiting], html .modal-overlay[data-exiting] .enter-modal': {
     '@media (min-width: 640px) and (max-height: 499px)': drawerExit,
   },
+  /* On a wide framed window the Inbox and Inspector are part of the frame. Their boxes expand
+     from the mail corner and the right edge, so the frame silhouette, outline, and fillets
+     travel with the moving edges. */
+  '.enter-panel.sheet.enter-mail': {
+    '@media (min-width: 640px) and (min-height: 500px)': {
+      transition: 'none',
+      '@starting-style': { opacity: '1 !important', transform: 'none !important' },
+      animation: 'open-frame-corner 280ms var(--ease-drawer) backwards',
+    },
+  },
+  '.enter-panel.sheet-screen': {
+    '@media (min-width: 640px) and (min-height: 500px)': {
+      transition: 'none',
+      '@starting-style': { opacity: '1 !important', transform: 'none !important' },
+      animation: 'open-frame-side 320ms var(--ease-drawer) backwards',
+    },
+  },
+  '.enter-panel.sheet.enter-mail [data-frame-content], .enter-panel.sheet-screen [data-frame-content]':
+    {
+      '@media (min-width: 640px) and (min-height: 500px)': {
+        animation: 'frame-content-in 130ms var(--ease-out) 150ms backwards',
+      },
+    },
 
-  ":root[data-input='keyboard'] :is(.enter-pop, .enter-panel, .enter-modal, .enter-backdrop, .modal-overlay, .swap)":
-    { transitionDuration: '0ms' },
+  ":root[data-input='keyboard'] :is(.enter-pop, .enter-panel, .enter-panel [data-frame-content], .enter-modal, .enter-backdrop, .modal-overlay, .swap)":
+    {
+      transitionDuration: '0ms !important',
+      animationDuration: '0ms !important',
+      animationDelay: '0ms !important',
+    },
 
   /* New content in a surface that stays: it comes into focus where the old content was, while
      the surface morphs to fit (src/game/motion.ts). The blur masks the crossfade, so it reads as
@@ -384,6 +411,22 @@ const motion = {
       animation: 'exit-sheet-side 240ms var(--ease-drawer) forwards',
     },
   },
+  '.enter-panel.sheet.enter-mail[data-exiting]': {
+    '@media (min-width: 640px) and (min-height: 500px)': {
+      animation: 'close-frame-corner 220ms var(--ease-drawer) forwards',
+    },
+  },
+  '.enter-panel.sheet-screen[data-exiting]': {
+    '@media (min-width: 640px) and (min-height: 500px)': {
+      animation: 'close-frame-side 240ms var(--ease-drawer) forwards',
+    },
+  },
+  '.enter-panel.sheet.enter-mail[data-exiting] [data-frame-content], .enter-panel.sheet-screen[data-exiting] [data-frame-content]':
+    {
+      '@media (min-width: 640px) and (min-height: 500px)': {
+        animation: 'frame-content-out 120ms var(--ease-out) forwards',
+      },
+    },
   '.enter-toast[data-exiting]': { animation: 'exit-toast 260ms ease forwards' },
   '.enter-down[data-exiting]': { animation: 'exit-up 180ms var(--ease-out) forwards' },
   '.enter-left[data-exiting]': { animation: 'exit-left 180ms var(--ease-out) forwards' },
@@ -451,6 +494,18 @@ const motion = {
     '.stagger > *': { transform: 'none' },
     '.shine::after': { display: 'none' },
     '.swap': { '@starting-style': { filter: 'none !important', transform: 'none !important' } },
+    '.enter-panel.sheet.enter-mail:not([data-exiting]), .enter-panel.sheet-screen:not([data-exiting])':
+      {
+        '@media (min-width: 640px) and (min-height: 500px)': {
+          animation: 'frame-fade 180ms var(--ease-out) backwards',
+        },
+      },
+    '.enter-panel.sheet.enter-mail:not([data-exiting]) [data-frame-content], .enter-panel.sheet-screen:not([data-exiting]) [data-frame-content]':
+      {
+        '@media (min-width: 640px) and (min-height: 500px)': {
+          animation: 'none',
+        },
+      },
     '[data-exiting], [data-exiting] .enter-modal': { animationName: 'exit-fade !important' },
     '.ring': { animation: 'none' },
     'details.fold::details-content': { transitionDuration: '0.01ms' },
@@ -464,6 +519,29 @@ const motionKeyframes = {
   'exit-modal': { to: { opacity: '0', transform: 'scale(0.97)' } },
   'exit-panel': { to: { opacity: '0', transform: 'translateX(16px)' } },
   'exit-sheet-side': { to: { transform: 'translateX(100%)' } },
+  'open-frame-corner': {
+    from: { width: '0px', height: '0px', opacity: '0' },
+    '1%': { opacity: '1' },
+    to: { width: 'var(--expand-w)', height: 'var(--expand-h)' },
+  },
+  'close-frame-corner': {
+    from: { width: 'var(--expand-w)', height: 'var(--expand-h)' },
+    '99%': { opacity: '1' },
+    to: { width: '0px', height: '0px', opacity: '0' },
+  },
+  'open-frame-side': {
+    from: { width: '0px', opacity: '0' },
+    '1%': { opacity: '1' },
+    to: { width: 'var(--expand-w)' },
+  },
+  'close-frame-side': {
+    from: { width: 'var(--expand-w)' },
+    '99%': { opacity: '1' },
+    to: { width: '0px', opacity: '0' },
+  },
+  'frame-content-in': { from: { opacity: '0' }, to: { opacity: '1' } },
+  'frame-content-out': { to: { opacity: '0' } },
+  'frame-fade': { from: { opacity: '0' }, to: { opacity: '1' } },
   'exit-toast': { to: { opacity: '0', transform: 'translateY(12px) scale(0.98)' } },
   'exit-up': { to: { opacity: '0', transform: 'translateY(-6px)' } },
   'exit-left': { to: { opacity: '0', transform: 'translateX(-8px)' } },

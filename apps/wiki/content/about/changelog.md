@@ -9,6 +9,13 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Sunday, 20 December 2026
+
+### Changed
+
+- Attach the Inbox and Inspector panels to the board frame ([344677b](https://github.com/elianiva/quorum/commit/344677b9f6cc0405357a599a9ea386373f082c26))
+- Add the changelog entry for 2026-12-19 ([05550c5](https://github.com/elianiva/quorum/commit/05550c5d519bc59fbfc32e28ebf1d2d9bbfb40b3))
+
 ## Saturday, 19 December 2026
 
 ### Changed
@@ -48,10 +55,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 - Draw the board with WebGL only ([47cc8fa](https://github.com/elianiva/quorum/commit/47cc8fa492add481dd9d15897b9b4a0549b4f0d7))
 - Draw every board on a page through one shared renderer ([d921e97](https://github.com/elianiva/quorum/commit/d921e976bf71ea35cd1c96ba5a2d6deeaf0052f1))
 - Start the board over when its GPU context is lost ([5762647](https://github.com/elianiva/quorum/commit/5762647bbb66c51fc9c74af28130b073fd0274d2))
-
-## Sunday, 13 December 2026
-
-### Changed
-
-- Draw an untouched board at 30 fps and skip MSAA at 2x ([7d7e776](https://github.com/elianiva/quorum/commit/7d7e7769a8698d420d05b367a494f76984f4284b))
-- Add the changelog entry for 2026-12-12 ([05e49ac](https://github.com/elianiva/quorum/commit/05e49ac5ebedc3c736d8274e12402ea950ae5024))

@@ -9,6 +9,13 @@ toc: top
 
 Every day that changed Quorum, newest first. The [changelog](/about/changelog) shows only the latest days.
 
+## Sunday, 20 December 2026
+
+### Changed
+
+- Attach the Inbox and Inspector panels to the board frame ([344677b](https://github.com/elianiva/quorum/commit/344677b9f6cc0405357a599a9ea386373f082c26))
+- Add the changelog entry for 2026-12-19 ([05550c5](https://github.com/elianiva/quorum/commit/05550c5d519bc59fbfc32e28ebf1d2d9bbfb40b3))
+
 ## Saturday, 19 December 2026
 
 ### Changed

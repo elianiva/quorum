@@ -65,6 +65,12 @@ const preloadSolver = (): Plugin => ({
   },
 })
 
+/* Only the game needs these packages, so they stay out of the chunk the splash waits for.
+   Pixi is in neither: it belongs to the board's page. */
+const GAME_VENDOR =
+  /\/node_modules\/(?:@typeonce|lucide|simple-icons|earcut|colord|eventemitter3|tiny-lru|ismobilejs)\//
+const PIXI = /\/node_modules\/pixi\.js\//
+
 const authToken = process.env.SENTRY_AUTH_TOKEN
 const release = process.env.VITE_SENTRY_RELEASE
 
@@ -75,7 +81,13 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
-            { name: 'vendor', test: /\/node_modules\/(?!\.pnpm\/pixi\.js@|pixi\.js\/)/ },
+            {
+              name: 'vendor',
+              test: (id) =>
+                /\/node_modules\/(?!\.pnpm\/)/.test(id) && !GAME_VENDOR.test(id) && !PIXI.test(id),
+              priority: 20,
+            },
+            { name: 'game-vendor', test: GAME_VENDOR },
             {
               name: 'catalog',
               test: /\/packages\/(?:simulation\/src\/catalog\/|ui\/src\/i18n\/catalog\/en\.ts)/,
@@ -85,7 +97,7 @@ export default defineConfig({
             { name: 'splash-words', test: /\/apps\/web\/src\/i18n\/splash\// },
             {
               name: 'sandbox-ids',
-              test: /\/packages\/simulation\/src\/sandbox-ids\.ts/,
+              test: /\/packages\/simulation\/src\/(?:generated\/)?sandbox-ids\.ts/,
               priority: 10,
             },
           ],

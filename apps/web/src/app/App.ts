@@ -10,14 +10,25 @@ import { Boot } from './boot.ts'
 import { splash } from './title/Splash.ts'
 import { loadPrefs } from '../game/prefs-store.ts'
 
+/* The splash needs no Solver, so the pages wait for it instead. A Node host installs
+   it before tests run, and there is nothing left to fetch there. */
+const solverInstalled = async (): Promise<void> => {
+  if (typeof window === 'undefined') return
+  const { solverReady } = await import('@quorum/simulation/host/browser')
+  await solverReady
+}
+
 /* The splash needs neither page. Both load in their own chunks while the
-   player reads the badge, so the splash paints without them. */
-const TitlePage = Component.lazy('TitlePage', () =>
-  import('./title/TitlePage.ts').then((module) => module.TitlePage),
-)
-const CompanyPage = Component.lazy('CompanyPage', () =>
-  import('./game/CompanyPage.ts').then((module) => module.CompanyPage),
-)
+   player reads the badge, so the splash paints without them. A page solves as it
+   renders, so it is not ready before the Solver, but its chunk downloads alongside. */
+const TitlePage = Component.lazy('TitlePage', async () => {
+  const [module] = await Promise.all([import('./title/TitlePage.ts'), solverInstalled()])
+  return module.TitlePage
+})
+const CompanyPage = Component.lazy('CompanyPage', async () => {
+  const [module] = await Promise.all([import('./game/CompanyPage.ts'), solverInstalled()])
+  return module.CompanyPage
+})
 
 export const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
@@ -26,17 +37,8 @@ export const AppMessage = UiSchema.TaggedEnum({
 })
 export type AppMessage = typeof AppMessage.Type
 
-/* The splash needs no Solver, so the game installs it after the first paint. A Node
-   host installs it before tests run, and there is nothing left to fetch there. */
-const installSolver = Effect.promise(async () => {
-  if (typeof window === 'undefined') return
-  const { solverReady } = await import('@quorum/simulation/host/browser')
-  await solverReady
-})
-
 const PreloadPages = Command.make('PreloadPages', {}, () =>
-  installSolver.pipe(
-    Effect.andThen(Effect.promise(() => Promise.all([TitlePage.preload(), CompanyPage.preload()]))),
+  Effect.promise(() => Promise.all([TitlePage.preload(), CompanyPage.preload()])).pipe(
     Effect.as(Component.noop),
   ),
 )

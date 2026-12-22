@@ -200,9 +200,13 @@ export class CardArt {
     renderer.render({ container: sheet, target: drawn, clearColor: [0, 0, 0, 0] })
     sheet.destroy({ children: true })
     const atlas = RenderTexture.create({ ...size, antialias: false })
-    const copy = new Sprite(drawn)
-    renderer.render({ container: copy, target: atlas, clearColor: [0, 0, 0, 0] })
-    copy.destroy()
+    renderer.renderTarget.copyToTexture(
+      drawn,
+      atlas,
+      { x: 0, y: 0 },
+      { width: atlas.source.pixelWidth, height: atlas.source.pixelHeight },
+      { x: 0, y: 0 },
+    )
     drawn.destroy(true)
     this.atlas = atlas
     for (const part of draws) {

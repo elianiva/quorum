@@ -7,6 +7,15 @@ export const snapshotOf = (state: Readonly<{ _tag: string }>): unknown => ({
   state: { path: state._tag, value: state },
 })
 
+/** Whether a decoded state has the tag. A schema's own `guards` parse the whole value on every
+    call, and the Step asks this of every Node, Link, and Feature. */
+export const hasTag =
+  <Tag extends string>(tag: Tag) =>
+  <State extends Readonly<{ _tag: string }>>(
+    state: State,
+  ): state is Extract<State, Readonly<{ _tag: Tag }>> =>
+    state._tag === tag
+
 export const planState = <State extends Readonly<{ _tag: string }>>(
   machine: unknown,
   state: State,

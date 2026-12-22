@@ -1,6 +1,6 @@
 import { Machine } from '@typeonce/effect-machine'
 import { Schema } from 'effect'
-import { planState } from './machine.ts'
+import { hasTag, planState } from './machine.ts'
 
 export const Breaker = Schema.TaggedUnion({
   Closed: {},
@@ -43,7 +43,7 @@ export const breakerMachine = Machine.make({ root: States, events: Events }).han
 export const step = (breaker: Breaker, event: BreakerEvent): Breaker =>
   planState(breakerMachine, breaker, event)
 
-export const isOpen = Breaker.guards.Open
+export const isOpen = hasTag('Open')
 
 export const openUntil = (breaker: Breaker): number | null =>
   Breaker.match(breaker, {

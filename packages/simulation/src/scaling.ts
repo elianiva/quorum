@@ -51,13 +51,17 @@ const scalers = new WeakMap<Game, ReadonlyMap<string, GameNode>>()
 const scalerMap = (game: Game): ReadonlyMap<string, GameNode> => {
   let found = scalers.get(game)
   if (found === undefined) {
-    const byId = new Map(game.nodes.map((entry) => [entry.id, entry]))
+    const live = new Map(
+      game.nodes
+        .filter((entry) => entry.type === 'autoscaler' && !isDown(entry))
+        .map((entry) => [entry.id, entry]),
+    )
     const scaled = new Map<string, GameNode>()
-    for (const link of game.links) {
-      const target = byId.get(link.to)
-      if (target?.type === 'autoscaler' && !isDown(target) && !scaled.has(link.from))
-        scaled.set(link.from, target)
-    }
+    if (live.size > 0)
+      for (const link of game.links) {
+        const target = live.get(link.to)
+        if (target !== undefined && !scaled.has(link.from)) scaled.set(link.from, target)
+      }
     found = scaled
     scalers.set(game, found)
   }

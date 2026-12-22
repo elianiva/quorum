@@ -1,6 +1,6 @@
 import { Machine } from '@typeonce/effect-machine'
 import { Schema } from 'effect'
-import { planState } from './machine.ts'
+import { hasTag, planState } from './machine.ts'
 
 export const NodeService = Schema.TaggedUnion({
   InService: {},
@@ -50,6 +50,6 @@ export const nodeServiceMachine = Machine.make({ root: States, events: Events })
 export const step = (service: NodeService, event: NodeServiceEvent): NodeService =>
   planState(nodeServiceMachine, service, event)
 
-export const isShut = NodeService.guards.Shut
+export const isShut = hasTag('Shut')
 
-export const isDraining = NodeService.guards.Draining
+export const isDraining = hasTag('Draining')

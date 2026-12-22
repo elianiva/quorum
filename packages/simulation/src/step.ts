@@ -365,6 +365,10 @@ const scale = (game: Game, held: GameNode, ledger: Ledger, seconds: number): Gam
   return { ...node, replicas: node.replicas - 1, scaledAt: game.time }
 }
 
+/* A Node that keeps its depth keeps its identity, so the solver keeps the compiled Design. */
+const withDepth = (node: GameNode, depth: number): GameNode =>
+  depth === node.depth ? node : { ...node, depth }
+
 const advanceNode = (
   game: Game,
   node: GameNode,
@@ -399,15 +403,14 @@ const advanceNode = (
       next = { ...next, crashes: next.crashes + (inbound * seconds) / BEAM_CRASHES_PER_REQUESTS }
   }
   if (node.type === 'queue' || node.type === 'log')
-    next = { ...next, depth: depthAfter(game, ledger, node, seconds) }
+    next = withDepth(next, depthAfter(game, ledger, node, seconds))
   if (node.type === 'cache')
-    next = {
-      ...next,
-      depth:
-        !isDown(node) && has(game, 'cache-strategies') && node.cacheStrategy === 'write-behind'
-          ? (ledger.nodes[node.id]?.traffic['q-write'] ?? 0) * WRITE_BEHIND_SECONDS
-          : 0,
-    }
+    next = withDepth(
+      next,
+      !isDown(node) && has(game, 'cache-strategies') && node.cacheStrategy === 'write-behind'
+        ? (ledger.nodes[node.id]?.traffic['q-write'] ?? 0) * WRITE_BEHIND_SECONDS
+        : 0,
+    )
   if (crashedLog(node, time, seconds)) next = { ...next, depth: next.depth * (1 - logLoss(node)) }
   if (node.lost > 0) next = { ...next, lost: Math.max(0, node.lost - seconds) }
   if (isDraining(next.service)) {
@@ -500,6 +503,12 @@ const advanceCertificate = (
     : { game: next, events: [] }
 }
 
+const breaksCircuit = (game: Game, link: GameLink): boolean => {
+  if (link.breaker && has(game, 'circuit-breakers')) return true
+  const source = game.nodes.find((node) => node.id === link.from)
+  return source !== undefined && meshOf(game, source)
+}
+
 const advanceLinks = (game: Game, ledger: Ledger, seconds: number): ReadonlyArray<GameLink> => {
   const links = game.links.map((link, index) => {
     if (isOpen(link.fuse)) {
@@ -507,11 +516,7 @@ const advanceLinks = (game: Game, ledger: Ledger, seconds: number): ReadonlyArra
       return { ...link, fuse, failure: isOpen(fuse) ? link.failure : 0 }
     }
     const measured = ledger.links[index]?.failure ?? 0
-    const source = game.nodes.find((node) => node.id === link.from)
-    const watched =
-      (link.breaker && has(game, 'circuit-breakers')) ||
-      (source !== undefined && meshOf(game, source))
-    if (watched && measured > BREAKER_THRESHOLD)
+    if (measured > BREAKER_THRESHOLD && breaksCircuit(game, link))
       return {
         ...link,
         fuse: breakerStep(link.fuse, {

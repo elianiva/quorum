@@ -237,8 +237,9 @@ const clusteredOf = (game: Game): ReadonlyMap<string, string> => {
         .map((entry) => entry.id),
     )
     const found = new Map<string, string>()
-    for (const link of game.links)
-      if (live.has(link.to) && !found.has(link.from)) found.set(link.from, link.to)
+    if (live.size > 0)
+      for (const link of game.links)
+        if (live.has(link.to) && !found.has(link.from)) found.set(link.from, link.to)
     ids = found
     clustered.set(game, ids)
   }
@@ -301,7 +302,7 @@ const meshMembersOf = (game: Game): ReadonlyMap<string, ReadonlyArray<GameNode>>
         .map((entry) => entry.id),
     )
     const found = new Map<string, Array<GameNode>>()
-    const byId = new Map(game.nodes.map((node) => [node.id, node]))
+    const byId = new Map(live.size > 0 ? game.nodes.map((node) => [node.id, node]) : [])
     for (const link of game.links) {
       if (!live.has(link.to)) continue
       const member = byId.get(link.from)

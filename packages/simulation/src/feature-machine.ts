@@ -1,6 +1,6 @@
 import { Machine } from '@typeonce/effect-machine'
 import { Schema } from 'effect'
-import { planState } from './machine.ts'
+import { hasTag, planState } from './machine.ts'
 
 export const LiftSample = Schema.Struct({
   exposed: Schema.Finite,
@@ -71,7 +71,7 @@ export const featureMachine = Machine.make({ root: States, events: Events }).han
 export const step = (phase: FeaturePhase, event: FeatureEvent): FeaturePhase =>
   planState(featureMachine, phase, event)
 
-export const isLive = FeaturePhase.guards.Live
+export const isLive = hasTag('Live')
 
 export const targetRolloutOf = (phase: FeaturePhase): number =>
   FeaturePhase.match(phase, {

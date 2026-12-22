@@ -352,13 +352,16 @@ const indexIn = (source: ReadonlyArray<string> | object, value: string): number 
 
 const bit = (index: number): number => Number(1n << BigInt(index))
 
+/* There are more kinds than an int32 has bits, so the mask is built in two halves. */
 const kindMask = (kinds: ReadonlyArray<Kind>): number => {
-  let mask = 0n
+  let low = 0
+  let high = 0
   for (const kind of kinds) {
     const index = positionOf(ALL, kind)
-    if (index >= 0) mask |= 1n << BigInt(index)
+    if (index >= 32) high |= 1 << (index - 32)
+    else if (index >= 0) low |= 1 << index
   }
-  return Number(mask)
+  return (high >>> 0) * 0x1_0000_0000 + (low >>> 0)
 }
 const EVERY_KIND = Number((1n << BigInt(NK)) - 1n)
 
@@ -454,6 +457,20 @@ const writeDesign = (exports: Exports, game: Game, design: Graph): void => {
   fill(exports, BLOCK.edgeFields, edgeFields)
   fillInt(exports, BLOCK.outStarts, starts)
   fillInt(exports, BLOCK.outEdges, outEdges)
+}
+
+const researchBytes = new WeakMap<Game['researched'], Uint8Array>()
+
+const researchBits = (ids: Game['researched']): Uint8Array => {
+  let bits = researchBytes.get(ids)
+  if (!bits) {
+    const researched = new Set(ids)
+    bits = new Uint8Array(Math.ceil(S.RESEARCH_IDS.length / 8))
+    for (const [index, id] of S.RESEARCH_IDS.entries())
+      if (researched.has(id)) bits[index >> 3] = (bits[index >> 3] ?? 0) | (1 << (index & 7))
+    researchBytes.set(ids, bits)
+  }
+  return bits
 }
 
 const writeGame = (exports: Exports, game: Game, design: Graph): void => {
@@ -674,12 +691,7 @@ const writeGame = (exports: Exports, game: Game, design: Graph): void => {
   if (scalars.length !== nodes * SCALARS)
     throw new Error('The scalar view detached while it was written.')
 
-  const researched = new Set(game.researched)
-  const research = new Uint8Array(Math.ceil(S.RESEARCH_IDS.length / 8))
-  S.RESEARCH_IDS.forEach((id, index) => {
-    if (researched.has(id)) research[index >> 3] = (research[index >> 3] ?? 0) | (1 << (index & 7))
-  })
-  fillBytes(exports, BLOCK.research, research)
+  fillBytes(exports, BLOCK.research, researchBits(game.researched))
 
   const rates = demandOf(game)
   fill(

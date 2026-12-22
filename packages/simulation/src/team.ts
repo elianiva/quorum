@@ -211,8 +211,22 @@ const stackNodes = (game: Game, service: Service = serviceOf(game)): ReadonlyArr
 
 export type Stack = Readonly<{ runtime: RuntimeId; framework: FrameworkId }>
 
+type Stacks = Readonly<{ services: Game['services']; known: Map<Service, Stack> }>
+
+/* A Step makes many Games that share their Nodes and services, and a stack depends on nothing else. */
+const stacks = new WeakMap<Game['nodes'], Stacks>()
+
 export const stackOf = (game: Game, service: Service = serviceOf(game)): Stack => {
   if (service.stack) return service.stack
+  let entry = stacks.get(game.nodes)
+  if (entry?.services !== game.services)
+    stacks.set(game.nodes, (entry = { services: game.services, known: new Map() }))
+  let stack = entry.known.get(service)
+  if (!stack) entry.known.set(service, (stack = commonStackOf(game, service)))
+  return stack
+}
+
+const commonStackOf = (game: Game, service: Service): Stack => {
   const counts = new Map<string, number>()
   const nodes = stackNodes(game, service)
   for (const node of nodes) {

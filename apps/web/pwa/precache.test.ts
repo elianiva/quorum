@@ -18,6 +18,7 @@ describe('the service worker install list', () => {
     chunk('assets/plural-xyz.js', { imports: ['assets/brand-xyz.js'] }),
     { fileName: 'assets/index-def.css', kind: 'asset' },
     { fileName: 'assets/compute.worker-ghi.js', kind: 'asset' },
+    { fileName: 'assets/foley.worker-jkl.js', kind: 'asset' },
     { fileName: 'assets/solver-yza.wasm', kind: 'asset' },
     chunk('assets/es-jkl.js', { moduleIds: ['/repo/apps/web/src/i18n/es/index.ts'] }),
     chunk('assets/fr-mno.js', { moduleIds: ['/repo/apps/web/src/i18n/fr/index.ts'] }),
@@ -47,13 +48,14 @@ describe('the service worker install list', () => {
     'robots.txt',
   ]
 
-  test('keeps the shell, every code chunk, the compute worker, the Solver, the manifest, the icons, and fonts', () => {
+  test('keeps the shell, every code chunk, the workers, the Solver, the manifest, the icons, and fonts', () => {
     expect(precacheOf(outputs, publicFiles)).toEqual([
       '/',
       '/apple-touch-icon.png',
       '/assets/brand-xyz.js',
       '/assets/compute.worker-ghi.js',
       '/assets/es-jkl.js',
+      '/assets/foley.worker-jkl.js',
       '/assets/fr-mno.js',
       '/assets/geist-xyz.woff2',
       '/assets/index-abc.js',

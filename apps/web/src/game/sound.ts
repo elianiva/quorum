@@ -1,23 +1,5 @@
-import {
-  fan,
-  roll,
-  slide,
-  strike,
-  whoosh,
-  type Body,
-  type Fan,
-  type Roll,
-  type Slide,
-  type Strike,
-  type Whoosh,
-} from './foley.ts'
-
-type Layer =
-  | (Readonly<{ kind: 'struck'; at: number }> & Strike)
-  | (Readonly<{ kind: 'scraped'; at: number }> & Slide)
-  | (Readonly<{ kind: 'rolled'; at: number }> & Roll)
-  | (Readonly<{ kind: 'fan'; at: number }> & Fan)
-  | (Readonly<{ kind: 'air'; at: number }> & Whoosh)
+import { hall, renderLayer, type Body, type Layer, type Slide, type Strike } from './foley.ts'
+import type { FoleyJob, FoleyReply } from './foley.worker.ts'
 
 /* Every sound is rack hardware: plastic keys and bezels, steel latches, rails
    and chassis panels, relays, buzzers, and fans, each a physical model in
@@ -670,57 +652,46 @@ const SOUNDS = {
 export type Sound = keyof typeof SOUNDS
 export const SOUND_NAMES = Object.keys(SOUNDS) as ReadonlyArray<Sound>
 
-export type Bus = Readonly<{ dry: AudioNode; room: AudioNode }>
+type Waiting = Readonly<{ job: FoleyJob; done: (channels: FoleyReply) => void }>
 
-/* A room of steel racks: close cabinet walls give dense early reflections,
-   the cabinets themselves ring faintly, and highs die first, as air and
-   surfaces absorb them: the tail darkens from 9 kHz to under 2 kHz. */
-const hallOf = (context: BaseAudioContext): AudioBuffer => {
-  const rate = context.sampleRate
-  const length = Math.round(rate * 0.7)
-  const buffer = context.createBuffer(2, length, rate)
-  for (let channel = 0; channel < 2; channel += 1) {
-    const data = buffer.getChannelData(channel)
-    let dark = 0
-    let rumble = 0
-    for (let index = 0; index < length; index += 1) {
-      const fade = index / length
-      const cutoff = 9000 * (1 - fade) ** 2 + 1500
-      dark += (Math.random() * 2 - 1 - dark) * (1 - Math.exp((-2 * Math.PI * cutoff) / rate))
-      rumble += (dark - rumble) * (1 - Math.exp((-2 * Math.PI * 120) / rate))
-      data[index] = 0.9 * (dark - rumble) * (1 - fade) ** 4 * Math.min(1, index / (rate * 0.004))
-    }
-    for (const [hz, gain] of [
-      [610, 0.012],
-      [1130, 0.01],
-      [1870, 0.008],
-    ] as const) {
-      const shift = 1 + channel * 0.013
-      for (let index = 0; index < length; index += 1)
-        data[index]! +=
-          gain *
-          Math.sin((2 * Math.PI * hz * shift * index) / rate) *
-          Math.exp(-index / (rate * 0.18))
-    }
-    for (const [ms, gain] of [
-      [3, 0.45],
-      [5, 0.35],
-      [8, 0.4],
-      [11, 0.3],
-      [14, 0.25],
-      [19, 0.2],
-      [23, 0.15],
-    ] as const) {
-      /* Each reflection loses some top on the way: a three-tap smear instead of a click. */
-      const at = Math.round(((ms + channel * 1.3) / 1000) * rate)
-      const sign = channel ? -1 : 1
-      data[at - 1]! += 0.25 * gain * sign
-      data[at]! += 0.5 * gain * sign
-      data[at + 1]! += 0.25 * gain * sign
-    }
-  }
-  return buffer
+let worker: Worker | null | undefined
+/* The worker answers in the order it was asked. */
+let waiting: Array<Waiting> = []
+
+/* Without the worker, a layer renders when it first plays. The room has no such moment. */
+const settleOnPage = ({ job, done }: Waiting): void => {
+  if (job.kind === 'hall') done(hall(job.rate))
 }
+
+const workerOf = (): Worker | null => {
+  if (worker !== undefined) return worker
+  if (typeof Worker === 'undefined') return (worker = null)
+  try {
+    worker = new Worker(new URL('./foley.worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }: MessageEvent<FoleyReply>) => waiting.shift()?.done(data)
+    worker.onerror = (event) => {
+      event.preventDefault()
+      worker?.terminate()
+      worker = null
+      const owed = waiting
+      waiting = []
+      owed.forEach(settleOnPage)
+    }
+  } catch {
+    // A page that may not start workers renders its sounds itself.
+    worker = null
+  }
+  return worker
+}
+
+const request = (job: FoleyJob, done: (channels: FoleyReply) => void): void => {
+  const target = workerOf()
+  if (!target) return settleOnPage({ job, done })
+  waiting.push({ job, done })
+  target.postMessage(job)
+}
+
+export type Bus = Readonly<{ dry: AudioNode; room: AudioNode }>
 
 const clipCurve = (() => {
   const curve = new Float32Array(1025)
@@ -738,7 +709,12 @@ const busOf = (context: BaseAudioContext, output: AudioNode): Bus => {
   clipper.oversample = '2x'
   clipper.connect(output)
   const room = context.createConvolver()
-  room.buffer = hallOf(context)
+  /* The room answers a few milliseconds late, once its impulse response is rendered. */
+  request({ kind: 'hall', rate: context.sampleRate }, (channels) => {
+    const buffer = context.createBuffer(channels.length, channels[0]!.length, context.sampleRate)
+    channels.forEach((samples, channel) => buffer.copyToChannel(samples, channel))
+    room.buffer = buffer
+  })
   room.connect(clipper)
   return { dry: clipper, room }
 }
@@ -746,36 +722,33 @@ const busOf = (context: BaseAudioContext, output: AudioNode): Bus => {
 /* Rendering a model costs milliseconds, so each layer keeps a few renders,
    each struck at its own spot, and replays them faster or slower for pitch:
    the same part, smaller or larger. A sound that never varies keeps one.
-   The cache fills in idle time. */
+   A worker fills the cache. A sound that plays before its layers arrive
+   renders them on the page. */
 const variantsOf = (spec: Spec): number => (spec.vary > 0 ? 3 : 1)
-const rendered = new WeakMap<Layer, Map<string, Array<AudioBuffer>>>()
+/* One rate for every context: a source resamples as it plays, and pitch already asks it to. */
+const RATE = 48_000
+const rendered = new WeakMap<Layer, Array<Float32Array<ArrayBuffer>>>()
+const buffers = new WeakMap<Float32Array, AudioBuffer>()
+const rendersOf = (layer: Layer): Array<Float32Array<ArrayBuffer>> => {
+  let renders = rendered.get(layer)
+  if (!renders) rendered.set(layer, (renders = []))
+  return renders
+}
 const bufferOf = (
   context: BaseAudioContext,
   layer: Layer,
   ring: number,
-  variants: number,
   random: () => number,
 ): AudioBuffer => {
-  let byKey = rendered.get(layer)
-  if (!byKey) rendered.set(layer, (byKey = new Map()))
-  const key = `${context.sampleRate} ${ring}`
-  let buffers = byKey.get(key)
-  if (!buffers) byKey.set(key, (buffers = []))
-  if (buffers.length >= variants) return buffers[Math.floor(random() * buffers.length)]!
-  const rate = context.sampleRate
-  const data =
-    layer.kind === 'fan'
-      ? fan(layer, rate, 1, random)
-      : layer.kind === 'air'
-        ? whoosh(layer, rate, 1, random)
-        : layer.kind === 'rolled'
-          ? roll(layer, rate, 1, ring, random)
-          : layer.kind === 'scraped'
-            ? slide(layer, rate, 1, ring, random)
-            : strike(layer, rate, 1, ring, random)
-  const buffer = context.createBuffer(1, data.length, context.sampleRate)
-  buffer.copyToChannel(data, 0)
-  buffers.push(buffer)
+  const renders = rendersOf(layer)
+  if (renders.length === 0) renders.push(renderLayer(layer, RATE, ring, random))
+  const samples = renders[Math.floor(random() * renders.length)]!
+  let buffer = buffers.get(samples)
+  if (!buffer) {
+    buffer = context.createBuffer(1, samples.length, RATE)
+    buffer.copyToChannel(samples, 0)
+    buffers.set(samples, buffer)
+  }
   return buffer
 }
 
@@ -790,7 +763,7 @@ const schedule = (
 ): number => {
   const at = start + layer.at / 1000
   const source = context.createBufferSource()
-  source.buffer = bufferOf(context, layer, spec.ring, variantsOf(spec), random)
+  source.buffer = bufferOf(context, layer, spec.ring, random)
   source.playbackRate.value = pitch
   source.connect(output)
   source.start(at)
@@ -822,23 +795,19 @@ const render = (
   )
 }
 
-const warm = (context: BaseAudioContext): void => {
-  const queue = Object.values(SOUNDS).flatMap((spec: Spec) =>
-    spec.layers.flatMap((layer) =>
-      Array.from({ length: variantsOf(spec) }, () => ({ layer, spec })),
-    ),
-  )
-  const idle = (run: () => void) =>
-    typeof requestIdleCallback === 'function' ? requestIdleCallback(run) : setTimeout(run, 50)
-  const step = () => {
-    const until = performance.now() + 8
-    while (queue.length > 0 && performance.now() < until) {
-      const { layer, spec } = queue.shift()!
-      bufferOf(context, layer, spec.ring, variantsOf(spec), Math.random)
-    }
-    if (queue.length > 0) idle(step)
-  }
-  idle(step)
+const warmed = new Set<Sound>()
+
+/** Renders a sound's layers in the worker, so its first play does not render them on the page. */
+export const prepare = (sound: Sound): void => {
+  if (warmed.has(sound)) return
+  warmed.add(sound)
+  const spec: Spec = SOUNDS[sound]
+  for (const layer of spec.layers)
+    for (let variant = 0; variant < variantsOf(spec); variant += 1)
+      request({ kind: 'layer', layer, rate: RATE, ring: spec.ring }, ([samples]) => {
+        const renders = rendersOf(layer)
+        if (samples && renders.length < variantsOf(spec)) renders.push(samples)
+      })
 }
 
 const REPEAT_GAP_MS = 40
@@ -886,7 +855,7 @@ export const audioOut = (): Readonly<{ context: AudioContext; master: GainNode }
       master.gain.value = MASTER * volume
       master.connect(context.destination)
       live = { context, master, bus: busOf(context, master) }
-      warm(context)
+      SOUND_NAMES.forEach(prepare)
     } catch {
       audioUnavailable = true
       return undefined

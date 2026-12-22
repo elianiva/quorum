@@ -603,3 +603,79 @@ export const whoosh = (
   }
   return normalize(data, move.gain, rate)
 }
+
+/** Renders the impulse response of a room of steel racks, one channel per ear: close
+    cabinet walls give dense early reflections, the cabinets themselves ring faintly, and
+    highs die first, as air and surfaces absorb them: the tail darkens from 9 kHz to under
+    2 kHz. */
+export const hall = (rate: number): Array<Float32Array<ArrayBuffer>> =>
+  [0, 1].map((channel) => {
+    const length = Math.round(rate * 0.7)
+    const data = new Float32Array(length)
+    let dark = 0
+    let rumble = 0
+    for (let index = 0; index < length; index += 1) {
+      const fade = index / length
+      const cutoff = 9000 * (1 - fade) ** 2 + 1500
+      dark += (Math.random() * 2 - 1 - dark) * (1 - Math.exp((-2 * Math.PI * cutoff) / rate))
+      rumble += (dark - rumble) * (1 - Math.exp((-2 * Math.PI * 120) / rate))
+      data[index] = 0.9 * (dark - rumble) * (1 - fade) ** 4 * Math.min(1, index / (rate * 0.004))
+    }
+    for (const [hz, gain] of [
+      [610, 0.012],
+      [1130, 0.01],
+      [1870, 0.008],
+    ] as const) {
+      const shift = 1 + channel * 0.013
+      for (let index = 0; index < length; index += 1)
+        data[index]! +=
+          gain *
+          Math.sin((2 * Math.PI * hz * shift * index) / rate) *
+          Math.exp(-index / (rate * 0.18))
+    }
+    for (const [ms, gain] of [
+      [3, 0.45],
+      [5, 0.35],
+      [8, 0.4],
+      [11, 0.3],
+      [14, 0.25],
+      [19, 0.2],
+      [23, 0.15],
+    ] as const) {
+      /* Each reflection loses some top on the way: a three-tap smear instead of a click. */
+      const at = Math.round(((ms + channel * 1.3) / 1000) * rate)
+      const sign = channel ? -1 : 1
+      data[at - 1]! += 0.25 * gain * sign
+      data[at]! += 0.5 * gain * sign
+      data[at + 1]! += 0.25 * gain * sign
+    }
+    return data
+  })
+
+export type Layer =
+  | (Readonly<{ kind: 'struck'; at: number }> & Strike)
+  | (Readonly<{ kind: 'scraped'; at: number }> & Slide)
+  | (Readonly<{ kind: 'rolled'; at: number }> & Roll)
+  | (Readonly<{ kind: 'fan'; at: number }> & Fan)
+  | (Readonly<{ kind: 'air'; at: number }> & Whoosh)
+
+/** Renders one layer of a sound to mono samples at the given rate. */
+export const renderLayer = (
+  layer: Layer,
+  rate: number,
+  ring: number,
+  random: () => number = Math.random,
+): Float32Array<ArrayBuffer> => {
+  switch (layer.kind) {
+    case 'fan':
+      return fan(layer, rate, 1, random)
+    case 'air':
+      return whoosh(layer, rate, 1, random)
+    case 'rolled':
+      return roll(layer, rate, 1, ring, random)
+    case 'scraped':
+      return slide(layer, rate, 1, ring, random)
+    case 'struck':
+      return strike(layer, rate, 1, ring, random)
+  }
+}

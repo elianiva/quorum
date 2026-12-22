@@ -41,7 +41,7 @@ export const precacheOf = (
     if (excludedFromCache(entry.fileName)) continue
     if (
       entry.kind === 'chunk' ||
-      entry.fileName.includes('compute.worker') ||
+      entry.fileName.includes('.worker-') ||
       WASM.test(entry.fileName)
     ) {
       files.add(`/${entry.fileName}`)

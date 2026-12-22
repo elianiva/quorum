@@ -2,7 +2,7 @@ import { Command, Component, Head, Router, UiSchema } from 'effect/ui'
 import { Html } from 'effect/ui/html'
 import { Effect, Option, Schema } from 'effect'
 import { parsePrefs } from '../game/prefs-schema.ts'
-import { play, setMuted, setVolume } from '../game/sound.ts'
+import { play, prepare, setMuted, setVolume } from '../game/sound.ts'
 import { PREFS_KEY, readStored } from '../game/storage.ts'
 import { Locale } from '../i18n/index.ts'
 import { AppRoute } from './routes.ts'
@@ -48,6 +48,14 @@ export const RevealTitle = Command.make('RevealTitle', {}, () =>
   Effect.sleep('900 millis').pipe(Effect.as(AppMessage.TitleRevealed())),
 )
 
+/* The badge answers with a sound the moment it goes in, so its render cannot wait for that. */
+const PrepareClockIn = Command.make('PrepareClockIn', {}, () =>
+  Effect.sync(() => {
+    prepare('clockin')
+    return Component.noop
+  }),
+)
+
 /* The title page applies the saved sound settings, but it has not loaded yet,
    so the clock-in reads them itself. */
 const PlayClockIn = Command.make('PlayClockIn', {}, () =>
@@ -76,12 +84,17 @@ const App = Html.component({
   model: AppModel,
   message: AppMessage,
 }).make({
-  init: ($) =>
-    $.set({
+  init: ($) => {
+    const prefs = loadPrefs()
+    const next = $.set({
       route: $.props.route,
       boot: { _tag: 'Shut' },
-      locale: loadPrefs().locale,
-    }).run(PreloadPages.make()),
+      locale: prefs.locale,
+    })
+    return prefs.muted
+      ? next.run(PreloadPages.make())
+      : next.run(PreloadPages.make(), PrepareClockIn.make())
+  },
 
   update: {
     ChangedRoute: ($, { route }) => $.evolve({ route }),

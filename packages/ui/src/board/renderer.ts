@@ -144,6 +144,8 @@ export type PageStart = {
   phase: Exclude<StartPhase, 'scene'>
   readonly took: Partial<Record<StartPhase, number>>
   ready: PageRenderer | null
+  /** A board has drawn through it, and reported this start. */
+  served: boolean
 }
 
 let page: Readonly<{ start: PageStart; promise: Promise<PageRenderer> }> | null = null
@@ -201,7 +203,7 @@ export const pageRenderer = (): Readonly<{
   promise: Promise<PageRenderer>
 }> => {
   if (page !== null) return page
-  const start: PageStart = { phase: 'device', took: {}, ready: null }
+  const start: PageStart = { phase: 'device', took: {}, ready: null, served: false }
   const promise = create(start).catch((error: unknown) => {
     if (page?.start === start) page = null
     throw error

@@ -37,10 +37,15 @@ export const AppMessage = UiSchema.TaggedEnum({
 })
 export type AppMessage = typeof AppMessage.Type
 
+/* Both pages draw a board, so its renderer starts once they have loaded. The saved theme
+   is not on the page until one of them opens. */
 const PreloadPages = Command.make('PreloadPages', {}, () =>
-  Effect.promise(() => Promise.all([TitlePage.preload(), CompanyPage.preload()])).pipe(
-    Effect.as(Component.noop),
-  ),
+  Effect.promise(async () => {
+    await Promise.all([TitlePage.preload(), CompanyPage.preload()])
+    if (typeof window === 'undefined') return
+    const { prepareBoards } = await import('@quorum/ui/board/board')
+    prepareBoards(loadPrefs().theme === 'dark')
+  }).pipe(Effect.as(Component.noop)),
 )
 
 /* The splash holds the menu back for one beat after the badge goes in. */

@@ -7,17 +7,18 @@ import { type SeatActivity } from '@quorum/simulation/room'
 export type BoardSound = 'pull' | 'lift' | 'detent' | 'snap' | 'release'
 
 /** A board's start, in order: the WebGL context, the fonts, the card art (these three only
-    when the page's renderer starts with it), then its own scene. */
+    for the first board on the page), then its own scene. */
 export type StartPhase = 'device' | 'fonts' | 'art' | 'scene'
 
 export type BoardStart = Readonly<{
-  /** Milliseconds each finished phase took. */
+  /** Milliseconds each finished phase took. The page's renderer may have started before the
+      board attached, so its phases can add up to more than `ms`. */
   took: Readonly<Partial<Record<StartPhase, number>>>
   /** Milliseconds from attach to ready, or to the watchdog. */
   ms: number
   /** The phase still running when the watchdog fired; null once the board is ready. */
   stuck: StartPhase | null
-  /** The page's renderer was already running, so this board started none. */
+  /** An earlier board drew through the page's renderer, and reported how it started. */
   reused: boolean
   /** Why the board started over, or null for its first start. */
   restart: 'context' | 'fonts' | null

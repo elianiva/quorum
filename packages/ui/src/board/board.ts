@@ -2,7 +2,7 @@ import { type SeatActivity } from '@quorum/simulation/room'
 import { BoardController } from './controller.ts'
 import { type SeatCursor } from './cursors.ts'
 import { Rectangle } from 'pixi.js'
-import { palette, resetPalette } from './palette.ts'
+import { palette, preparePalette, resetPalette } from './palette.ts'
 import { pageRenderer, startedRenderer, type RestartReason } from './renderer.ts'
 import type { BoardEvents, BoardStart, BoardState } from './types.ts'
 
@@ -100,6 +100,16 @@ const hasWebgl = (): boolean => {
   return webgl
 }
 
+/** Starts the page's renderer before a board asks for it: the GPU takes longest over the card
+    art, and the first board would show nothing until it is done. */
+export const prepareBoards = (dark: boolean): void => {
+  if (startedRenderer() !== null || !hasWebgl()) return
+  preparePalette(dark)
+  pageRenderer().promise.catch(() => {
+    // The first board that mounts starts the renderer again, and reports why it fails.
+  })
+}
+
 /** Mounts the board `key` in `host`. An `offscreen` board never takes the page's canvas;
     it only draws pictures through `snapshotBoard`. */
 export const attachBoard = (
@@ -137,7 +147,7 @@ export const attachBoard = (
         restart,
       })
     const page = pageRenderer()
-    const reused = page.start.ready !== null
+    const reused = page.start.served
     let ready = false
     const watchdog = setTimeout(() => {
       if (ready || opened.destroyed) return
@@ -150,6 +160,7 @@ export const attachBoard = (
         ready = true
         clearTimeout(watchdog)
         if (opened.destroyed) return
+        page.start.served = true
         if (camera === null) opened.fit()
         else {
           opened.world.scale.set(camera.scale)

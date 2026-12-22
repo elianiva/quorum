@@ -25,12 +25,17 @@ const toInt = (value: string, under: string): number => {
 const colors = new Map<string, number>()
 let probe: HTMLSpanElement | null = null
 
-const token = (name: string, fallback: string): number => {
-  const cached = colors.get(name)
-  if (cached !== undefined) return cached
+const probeOf = (): HTMLSpanElement => {
   probe ??= document.createElement('span')
   probe.style.display = 'none'
   if (!probe.isConnected) document.body.append(probe)
+  return probe
+}
+
+const token = (name: string, fallback: string): number => {
+  const cached = colors.get(name)
+  if (cached !== undefined) return cached
+  const probe = probeOf()
   probe.style.color = 'var(--card, #ffffff)'
   const card = getComputedStyle(probe).color
   probe.style.color = `var(${name}, ${fallback})`
@@ -40,7 +45,7 @@ const token = (name: string, fallback: string): number => {
 }
 
 const amount = (name: string, fallback: number): number => {
-  const value = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name))
+  const value = Number.parseFloat(getComputedStyle(probeOf()).getPropertyValue(name))
   return Number.isFinite(value) ? value : fallback
 }
 
@@ -79,6 +84,16 @@ export const palette = (): Palette => (resolved ??= resolvePalette())
 export const resetPalette = (): void => {
   colors.clear()
   resolved = null
+}
+
+/** Reads the colours of a theme the page does not wear yet. Only the hidden probe wears it,
+    so nothing on screen changes. */
+export const preparePalette = (dark: boolean): void => {
+  resetPalette()
+  const probe = probeOf()
+  probe.className = dark ? 'dark' : ''
+  palette()
+  probe.className = ''
 }
 
 export const mix = (a: number, b: number, t: number): number => {

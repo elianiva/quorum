@@ -9,6 +9,12 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Monday, 21 December 2026
+
+### Changed
+
+- Add the changelog entry for 2026-12-20 ([f9fa592](https://github.com/elianiva/quorum/commit/f9fa59258d68dbee19a192a9b3b5bc32edf8d3b6))
+
 ## Sunday, 20 December 2026
 
 ### Changed
@@ -46,12 +52,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 
 - Add the changelog entry for 2026-12-14 ([e94ca7e](https://github.com/elianiva/quorum/commit/e94ca7ecccee8b3bd9f7168a4bc2191be9950856))
 - Outline the board frame with a faint line instead of a drop shadow ([62e8068](https://github.com/elianiva/quorum/commit/62e8068eb97169d2baa40c5603e448f151415439))
-
-## Monday, 14 December 2026
-
-### Changed
-
-- Add the changelog entry for 2026-12-13 ([4f67cfe](https://github.com/elianiva/quorum/commit/4f67cfe1932cd73fd6c0fbabd0ad7a5b1072bd6b))
-- Draw the board with WebGL only ([47cc8fa](https://github.com/elianiva/quorum/commit/47cc8fa492add481dd9d15897b9b4a0549b4f0d7))
-- Draw every board on a page through one shared renderer ([d921e97](https://github.com/elianiva/quorum/commit/d921e976bf71ea35cd1c96ba5a2d6deeaf0052f1))
-- Start the board over when its GPU context is lost ([5762647](https://github.com/elianiva/quorum/commit/5762647bbb66c51fc9c74af28130b073fd0274d2))

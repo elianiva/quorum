@@ -1,5 +1,5 @@
 // The Study queue (packages/simulation/src/study-machine.ts: `StudyQueue`, `studyQueueMachine`,
-// `phaseStep`, `queueStep`) as `advanceStudies` in studies.ts moves it: it cancels the Studies
+// `tickHead`, `queueStep`) as `advanceStudies` in studies.ts moves it: it cancels the Studies
 // whose Research is already in `researched` (Drop), ticks only the head (Tick) and sends Finished
 // when the head reaches 1. actions.ts `study` sends Added with the prerequisites the queue is
 // missing, `moveStudyTo` sends Moved, and `cancelStudy` sends Cancelled for the id and every

@@ -15,7 +15,6 @@ export type StudyPhase = typeof StudyPhase.Type
 export const StudyEvent = Schema.TaggedUnion({
   Queued: { progress: Schema.Finite },
   Started: {},
-  Ticked: { progress: Schema.Finite },
 })
 export type StudyEvent = typeof StudyEvent.Type
 
@@ -37,7 +36,6 @@ export const StudyQueueEvent = Schema.TaggedUnion({
   Added: { studies: Schema.Array(Study), first: Schema.Boolean },
   Cancelled: { ids: Schema.Array(StudyId) },
   Moved: { id: StudyId, to: Schema.Finite },
-  Ticked: { study: Study },
   Finished: {},
 })
 export type StudyQueueEvent = typeof StudyQueueEvent.Type
@@ -101,19 +99,21 @@ export const studyMachine = Machine.make({ root: PhaseStates, events: PhaseEvent
         },
       },
     },
-    Running: {
-      on: {
-        Ticked: {
-          target: 'Running',
-          data: ({ event }) => ({ _tag: 'Running', progress: event.progress }),
-        },
-      },
-    },
+    Running: {},
   },
 })
 
 export const phaseStep = (phase: StudyPhase, event: StudyEvent): StudyPhase =>
   planState(studyMachine, phase, event)
+
+/** The queue with its first Study running at `progress`. Only a Study that starts takes an event,
+    because every Step moves the number. */
+export const tickHead = (queue: Working, progress: number): Working => {
+  const { current } = queue
+  const running =
+    current.phase._tag === 'Queued' ? phaseStep(current.phase, { _tag: 'Started' }) : current.phase
+  return { ...queue, current: { ...current, phase: { ...running, progress } } }
+}
 
 const QueueStates = Machine.state({ states: StudyQueue.cases })
 const QueueEvents = Machine.eventsFromSchemas(StudyQueueEvent)
@@ -154,15 +154,6 @@ export const studyQueueMachine = Machine.make({
           target: 'Working',
           guard: ({ state, event }) => studyList(state).some((entry) => entry.id === event.id),
           data: ({ state, event }) => moved(state, event.id, event.to),
-        },
-        Ticked: {
-          target: 'Working',
-          guard: ({ state, event }) => state.current.id === event.study.id,
-          data: ({ state, event }) => ({
-            _tag: 'Working',
-            current: event.study,
-            queued: state.queued,
-          }),
         },
         Finished: {
           branches: [{ target: 'Empty' }, { target: 'Working' }],

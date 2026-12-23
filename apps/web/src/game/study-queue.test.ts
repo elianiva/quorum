@@ -1,15 +1,14 @@
 // Drives the Study queue through random moves and checks each run against
 // packages/verification/study_queue.blood. `study`, `cancelStudy` and `moveStudy` (actions.ts) are
-// called as the player calls them; tick, finish and drop send the queue machine the events
-// `advanceStudies` (studies.ts) sends: Ticked for the head, Finished after a tick of the head, and
-// Cancelled for one id already researched. The model's a, b and c are php-fpm, opcache (which needs
+// called as the player calls them; tick, finish and drop do what `advanceStudies` (studies.ts)
+// does: `tickHead`, Finished after a tick of the head, and Cancelled for one id already researched. The model's a, b and c are php-fpm, opcache (which needs
 // php-fpm) and gzip. Each move is also tried from every state the run reaches, and the code's
 // answer is compared with the model's guard for it.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import { newGame } from '@quorum/simulation/company'
 import { cancelStudy, moveStudy, study } from '@quorum/simulation/actions'
-import { queueStep, studyList, type StudyQueue } from '@quorum/simulation/study-machine'
+import { queueStep, studyList, tickHead, type StudyQueue } from '@quorum/simulation/study-machine'
 import type { Game, ResearchId } from '@quorum/simulation/state'
 import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 
@@ -63,14 +62,9 @@ const codeStep = (world: World, move: Move): World | null => {
         ? queue(queueStep(game.studies, { _tag: 'Cancelled', ids: [move.id] }))
         : null
     case 'tick': {
-      const head = studyList(game.studies)[0]
-      if (!head) return null
-      const next = queue(
-        queueStep(game.studies, {
-          _tag: 'Ticked',
-          study: { ...head, phase: { _tag: 'Running', progress: head.phase.progress + 0.25 } },
-        }),
-      )
+      if (game.studies._tag === 'Empty') return null
+      const head = game.studies.current
+      const next = queue(tickHead(game.studies, head.phase.progress + 0.25))
       return next && { ...next, ticked: head.id as Id }
     }
     case 'finish': {

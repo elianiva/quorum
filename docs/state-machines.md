@@ -91,7 +91,7 @@ null incident becomes `Quiet`, and an incident whose phase was `Quiet` becomes `
 `Pending` phase.
 
 A field that only the solver integrates stays a number inside its phase. The Step writes it in place
-without an event, as `advanceAdoption` and `advancePropagation` do. The phase is the only
+without an event, as `advanceAdoption`, `advancePropagation`, and `tickHead` do. The phase is the only
 place a caller can read it, so a phase that does not have the field cannot answer for it.
 
 ## Adding a flow

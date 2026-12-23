@@ -27,10 +27,10 @@ import type { Ledger } from './ledger.ts'
 import {
   StudyPhase,
   currentStudy,
-  phaseStep,
   queueStep,
   studyList,
   studyOf,
+  tickHead,
   type StudyQueue,
 } from './study-machine.ts'
 import { has, researchReady } from './lookups.ts'
@@ -332,7 +332,7 @@ export const advanceStudies = (
       ? game.studies
       : queueStep(game.studies, { _tag: 'Cancelled', ids: dropped })
   const head = currentStudy(queue)
-  if (!head || !researchReady(game, head.id)) {
+  if (!head || queue._tag === 'Empty' || !researchReady(game, head.id)) {
     if (queue === game.studies) return game
     const keep = boosterFor(game, game.researchTeam, head?.id)
     return {
@@ -341,15 +341,12 @@ export const advanceStudies = (
       researchTeam: keep !== null && assignments(game).has(keep) ? null : keep,
     }
   }
-  const starting = StudyPhase.guards.Queued(head.phase)
+  const starting = head.phase._tag === 'Queued'
   if (starting && (!broadEnough(head.id, ledger) || !shapeHolds(game, ledger, head.id)))
     return queue === game.studies ? game : { ...game, studies: queue }
-  const started = starting ? phaseStep(head.phase, { _tag: 'Started' }) : head.phase
-  const running = { ...head, phase: started }
-  const progress = started.progress
-  const speed = studySpeed(game, ledger, running.id)
-  const share = (speed * seconds) / studySeconds(running.id)
-  const recipe = Object.entries(recipeOf(game, running.id)) as Array<[InsightPool, number]>
+  const speed = studySpeed(game, ledger, head.id)
+  const share = (speed * seconds) / studySeconds(head.id)
+  const recipe = Object.entries(recipeOf(game, head.id)) as Array<[InsightPool, number]>
   let paid = 1
   for (const [pool, cost] of recipe) {
     const draw = cost * share
@@ -358,26 +355,23 @@ export const advanceStudies = (
   paid = Math.max(0, Math.min(1, paid))
   const pools = { ...game.pools }
   for (const [pool, cost] of recipe) pools[pool] = Math.max(0, pools[pool] - cost * share * paid)
-  const reached = progress + share * paid
+  const reached = head.phase.progress + share * paid
   if (reached < 1 - 1e-9)
     return {
       ...game,
       pools,
-      studies: queueStep(queue, {
-        _tag: 'Ticked',
-        study: { ...running, phase: phaseStep(started, { _tag: 'Ticked', progress: reached }) },
-      }),
+      studies: tickHead(queue, reached),
     }
-  events.push(StepEvent.StudyCompleted({ research: running.id }))
+  events.push(StepEvent.StudyCompleted({ research: head.id }))
   const remaining = queueStep(queue, { _tag: 'Finished' })
   const keep = boosterFor(game, game.researchTeam, currentStudy(remaining)?.id)
   return {
     ...game,
     pools,
     researchTeam: keep !== null && assignments(game).has(keep) ? null : keep,
-    researched: [...game.researched, running.id],
+    researched: [...game.researched, head.id],
     studies: remaining,
-    backlog: game.backlog.filter((item) => !(item.kind === 'spike' && item.ref === running.id)),
+    backlog: game.backlog.filter((item) => !(item.kind === 'spike' && item.ref === head.id)),
   }
 }
 

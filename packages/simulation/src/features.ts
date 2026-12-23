@@ -367,16 +367,16 @@ export const advanceAdoption = (
   const live = liveFeatures(game)
   if (game.sandbox || live.length === 0) return game
   const share = Math.min(1, seconds / adoptionSeconds(tuning))
-  const features = { ...game.features }
+  let features = game.features as Record<string, FeaturePhase>
   for (const id of live) {
     const phase = features[id]
     if (phase === undefined || !isLive(phase)) continue
-    features[id] = step(phase, {
-      _tag: 'Adopted',
-      share: phase.adoption + (1 - phase.adoption) * share,
-    })
+    const adoption = phase.adoption + (1 - phase.adoption) * share
+    if (adoption === phase.adoption) continue
+    if (features === game.features) features = { ...features }
+    features[id] = { ...phase, adoption }
   }
-  return { ...game, features }
+  return features === game.features ? game : { ...game, features }
 }
 
 export const liftSampleRate = (game: Game): number => {

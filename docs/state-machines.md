@@ -90,7 +90,8 @@ The format 1 upgrade replaces the old null phases with their explicit idle state
 null incident becomes `Quiet`, and an incident whose phase was `Quiet` becomes `Active` with the
 `Pending` phase.
 
-A field that only the solver integrates stays a number inside its phase. The phase is the only
+A field that only the solver integrates stays a number inside its phase. The Step writes it in place
+without an event, as `advanceAdoption` and `advancePropagation` do. The phase is the only
 place a caller can read it, so a phase that does not have the field cannot answer for it.
 
 ## Adding a flow

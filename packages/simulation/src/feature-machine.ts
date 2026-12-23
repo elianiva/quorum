@@ -24,7 +24,6 @@ export const FeatureEvent = Schema.TaggedUnion({
   Built: {},
   Deployed: {},
   RolloutChanged: { share: Schema.Finite },
-  Adopted: { share: Schema.Finite },
   Sampled: { lift: LiftSample },
   RolledBack: {},
   Removed: {},
@@ -52,10 +51,6 @@ export const featureMachine = Machine.make({ root: States, events: Events }).han
         RolloutChanged: {
           target: 'Live',
           data: ({ state, event }) => ({ ...state, target: event.share }),
-        },
-        Adopted: {
-          target: 'Live',
-          data: ({ state, event }) => ({ ...state, adoption: event.share }),
         },
         Sampled: {
           target: 'Live',

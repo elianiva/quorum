@@ -140,7 +140,6 @@ struct ServiceRow {
     served: f64 = 0.0
     satisfied: f64 = 0.0
     latency: f64 = 0.0
-    p99: f64 = 0.0
 }
 
 @derive(Copy)
@@ -150,7 +149,7 @@ struct ServiceCost {
 }
 
 /// Writes what each kind and each Service costs, and how each Service does.
-fn put_costs(mut w: Vec<f64>, game: Game, kinds: [KindRow; 17], demand: f64, burn: f64) {
+fn put_costs(mut w: Vec<f64>, mut percentiles: Percentiles, game: Game, kinds: [KindRow; 17], demand: f64, burn: f64) {
     let services: Vec<ServiceRow> = Vec.filled(game.service_count, ServiceRow {})
     let costs: Vec<ServiceCost> = []
     let per_kind = Keyed {}
@@ -165,7 +164,6 @@ fn put_costs(mut w: Vec<f64>, game: Game, kinds: [KindRow; 17], demand: f64, bur
             services[service].served += served
             services[service].satisfied += row.rate * row.apdex
             services[service].latency += served * row.mean
-            services[service].p99 = if services[service].p99.is_nan() || row.p99.is_nan() { std.f64.NAN } else { services[service].p99.max(row.p99) }
         }
         if demand > 0.0 && burn > 0.0 {
             let kind_burn = burn * (row.rate / demand)
@@ -189,7 +187,8 @@ fn put_costs(mut w: Vec<f64>, game: Game, kinds: [KindRow; 17], demand: f64, bur
         put(mut w, row.served)
         put(mut w, row.satisfied)
         put(mut w, row.latency)
-        put(mut w, row.p99)
+        for index in 0..row.kinds.len { percentiles.owe_largest(kinds[row.kinds.at(index)].spread, 0.99, w.len()) }
+        put(mut w, 0.0)
     }
 }
 

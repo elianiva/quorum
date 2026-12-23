@@ -405,6 +405,114 @@ fn Outcome.search(o: Outcome, q: f64) -> Search {
 /// Bisects for the latency that `1 - q` of the answers exceed.
 pub fn Outcome.percentile(o: Outcome, q: f64) -> f64 { o.found(o.search(q)) }
 
+/// Percentiles that wait to be found together. Each goes to its place in a list of figures, where the
+/// largest that arrives stays.
+pub struct Percentiles {
+    owed: Vec<Owed> = []
+}
+
+@derive(Copy)
+struct Owed {
+    search: Search
+    spread: Spread
+    at: u64
+}
+
+/// The latency of an outcome without its shares.
+@derive(Copy)
+pub struct Spread {
+    fixed_ms: f64 = 0.0
+    variable_ms: f64 = 0.0
+    tail_p: f64 = 0.0
+    tail_ms: f64 = 0.0
+}
+
+@inline
+pub fn Outcome.spread(o: Outcome) -> Spread { Spread { fixed_ms: o.fixed_ms, variable_ms: o.variable_ms, tail_p: o.tail_p, tail_ms: o.tail_ms } }
+
+@inline
+fn Spread.outcome(s: Spread) -> Outcome { Outcome { fixed_ms: s.fixed_ms, variable_ms: s.variable_ms, tail_p: s.tail_p, tail_ms: s.tail_ms } }
+
+/// Leaves the percentile `q` of `spread` to `settle`, which writes it at `at`.
+@inline
+pub fn Percentiles.owe(mut p: Percentiles, spread: Spread, q: f64, at: u64) { p.owed.push(Owed { search: spread.outcome().search(q), spread, at }) }
+
+/// `owe` for the largest percentile of several outcomes. The search ends between `doubt` below `cut`
+/// and one step past it, so an outcome that cannot be the largest at `at` is left out.
+@inline
+pub fn Percentiles.owe_largest(mut p: Percentiles, spread: Spread, q: f64, at: u64) {
+    let search = spread.outcome().search(q)
+    let count = p.owed.len()
+    if count > 0 {
+        let last: view Owed = p.owed[count - 1]
+        if last.at == at {
+            if search.ends_by() < last.search.ends_after() { return }
+            if last.search.ends_by() < search.ends_after() { p.owed.truncate(count - 1) }
+        }
+    }
+    p.owed.push(Owed { search, spread, at })
+}
+
+@inline
+fn Search.ends_after(s: Search) -> f64 { s.cut - 4.0 * s.doubt }
+
+@inline
+fn Search.ends_by(s: Search) -> f64 { s.cut + (s.high - s.low) * PERCENTILE_LAST_STEP + 4.0 * s.doubt }
+
+/// Finds every percentile that is owed, four at a time. No step waits for a branch, because the
+/// lanes choose their halves with a mask.
+pub fn Percentiles.settle(mut p: Percentiles, mut figures: Vec<f64>) {
+    let count = p.owed.len()
+    let at: u64 = 0
+    while at < count {
+        let lanes: [u64; 4] = [at, at_most(at + 1, count - 1), at_most(at + 2, count - 1), at_most(at + 3, count - 1)]
+        let found = p.four(lanes)
+        for lane in 0..4u64 {
+            let owed: view Owed = p.owed[lanes[lane]]
+            let figure = if found[lane].is_nan() { owed.spread.outcome().found(owed.search) } else { found[lane] }
+            if figure > figures[owed.at] || figure.is_nan() { figures[owed.at] = figure }
+        }
+        at += 4
+    }
+    p.owed.clear()
+}
+
+/// The bisection of `found` in four lanes. A lane gives NaN when one of its steps fell within `doubt`.
+@inline
+fn Percentiles.four(p: Percentiles, lanes: [u64; 4]) -> [f64; 4] {
+    let a: view Search = p.owed[lanes[0]].search
+    let b: view Search = p.owed[lanes[1]].search
+    let c: view Search = p.owed[lanes[2]].search
+    let d: view Search = p.owed[lanes[3]].search
+    let half = std.simd.f64x2.splat(0.5)
+    let unknown = std.simd.f64x2.splat(std.f64.NAN)
+    let low = std.simd.f64x2.from_array([a.low, b.low])
+    let high = std.simd.f64x2.from_array([a.high, b.high])
+    let cut = std.simd.f64x2.from_array([a.cut, b.cut])
+    let doubt = std.simd.f64x2.from_array([a.doubt, b.doubt])
+    let low2 = std.simd.f64x2.from_array([c.low, d.low])
+    let high2 = std.simd.f64x2.from_array([c.high, d.high])
+    let cut2 = std.simd.f64x2.from_array([c.cut, d.cut])
+    let doubt2 = std.simd.f64x2.from_array([c.doubt, d.doubt])
+    let sure = half
+    let sure2 = half
+    for _ in 0..PERCENTILE_BISECTIONS {
+        let middle = (low + high) * half
+        let middle2 = (low2 + high2) * half
+        sure = std.simd.f64x2.select((middle - cut).abs() > doubt, sure, unknown)
+        sure2 = std.simd.f64x2.select((middle2 - cut2).abs() > doubt2, sure2, unknown)
+        let slower = middle < cut
+        let slower2 = middle2 < cut2
+        low = std.simd.f64x2.select(slower, middle, low)
+        high = std.simd.f64x2.select(slower, high, middle)
+        low2 = std.simd.f64x2.select(slower2, middle2, low2)
+        high2 = std.simd.f64x2.select(slower2, high2, middle2)
+    }
+    high = std.simd.f64x2.select(sure == half, high, unknown)
+    high2 = std.simd.f64x2.select(sure2 == half, high2, unknown)
+    [high.lane(0), high.lane(1), high2.lane(0), high2.lane(1)]
+}
+
 fn Outcome.found(o: Outcome, search: Search) -> f64 {
     let low = search.low
     let high = search.high
@@ -414,14 +522,6 @@ fn Outcome.found(o: Outcome, search: Search) -> f64 {
         if slower { low = middle } else { high = middle }
     }
     high
-}
-
-/// The larger of `known` and the percentile. The search ends at most one step and `doubt` past
-/// `cut`, so an outcome that cannot beat `known` needs none.
-pub fn Outcome.percentile_over(o: Outcome, q: f64, known: f64) -> f64 {
-    let search = o.search(q)
-    let ends_by = search.cut + (search.high - search.low) * PERCENTILE_LAST_STEP + 4.0 * search.doubt
-    if ends_by < known { known } else { known.max(o.found(search)) }
 }
 
 pub fn kth_fastest(k: f64, n: f64) -> f64 {

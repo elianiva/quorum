@@ -16,6 +16,7 @@ const FAILING_MAX_SUCCESS: f64 = 0.05
 const FAILING_MIN_STRANDED: f64 = 0.5
 const LINK_FAILING_MIN_DROPPED: f64 = 0.01
 const TAP_LINK_SHARE: f64 = 0.15
+const SHOWN_PERCENTILES: [f64; 3] = [0.5, 0.95, 0.99]
 
 /// The figures of a Node that other parts of the Ledger read.
 @derive(Copy)
@@ -40,9 +41,7 @@ struct KindRow {
     apdex: f64 = 0.0
     completion: Option<f64> = .None
     mean: f64 = 0.0
-    p50: f64 = 0.0
-    p95: f64 = 0.0
-    p99: f64 = 0.0
+    spread: Spread = Spread {}
 }
 
 @derive(Copy)
@@ -62,7 +61,7 @@ struct RegionRow {
     near: f64
     lost: [f64; 13]
     hop_ms: f64
-    p99: f64
+    spread: Spread
 }
 
 @derive(Copy)
@@ -83,11 +82,19 @@ pub struct Desk {
     region_rows: Vec<RegionRow> = []
     mixture: Vec<Weighed> = []
     lines: Lines = Lines { on: true }
+    percentiles: Percentiles = Percentiles {}
     pub wire: Vec<f64> = []
 }
 
 @inline
 fn put(mut w: Vec<f64>, value: f64) { w.push(value) }
+
+/// Leaves a place for a percentile that `settle` finds.
+@inline
+fn put_percentile(mut w: Vec<f64>, mut p: Percentiles, spread: Spread, q: f64) {
+    p.owe(spread, q, w.len())
+    w.push(0.0)
+}
 
 @inline
 fn put_flag(mut w: Vec<f64>, on: bool) { w.push(if on { 1.0 } else { 0.0 }) }
@@ -179,13 +186,16 @@ fn trace_origins(t: Tree, mut origins: Vec<Keyed>) {
     fit(mut origins, design.nodes.len(), Keyed {})
     for each in mut origins { each.clear() }
     for slot in design.order {
-        for kind in 0..NR {
+        let arrived = t.pass.arriving[slot].keys.seen & REQUEST_KINDS_MASK
+        while arrived != 0 {
+            let kind = next_bit(mut arrived)
             let rate = t.pass.arriving[slot].values[kind]
             if rate > 0.0 { origins[slot].add(kind, rate) }
         }
         for edge in design.ins.of(slot) {
             let calls: f64 = 0.0
-            for kind in NR..NK { calls += t.pass.links[edge].values[kind] }
+            let called = t.pass.links[edge].keys.seen & ~REQUEST_KINDS_MASK
+            while called != 0 { calls += t.pass.links[edge].values[next_bit(mut called)] }
             let caller = design.edges[edge].from_node
             if calls > 0.0 && caller != slot {
                 for index in 0..origins[caller].keys.len {
@@ -351,7 +361,7 @@ fn put_receipts(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64) {
     w[head] = count.to_f64()
 }
 
-fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow, origin: Keyed, sampled: [Keyed], waits: [f64], mut sent: Keyed) {
+fn put_node(mut w: Vec<f64>, mut lines: Lines, mut percentiles: Percentiles, t: Tree, slot: u64, row: NodeRow, origin: Keyed, sampled: [Keyed], waits: [f64], mut sent: Keyed) {
     let node: view Node = t.board.nodes[slot]
     let type_code = node.type_code
     let model: view Model = t.pass.models[slot]
@@ -376,12 +386,6 @@ fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow,
         work_total += 0.0 + rate * (if priced { model.work[kind] } else { 1.0 })
         if busiest == NOTHING { busiest = kind } else if rate > rates[busiest] { busiest = kind }
     }
-    let p99: f64 = 0.0
-    if inbound > 0.0 && busiest != NOTHING {
-        if bit_set(model.service_mask, busiest) {
-            p99 = Hop { fixed_ms: model.service_fixed[busiest], variable_ms: model.service_variable[busiest], tail_p: model.tail_p, tail_ms: model.tail_ms }.alone().percentile(0.99)
-        }
-    }
 
     put(mut w, row.inbound)
     if row.tap == NOTHING { put_keyed(mut w, order, rates) } else { put_keyed(mut w, sampled[row.tap].keys, sampled[row.tap].values) }
@@ -389,7 +393,11 @@ fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow,
     put(mut w, row.utilization)
     put_index(mut w, row.limit)
     put(mut w, if inbound > 0.0 { spent / inbound } else { 0.0 })
-    put(mut w, p99)
+    if inbound > 0.0 && busiest != NOTHING && bit_set(model.service_mask, busiest) {
+        put_percentile(mut w, mut percentiles, Spread { fixed_ms: model.service_fixed[busiest], variable_ms: model.service_variable[busiest], tail_p: model.tail_p, tail_ms: model.tail_ms }, 0.99)
+    } else {
+        put(mut w, 0.0)
+    }
     put_index(mut w, served)
     for index in 0..order.len {
         let kind = order.at(index)
@@ -469,7 +477,7 @@ fn eviction_share_of(game: Game, node: Node) -> f64 {
     (1.0 - (flat_scale(node.size) * CACHE_ENGINES_MEMORY[node.cache_engine] / hot).min(1.0)).max(0.0)
 }
 
-fn put_link(mut w: Vec<f64>, t: Tree, mut k: Work, link: Drawn, rows: [NodeRow], sampled: [Keyed]) {
+fn put_link(mut w: Vec<f64>, mut percentiles: Percentiles, t: Tree, mut k: Work, link: Drawn, rows: [NodeRow], sampled: [Keyed]) {
     let source = rows[link.from_node]
     if COMPONENT_TAP[t.board.nodes[link.to_node].type_code] {
         let traffic = sampled_traffic(t, rows, sampled, link.from_node, TAP_LINK_SHARE)
@@ -497,7 +505,8 @@ fn put_link(mut w: Vec<f64>, t: Tree, mut k: Work, link: Drawn, rows: [NodeRow],
     let failure: f64 = 0.0
     let timeout: f64 = 0.0
     let mean: f64 = 0.0
-    let p99: f64 = 0.0
+    // The p99 is the last of the figures below: the rate, the traffic, and six more.
+    let p99_at = w.len() + 1 + (1 + keys.len * 2) + 5
     for index in 0..keys.len {
         let kind = keys.at(index)
         if carried[kind] > most {
@@ -510,7 +519,7 @@ fn put_link(mut w: Vec<f64>, t: Tree, mut k: Work, link: Drawn, rows: [NodeRow],
             let answer = t.latency(mut k, link.edge, kind)
             timeout += weight * late
             mean += weight * k.pool[answer].mean()
-            p99 = k.pool[answer].percentile_over(0.99, p99)
+            percentiles.owe_largest(k.pool[answer].spread(), 0.99, p99_at)
             if watches { failure += weight * t.failure_on(mut k, link.edge, kind) }
         }
     }
@@ -521,7 +530,7 @@ fn put_link(mut w: Vec<f64>, t: Tree, mut k: Work, link: Drawn, rows: [NodeRow],
     put(mut w, failure)
     put(mut w, timeout)
     put(mut w, mean)
-    put(mut w, p99)
+    put(mut w, 0.0)
 }
 
 /// Writes the whole Ledger to `desk.wire` and returns the revenue per second.
@@ -557,9 +566,7 @@ pub fn write_ledger(t: Tree, mut k: Work, routes: [Route], mut desk: Desk) -> f6
             apdex: score.apdex
             completion: score.completion
             mean: result.mean()
-            p50: result.percentile(0.5)
-            p95: result.percentile(0.95)
-            p99: result.percentile(0.99)
+            spread: result.spread()
         }
         if !PROFILE_SCORED[kind] { continue }
         for at in 0..desk.answers.len() {
@@ -580,7 +587,7 @@ pub fn write_ledger(t: Tree, mut k: Work, routes: [Route], mut desk: Desk) -> f6
                 near: desk.answers[at].raw.apdex(PROFILE_APDEX[kind]) * score.finish
                 lost: answer.lost
                 hop_ms: user_hop_ms(game, route.extra_ms, kind)
-                p99: answer.percentile(0.99)
+                spread: answer.spread()
             }
             let known = desk.region_rows.find_index({ each => each.region_index == route.region_index && each.kind == kind }) ?? desk.region_rows.len()
             if known == desk.region_rows.len() { desk.region_rows.push(row) } else { desk.region_rows[known] = row }
@@ -615,8 +622,8 @@ pub fn write_ledger(t: Tree, mut k: Work, routes: [Route], mut desk: Desk) -> f6
 
     desk.wire.clear()
     put_index(mut desk.wire, count)
-    for slot in 0..count { put_node(mut desk.wire, mut desk.lines, t, slot, desk.rows[slot], desk.origins[slot], desk.sampled, desk.done.waits, mut desk.sent) }
-    for link in board.design.drawn { put_link(mut desk.wire, t, mut k, link, desk.rows, desk.sampled) }
+    for slot in 0..count { put_node(mut desk.wire, mut desk.lines, mut desk.percentiles, t, slot, desk.rows[slot], desk.origins[slot], desk.sampled, desk.done.waits, mut desk.sent) }
+    for link in board.design.drawn { put_link(mut desk.wire, mut desk.percentiles, t, mut k, link, desk.rows, desk.sampled) }
 
     let asked: u64 = 0
     for row in kinds { if row.rate > 0.0 { asked += 1 } }
@@ -630,9 +637,7 @@ pub fn write_ledger(t: Tree, mut k: Work, routes: [Route], mut desk: Desk) -> f6
             put(mut desk.wire, row.apdex)
             put_option(mut desk.wire, row.completion)
             put(mut desk.wire, row.mean)
-            put(mut desk.wire, row.p50)
-            put(mut desk.wire, row.p95)
-            put(mut desk.wire, row.p99)
+            for q in SHOWN_PERCENTILES { put_percentile(mut desk.wire, mut desk.percentiles, row.spread, q) }
         }
     }
     put(mut desk.wire, demand)
@@ -648,14 +653,12 @@ pub fn write_ledger(t: Tree, mut k: Work, routes: [Route], mut desk: Desk) -> f6
         let blend = Blend { total: weight }
         for part in desk.mixture { blend.add(part.outcome, part.weight) }
         let overall = blend.finish()
-        put(mut desk.wire, overall.percentile(0.5))
-        put(mut desk.wire, overall.percentile(0.95))
-        put(mut desk.wire, overall.percentile(0.99))
+        for q in SHOWN_PERCENTILES { put_percentile(mut desk.wire, mut desk.percentiles, overall.spread(), q) }
     } else {
         for _ in 0..3u64 { put(mut desk.wire, 0.0) }
     }
     put(mut desk.wire, if demand > 0.0 { satisfied / demand } else { 1.0 })
-    put_regions(mut desk.wire, desk.totals, desk.region_rows)
+    put_regions(mut desk.wire, mut desk.percentiles, desk.totals, desk.region_rows)
 
     put(mut desk.wire, revenue)
     put(mut desk.wire, game.subscriptions)
@@ -679,17 +682,18 @@ pub fn write_ledger(t: Tree, mut k: Work, routes: [Route], mut desk: Desk) -> f6
     put(mut desk.wire, game.salaries)
     put_nonzero(mut desk.wire, revenue_by_kind)
     put_nonzero(mut desk.wire, fines_by_kind)
-    put_costs(mut desk.wire, game, kinds, demand, bill.total)
+    put_costs(mut desk.wire, mut desk.percentiles, game, kinds, demand, bill.total)
     put(mut desk.wire, velocity_of(t, desk.rows))
     put_index(mut desk.wire, failing.len)
     for index in 0..failing.len { put_index(mut desk.wire, failing.at(index)) }
     // The host asks for the Bottleneck apart from the Ledger.
     put(mut desk.wire, -1.0)
     put_busiest_by_kind(mut desk.wire, t, desk.rows)
+    desk.percentiles.settle(mut desk.wire)
     revenue
 }
 
-fn put_regions(mut w: Vec<f64>, totals: [RegionTotal], rows: [RegionRow]) {
+fn put_regions(mut w: Vec<f64>, mut percentiles: Percentiles, totals: [RegionTotal], rows: [RegionRow]) {
     put_index(mut w, totals.len())
     for total in totals {
         put_index(mut w, total.region_index)
@@ -711,7 +715,7 @@ fn put_regions(mut w: Vec<f64>, totals: [RegionTotal], rows: [RegionRow]) {
                 put(mut w, row.near)
                 for share in row.lost { put(mut w, share) }
                 put(mut w, row.hop_ms)
-                put(mut w, row.p99)
+                put_percentile(mut w, mut percentiles, row.spread, 0.99)
             }
         }
         w[head] = count.to_f64()

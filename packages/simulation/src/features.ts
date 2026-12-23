@@ -80,9 +80,6 @@ const rolloutOf = (game: Game, feature: FeatureId): number => {
   return Math.max(0, Math.min(ROLLOUT_ALL, rolloutShareOf(phase)))
 }
 
-const shipped = (game: Game): ReadonlyArray<FeatureDef> =>
-  game.sandbox ? [] : liveFeatures(game).map((id) => FEATURES[id])
-
 export const exposureOf = (game: Game, id: FeatureId): number =>
   rolloutOf(game, id) * adoptionShareOf(game, id) * historyOf(game, id)
 
@@ -114,18 +111,34 @@ export const rollOutcome = (game: Game, id: FeatureId): Game => {
 const atExposure = (effect: number, exposure: number, outcome = 1): number =>
   1 + (effect - 1) * exposure * outcome
 
-const product = (game: Game, of: (feature: FeatureDef, exposure: number) => number): number =>
-  shipped(game).reduce((total, feature) => total * of(feature, exposureOf(game, feature.id)), 1)
+type Shipped = Readonly<{ feature: FeatureDef; exposure: number; outcome: number }>
 
-const rolledProduct = (
+const shippings = new WeakMap<Game, ReadonlyArray<Shipped>>()
+
+/* A solve asks for the exposure of each live Feature once for every kind. */
+const shipped = (game: Game): ReadonlyArray<Shipped> => {
+  const cached = shippings.get(game)
+  if (cached) return cached
+  const built = game.sandbox
+    ? []
+    : liveFeatures(game).map((id) => ({
+        feature: FEATURES[id],
+        exposure: exposureOf(game, id),
+        outcome: outcomeOf(game, id),
+      }))
+  shippings.set(game, built)
+  return built
+}
+
+const product = (
   game: Game,
   of: (feature: FeatureDef, exposure: number, outcome: number) => number,
-): number =>
-  shipped(game).reduce(
-    (total, feature) =>
-      total * of(feature, exposureOf(game, feature.id), outcomeOf(game, feature.id)),
-    1,
-  )
+): number => {
+  let total = 1
+  for (const { feature, exposure, outcome } of shipped(game))
+    total *= of(feature, exposure, outcome)
+  return total
+}
 
 const baseMixOf = (game: Game): Partial<Record<RequestKind, number>> => {
   const era = eraOf(game).mix
@@ -190,10 +203,9 @@ const computeMix = (game: Game): Partial<Record<RequestKind, number>> => {
   const levered = leverMixOf(game).levered
   if (game.sandbox) return levered
   const shares = { ...levered }
-  for (const feature of shipped(game)) {
+  for (const { feature, exposure } of shipped(game)) {
     const unlocks = feature.unlocks
     if (!unlocks) continue
-    const exposure = exposureOf(game, feature.id)
     if (!unlocks.gated) {
       const share = unlocks.share * exposure
       if ((shares[unlocks.kind] ?? 0) > 0) continue
@@ -207,8 +219,7 @@ const computeMix = (game: Game): Partial<Record<RequestKind, number>> => {
           : (shares[unlocks.kind] ?? 0) * exposure
     }
   }
-  for (const feature of shipped(game)) {
-    const exposure = exposureOf(game, feature.id)
+  for (const { feature, exposure } of shipped(game)) {
     for (const [kind, factor] of Object.entries(feature.load) as Array<[RequestKind, number]>)
       if (shares[kind] !== undefined)
         shares[kind] = (shares[kind] ?? 0) * atExposure(factor, exposure)
@@ -260,7 +271,7 @@ export const marketOf = (game: Game): number => {
     (launched ? 1 : (LAUNCH_SHARE[game.stage] ?? 1)) *
     Math.min(
       launched ? MARKET_GAIN_CAP : EARLY_MARKET_GAIN_CAP,
-      rolledProduct(game, (feature, exposure, outcome) =>
+      product(game, (feature, exposure, outcome) =>
         launched && !game.sandbox && feature.era < LAUNCH_SHARE.length
           ? 1
           : atExposure(feature.market, exposure, outcome),
@@ -272,16 +283,16 @@ export const marketOf = (game: Game): number => {
 }
 
 export const growthFactor = (game: Game): number =>
-  rolledProduct(game, (feature, exposure, outcome) => atExposure(feature.growth, exposure, outcome))
+  product(game, (feature, exposure, outcome) => atExposure(feature.growth, exposure, outcome))
 
 export const churnFactor = (game: Game): number =>
-  rolledProduct(game, (feature, exposure, outcome) => atExposure(feature.churn, exposure, outcome))
+  product(game, (feature, exposure, outcome) => atExposure(feature.churn, exposure, outcome))
 
 export const leverGrowthFactor = (game: Game): number =>
   LEVER_KINDS.reduce((factor, kind) => factor * leverGrowthTotal(game.levers[kind] ?? 0), 1)
 
 const baseValueFactor = (game: Game, kind: RequestKind): number =>
-  rolledProduct(game, (feature, exposure, outcome) =>
+  product(game, (feature, exposure, outcome) =>
     atExposure(feature.value[kind] ?? 1, exposure, outcome),
   ) *
   ventureOf(game).value *
@@ -312,15 +323,22 @@ const leverValueFactor = (game: Game, kind: RequestKind): number => {
 export const valueFactor = (game: Game, kind: RequestKind): number =>
   baseValueFactor(game, kind) * leverValueFactor(game, kind)
 
-/* A shipped Engineering task that trims bytes or queries, such as Lazy-load images. */
-const taskFactor = (game: Game, of: (task: (typeof TASKS)[TaskId]) => number | undefined): number =>
-  TASK_IDS.reduce(
-    (factor, id) =>
-      game.services.some((service) => (service.fixes as ReadonlyArray<string>).includes(id))
-        ? factor * (of(TASKS[id]) ?? 1)
-        : factor,
-    1,
-  )
+type TaskDef = (typeof TASKS)[TaskId]
+
+const shippedTasks = new WeakMap<Game['services'], ReadonlyArray<TaskDef>>()
+
+/* The shipped Engineering tasks. Some trim bytes or queries, such as Lazy-load images. */
+const tasksOf = (services: Game['services']): ReadonlyArray<TaskDef> => {
+  const cached = shippedTasks.get(services)
+  if (cached) return cached
+  const fixes = new Set<string>(services.flatMap((service) => service.fixes))
+  const built = TASK_IDS.filter((id) => fixes.has(id)).map((id) => TASKS[id])
+  shippedTasks.set(services, built)
+  return built
+}
+
+const taskFactor = (game: Game, of: (task: TaskDef) => number | undefined): number =>
+  tasksOf(game.services).reduce((factor, task) => factor * (of(task) ?? 1), 1)
 
 export const payloadFactor = (game: Game, kind: RequestKind): number =>
   product(game, (feature, exposure) => atExposure(feature.payload[kind] ?? 1, exposure)) *
@@ -328,7 +346,7 @@ export const payloadFactor = (game: Game, kind: RequestKind): number =>
 
 export const subscriptionsOf = (game: Game): number => {
   const adopted = shipped(game).reduce(
-    (sum, feature) => sum + (feature.subscription ? exposureOf(game, feature.id) : 0),
+    (sum, { feature, exposure }) => sum + (feature.subscription ? exposure : 0),
     0,
   )
   return adopted > 0 ? (game.users * PAYING_SHARE * PLAN_PER_DAY * adopted) / CALENDAR_DAY : 0

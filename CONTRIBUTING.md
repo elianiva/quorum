@@ -53,7 +53,8 @@ pnpm test
 pnpm build
 ```
 
-Pre-commit runs `pnpm check`. Pre-push runs the typecheck and the tests.
+Pre-commit runs `pnpm check` and `pnpm guard`. Pre-push runs the typecheck. CI runs the tests, so run
+`pnpm test` yourself when a change can break one.
 
 ## Changelog
 

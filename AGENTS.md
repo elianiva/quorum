@@ -3,6 +3,7 @@
 - Read `docs/guardrails.md` for the enforced rules, and `CONTEXT.md` for the vocabulary code and copy use.
 - Follow `docs/writing.md` for any prose in the wiki, README, and ADRs.
 - Verify with `pnpm check`, `pnpm guard`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
+- Pre-push runs only the typecheck, so run `pnpm test` before you push a change that a test can catch. In an orb, close the browser and stop the dev servers first: 4 GB does not hold them all.
 - Write commit subjects as plain sentences, with no `feat:` or `chore:` prefix.
 - Never run `pnpm deploy` without explicit approval.
 - Use only `tsrs` and `effect-tsgo` for diagnostics. `effect-tsgo` uses the pinned TypeScript 7 binary; `vp lint` runs its type-aware rules through the `tsrs` that Vite+ bundles. Never run `tsc` or `tsgo` directly, or `vp lint --type-check`; do not turn on `typeCheck` in `vite.config.ts`.

@@ -17,11 +17,11 @@
     "guard": "semguard check",
     "vendor:effect": "bash scripts/vendor-effect.sh",
     "typecheck": "turbo run content && tsrs --noEmit -p tsconfig.json && effect-tsgo diagnostics --strict --project tsconfig.json && turbo run typecheck --concurrency=2",
-    "test": "turbo run verify && turbo run test",
+    "test": "turbo run verify && turbo run test --concurrency=50%",
     "verify": "turbo run verify",
     "fuzz:wiki": "node bombadil/serve.ts wiki 4173 & bombadil browser test --headless --time-limit 5m http://localhost:4173/ bombadil/wiki.ts; kill $!",
     "fuzz:game": "node bombadil/serve.ts web 4174 & bombadil browser test --headless --time-limit 5m http://localhost:4174/ bombadil/game.ts; kill $!",
-    "test:full": "FULL_TESTS=1 turbo run test",
+    "test:full": "FULL_TESTS=1 turbo run test --concurrency=50%",
     "test:engines": "pnpm --filter @quorum/simulation test:engines",
     "measurements": "node apps/wiki/scripts/measure.ts",
     "deploy": "turbo run content && alchemy deploy --stage prod"

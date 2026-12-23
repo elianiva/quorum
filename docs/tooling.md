@@ -45,6 +45,10 @@ pnpm dev
 
 `pnpm test` runs the fast suite: every package's rule and model tests, the wiki and the Workers, and plays the guided Sandboxes in 10-second Steps. `pnpm test:full` (`FULL_TESTS=1 pnpm test`) adds the whole-game runs: every Component and incident end to end, the Challenge reference solutions, and the Balanced bot through Series B. `SLOW_TESTS=1` plays the Sandboxes in 1-second Steps. CI runs `pnpm test` only; run the full suite by hand when you tune balance.
 
+The tests of half as many packages as there are cores run at once, because each package starts its own
+Vitest workers. On a 2-core orb with 4 GB, one package at a time adds 0.8 GB at its peak, and all of
+them at once add 2.5 GB.
+
 `pnpm test:engines` replays one fixed Company and every Challenge's reference solution in Chromium, Firefox, and WebKit (Vitest browser mode with Playwright) and in workerd, and compares the hashes with Node's. It is not part of `pnpm test` because it needs browser binaries: install them with `pnpm --filter @quorum/simulation exec playwright install chromium firefox webkit`, plus `playwright install-deps webkit` on Linux (`.agents/setup` does both in an orb). In CI, the Engines workflow runs it when `packages/simulation` changes.
 
 `pnpm deploy` modifies Cloudflare infrastructure. It is not part of routine verification.

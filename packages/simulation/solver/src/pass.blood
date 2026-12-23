@@ -191,14 +191,13 @@ pub fn Carry.weights_for(c: Carry, game: Game) -> Weights from { c } {
 }
 
 pub struct Pass {
-    pub arriving: Vec<[f64; 33]> = []
-    pub order: Vec<Order> = []
+    /// The rates that reach each Node.
+    pub arriving: Vec<Keyed> = []
     pub models: Vec<Model> = []
-    pub links: Vec<[f64; 33]> = []
-    pub link_kinds: Vec<Order> = []
+    /// The rates that each edge carries.
+    pub links: Vec<Keyed> = []
     /// The edges that carry traffic, in the order it reached them.
     pub link_order: Vec<u64> = []
-    link_listed: Vec<bool> = []
     pub pools: Vec<Option<Gauge>> = []
     pub hits: Vec<f64> = []
     pub stale_hits: Vec<f64> = []
@@ -206,8 +205,7 @@ pub struct Pass {
     pub stranded_kinds: Vec<Order> = []
     pub repeated: Vec<f64> = []
     /// The request kinds that the tasks at each Node come from.
-    pub tasks: Vec<[f64; 33]> = []
-    pub task_order: Vec<Order> = []
+    pub tasks: Vec<Keyed> = []
     pub drained: Vec<f64> = []
     connected: Vec<f64> = []
     /// The rates that the Node in hand keeps, by the kinds in its `Order`.
@@ -219,25 +217,15 @@ pub struct Pass {
     pub stale_share: f64 = 0.0
 }
 
-/// Empties the pass for a new one. The figures of a kind are zero unless its `Order` has the kind,
-/// so only those are cleared.
+/// Empties the pass for a new one.
 fn Pass.reset(mut p: Pass, nodes: u64, edges: u64) {
-    for slot in 0..p.order.len() {
-        p.order[slot].drain(mut p.arriving[slot])
-        p.task_order[slot].drain(mut p.tasks[slot])
-    }
-    for edge in p.link_order {
-        p.link_kinds[edge].drain(mut p.links[edge])
-        p.link_listed[edge] = false
-    }
+    for each in mut p.arriving { each.drain() }
+    for each in mut p.tasks { each.drain() }
+    for edge in p.link_order { p.links[edge].drain() }
     p.link_order.clear()
-    fit(mut p.arriving, nodes, NO_RATES)
-    fit(mut p.order, nodes, Order {})
-    fit(mut p.tasks, nodes, NO_RATES)
-    fit(mut p.task_order, nodes, Order {})
-    fit(mut p.links, edges, NO_RATES)
-    fit(mut p.link_kinds, edges, Order {})
-    fit(mut p.link_listed, edges, false)
+    fit(mut p.arriving, nodes, Keyed {})
+    fit(mut p.tasks, nodes, Keyed {})
+    fit(mut p.links, edges, Keyed {})
     p.models.truncate(nodes)
     while p.models.len() < nodes { p.models.push(Model {}) }
     refill(mut p.pools, nodes, .None)
@@ -276,10 +264,10 @@ pub fn gateway_kept_share(nodes: [Node], pass: Pass) -> f64 {
                 rate_limit = nodes[slot].rate_limit
                 burst = nodes[slot].burst
             }
-            let kinds: view Order = pass.order[slot]
+            let kinds: view Order = pass.arriving[slot].keys
             for index in 0..kinds.len {
                 let kind = kinds.at(index)
-                rates[kind] += pass.arriving[slot][kind]
+                rates[kind] += pass.arriving[slot].values[kind]
                 keys.push(kind)
             }
         }
@@ -422,14 +410,9 @@ fn connections_of(game: Game, node: Node, processes: f64, inbound: f64) -> f64 {
 
 @inline
 fn Pass.carry_on(mut p: Pass, edge: u64, to_node: u64, kind: u64, rate: f64) {
-    p.arriving[to_node][kind] += rate
-    p.order[to_node].push(kind)
-    if !p.link_listed[edge] {
-        p.link_listed[edge] = true
-        p.link_order.push(edge)
-    }
-    p.links[edge][kind] += rate
-    p.link_kinds[edge].push(kind)
+    p.arriving[to_node].pour(kind, rate)
+    if p.links[edge].keys.len == 0 { p.link_order.push(edge) }
+    p.links[edge].pour(kind, rate)
 }
 
 /// Sends `rate` of `kind` from `node` to the Nodes that take it.
@@ -458,8 +441,7 @@ fn Pass.route(mut p: Pass, board: Board, carry: Carry, weights: Weights, mut spl
         if kind == solver.kind.TASK {
             for index in 0..p.mix.keys.len {
                 let origin = p.mix.keys.at(index)
-                p.tasks[to_node][origin] += sent * p.mix.shares[origin]
-                p.task_order[to_node].push(origin)
+                p.tasks[to_node].pour(origin, sent * p.mix.shares[origin])
             }
         }
     }
@@ -508,18 +490,18 @@ pub fn forward(board: Board, carry: Carry, mut splits: Splits, mut out: Pass, bo
         let node: view Node = board.nodes[slot]
         let type_code = node.type_code
         if type_code == solver.component.USERS && board.intake[slot] > 0.0 {
-            for kind in 0..NR { out.arriving[slot][kind] = board.demand[kind] * board.intake[slot] }
-            out.order[slot] = demand_order(game, board.demand)
+            for kind in 0..NR { out.arriving[slot].values[kind] = board.demand[kind] * board.intake[slot] }
+            out.arriving[slot].keys = demand_order(game, board.demand)
         }
-        model_of(board, carry, slot, out.arriving[slot], out.order[slot], out.tasks[slot], if slot == boosted { BOOST_FACTOR } else { 1.0 }, mut out.models[slot])
-        let order: Order = out.order[slot]
+        model_of(board, carry, slot, out.arriving[slot].values, out.arriving[slot].keys, out.tasks[slot].values, if slot == boosted { BOOST_FACTOR } else { 1.0 }, mut out.models[slot])
+        let order: Order = out.arriving[slot].keys
         // With no traffic, only a backlog or a hit ratio is left to work out.
         if order.len == 0 && type_code != solver.component.QUEUE && type_code != solver.component.LOG && type_code != solver.component.CDN && type_code != solver.component.CACHE { continue }
         let sheds = out.models[slot].shares_mask != 0 && !node.down
         let share: f64 = if node.down { 0.0 } else if sheds { 1.0 } else { out.models[slot].share }
         for index in 0..order.len {
             let kind = order.at(index)
-            out.kept[kind] = out.arriving[slot][kind] * (if sheds { out.models[slot].share_of(kind) } else { share })
+            out.kept[kind] = out.arriving[slot].values[kind] * (if sheds { out.models[slot].share_of(kind) } else { share })
         }
         out.send(board, carry, weights, mut splits, slot, order, share, sheds)
 
@@ -543,7 +525,7 @@ fn Pass.send(mut p: Pass, board: Board, carry: Carry, weights: Weights, mut spli
         let total: f64 = 0.0
         let queued: u64 = 0
         for kind in 0..NR {
-            let rate = if sheds { p.kept[kind] } else { p.arriving[slot][kind] }
+            let rate = if sheds { p.kept[kind] } else { p.arriving[slot].values[kind] }
             if PROFILE_OFFLOAD[kind] > 0.0 && rate > 0.0 {
                 p.mix.shares[kind] = rate
                 queued |= 1 << kind
@@ -556,7 +538,7 @@ fn Pass.send(mut p: Pass, board: Board, carry: Carry, weights: Weights, mut spli
             p.mix.keys.push(kind)
         }
     } else if type_code == solver.component.QUEUE || type_code == solver.component.LOG {
-        p.mix.set(p.tasks[slot], p.task_order[slot])
+        p.mix.set(p.tasks[slot].values, p.tasks[slot].keys)
     }
 
     if type_code == solver.component.SERVER || type_code == solver.component.FN || type_code == solver.component.EDGE {
@@ -582,7 +564,7 @@ fn Pass.send(mut p: Pass, board: Board, carry: Carry, weights: Weights, mut spli
     } else if type_code == solver.component.WORKER {
         let tasks = p.kept[solver.kind.TASK] * attempts_per_task(node, carry.task_failure[slot])
         if tasks > 0.0 {
-            let origins = task_mix_of(game, p.tasks[slot])
+            let origins = task_mix_of(game, p.tasks[slot].values)
             let code: view Code = board.code.rows[slot]
             for origin in 0..NR {
                 let made = if origins[origin] > 0.0 { code.made[origin] } else { 0 }
@@ -600,10 +582,10 @@ fn Pass.send(mut p: Pass, board: Board, carry: Carry, weights: Weights, mut spli
         }
     } else if type_code == solver.component.CDC {
         let changes: f64 = 0.0
-        for kind in WRITE_KINDS { changes += p.arriving[slot][kind] * share }
+        for kind in WRITE_KINDS { changes += p.arriving[slot].values[kind] * share }
         p.route(board, carry, weights, mut splits, slot, solver.kind.CHANGE, changes)
     } else if type_code == solver.component.LOG {
-        if share > 0.0 { p.send_log(board, carry, weights, mut splits, slot, p.arriving[slot][solver.kind.TASK] * share, p.arriving[slot][solver.kind.CHANGE] * share) }
+        if share > 0.0 { p.send_log(board, carry, weights, mut splits, slot, p.arriving[slot].values[solver.kind.TASK] * share, p.arriving[slot].values[solver.kind.CHANGE] * share) }
     } else {
         p.relay(board, carry, weights, mut splits, slot, order)
     }
@@ -624,7 +606,7 @@ fn Pass.relay(mut p: Pass, board: Board, carry: Carry, weights: Weights, mut spl
     let waf = Waf { block: 0.0, false_positive: 0.0, cpu: 1.0 }
     let through: f64 = 1.0
     if cache {
-        served = cache_serve(game, node, p.arriving[slot][solver.kind.Q_READ], p.arriving[slot][solver.kind.Q_WRITE])
+        served = cache_serve(game, node, p.arriving[slot].values[solver.kind.Q_READ], p.arriving[slot].values[solver.kind.Q_WRITE])
         p.hits[slot] = served.hit
         p.stale_hits[slot] = served.stale
     } else if cdn {
@@ -707,12 +689,12 @@ fn Pass.connect(mut p: Pass, board: Board, mut splits: Splits, weights: Weights,
         if node.type_code == solver.component.DATABASE || node.type_code == solver.component.REPLICA {
             let engine = at_most(node.db_engine, 1)
             p.pools[slot] = .Some(Gauge { used: p.connected[slot], total: DB_CONNECTIONS[engine] * (if slot == boosted { BOOST_FACTOR } else { 1.0 }) })
-            writes += p.arriving[slot][solver.kind.Q_WRITE] * DB_LAG[engine]
+            writes += p.arriving[slot].values[solver.kind.Q_WRITE] * DB_LAG[engine]
         } else if node.type_code == solver.component.QUEUE {
             for edge in design.outs.of(slot) {
                 let child: view Node = board.nodes[design.target(edge)]
                 if child.type_code == solver.component.WORKER {
-                    p.drained[slot] += p.links[edge][solver.kind.TASK] * (if child.down { 0.0 } else { p.models[child.id].share })
+                    p.drained[slot] += p.links[edge].values[solver.kind.TASK] * (if child.down { 0.0 } else { p.models[child.id].share })
                 }
             }
         }
@@ -768,11 +750,11 @@ fn near_model(a: Model, b: Model) -> bool {
 pub fn Pass.repeats(p: Pass, before: Pass) -> bool {
     if !near(p.lag_ms, before.lag_ms) || !near(p.stale_share, before.stale_share) { return false }
     for slot in 0..p.models.len() {
-        if !near_rates(before.arriving[slot], p.arriving[slot]) || !near_model(before.models[slot], p.models[slot]) || !near_rates(before.tasks[slot], p.tasks[slot]) { return false }
+        if !near_rates(before.arriving[slot].values, p.arriving[slot].values) || !near_model(before.models[slot], p.models[slot]) || !near_rates(before.tasks[slot].values, p.tasks[slot].values) { return false }
         if !near(before.hits[slot], p.hits[slot]) || !near(before.stale_hits[slot], p.stale_hits[slot]) || !near(before.repeated[slot], p.repeated[slot]) || !near(before.drained[slot], p.drained[slot]) { return false }
         if !near(before.stranded[slot], p.stranded[slot]) || before.stranded_kinds[slot].len != p.stranded_kinds[slot].len { return false }
         if !near_gauge(before.pools[slot], p.pools[slot]) { return false }
     }
-    for edge in 0..p.links.len() { if !near_rates(before.links[edge], p.links[edge]) { return false } }
+    for edge in 0..p.links.len() { if !near_rates(before.links[edge].values, p.links[edge].values) { return false } }
     true
 }

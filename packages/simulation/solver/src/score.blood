@@ -49,8 +49,8 @@ pub fn Completions.count(mut c: Completions, t: Tree, mut k: Work) {
             let drained = t.pass.drained[slot]
             let wait: f64 = if node.depth <= 0.0 { 0.0 } else if drained > 0.0 { node.depth / drained } else { std.f64.INFINITY }
             c.waits[slot] = wait
-            if !node.down && t.pass.task_order[slot].sum(t.pass.tasks[slot]) > 0.0 {
-                let tasks: view [f64; 33] = t.pass.tasks[slot]
+            if !node.down && t.pass.tasks[slot].keys.sum(t.pass.tasks[slot].values) > 0.0 {
+                let tasks: view [f64; 33] = t.pass.tasks[slot].values
                 let worker = t.downstream(mut k, slot, solver.kind.TASK, 0.0)
                 let done = finished_task(k.pool[worker], wait, attempts_allowed(node))
                 for kind in 0..NR {

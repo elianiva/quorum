@@ -382,7 +382,7 @@ fn Tree.enqueued(t: Tree, mut k: Work, node: u64, kind: u64) -> Option<Outcome> 
 fn Tree.stream(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
     let here: view Node = t.board.nodes[node]
     let .Some(out) = t.enqueued(mut k, node, kind) else { return failed(solver.fault.STRANDED) }
-    let inflow = t.pass.arriving[node][solver.kind.TASK] + t.pass.arriving[node][solver.kind.CHANGE]
+    let inflow = t.pass.arriving[node].values[solver.kind.TASK] + t.pass.arriving[node].values[solver.kind.CHANGE]
     let lag_seconds: f64 = if inflow > 0.0 { here.depth / inflow } else { 0.0 }
     if lag_seconds > here.retain && lag_seconds > 0.0 { out.lose(1.0 - here.retain / lag_seconds, solver.fault.DROPPED) }
     if !here.keyed { out.lose(1.0 - 1.0 / here.partitions.floor().max(1.0), solver.fault.STALE) }
@@ -392,7 +392,7 @@ fn Tree.stream(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
 fn Tree.queue(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
     let here: view Node = t.board.nodes[node]
     let .Some(out) = t.enqueued(mut k, node, kind) else { return failed(solver.fault.STRANDED) }
-    let inflow = t.pass.arriving[node][solver.kind.TASK]
+    let inflow = t.pass.arriving[node].values[solver.kind.TASK]
     if here.max_length > 0.0 && here.depth >= here.max_length && inflow > 0.0 {
         out.lose((1.0 - t.pass.drained[node] / inflow).max(0.0), solver.fault.DROPPED)
     }
@@ -439,7 +439,7 @@ fn Tree.cache(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
 
 fn Tree.worker(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
     let game = t.board.game
-    let mix = task_mix_of(game, t.pass.tasks[node])
+    let mix = task_mix_of(game, t.pass.tasks[node].values)
     let code: view Code = t.board.code.rows[node]
     let calls: [f64; 16] = [0.0; 16]
     let origins: u64 = 0
@@ -476,7 +476,7 @@ fn Tree.search(t: Tree, node: u64, kind: u64) -> Outcome {
     if game.stage >= SERIES_B_STAGE {
         let fed = false
         let share: f64 = 1.0
-        if t.pass.arriving[node][solver.kind.CHANGE] > 0.0 {
+        if t.pass.arriving[node].values[solver.kind.CHANGE] > 0.0 {
             for slot in 0..t.board.nodes.len() {
                 if t.board.nodes[slot].type_code == solver.component.CDC && !t.board.nodes[slot].down {
                     fed = true
@@ -505,7 +505,7 @@ fn Tree.wide(t: Tree, node: u64, kind: u64) -> Outcome {
         return reply
     }
     if kind != solver.kind.Q_READ { return reply }
-    let work = split_work(t.pass.arriving[node])
+    let work = split_work(t.pass.arriving[node].values)
     let write_share: f64 = if work.reads + work.writes > 0.0 { work.writes / (work.reads + work.writes) } else { 0.0 }
     let missed = (n - w) / n
     let quorum_stale: f64 = if r + w > n { 0.0 } else { (WIDE_STALE * write_share * missed * (2.0 / (r + 1.0)) + WEAK_QUORUM_MISSED_WRITE_STALE * missed).min(QUORUM_STALE_CAP) }

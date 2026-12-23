@@ -155,7 +155,7 @@ fn Run.feed_back(mut r: Run, board: Board, first: bool) {
         let node: view Node = board.nodes[slot]
         let type_code = node.type_code
         let model: view Model = r.now.models[slot]
-        if !node.down { r.next.weights[slot] = if r.now.order[slot].sum(r.now.arriving[slot]) > 0.0 { model.capacity } else { r.carry.weights[slot] } }
+        if !node.down { r.next.weights[slot] = if r.now.arriving[slot].keys.sum(r.now.arriving[slot].values) > 0.0 { model.capacity } else { r.carry.weights[slot] } }
         r.next.inflight[slot] = midway(r.carry.inflight[slot], model.inflight)
         if r.now.pools[slot] is .Some(pool) { r.next.connections[slot] = pool.used }
         let asked = r.asked[slot]
@@ -168,9 +168,9 @@ fn Run.feed_back(mut r: Run, board: Board, first: bool) {
             }
         }
         if type_code == solver.component.WORKER {
-            let offered = r.now.arriving[slot][solver.kind.TASK]
+            let offered = r.now.arriving[slot].values[solver.kind.TASK]
             if model.utilization > 0.0 && offered > 0.0 { r.next.task_capacity[slot] = offered / model.utilization }
-            if r.now.task_order[slot].sum(r.now.tasks[slot]) > 0.0 {
+            if r.now.tasks[slot].keys.sum(r.now.tasks[slot].values) > 0.0 {
                 let at = tree.outcome(mut r.work, slot, solver.kind.TASK)
                 let result = r.work.pool[at]
                 let fresh = (1.0 - (result.success + result.lost[solver.fault.DROPPED])).max(0.0)
@@ -181,7 +181,7 @@ fn Run.feed_back(mut r: Run, board: Board, first: bool) {
     for edge in r.now.link_order {
         if design.edges[edge].retry != 0 {
             for kind in 0..NK {
-                if r.now.links[edge][kind] > 0.0 { r.next.failures[edge][kind] = midway_or_first(r.carry.failures[edge][kind], tree.failure_on(mut r.work, edge, kind)) }
+                if r.now.links[edge].values[kind] > 0.0 { r.next.failures[edge][kind] = midway_or_first(r.carry.failures[edge][kind], tree.failure_on(mut r.work, edge, kind)) }
             }
         }
     }

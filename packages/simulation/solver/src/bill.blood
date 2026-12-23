@@ -20,9 +20,9 @@ pub struct Bill {
 }
 
 fn mean_service_of(t: Tree, slot: u64) -> f64 {
-    let rates: view [f64; 33] = t.pass.arriving[slot]
+    let rates: view [f64; 33] = t.pass.arriving[slot].values
     let model: view Model = t.pass.models[slot]
-    let order: view Order = t.pass.order[slot]
+    let order: view Order = t.pass.arriving[slot].keys
     let spent: f64 = 0.0
     let rate: f64 = 0.0
     for index in 0..order.len {
@@ -42,7 +42,7 @@ fn egress_of(t: Tree, rows: [NodeRow]) -> f64 {
     let egress: f64 = 0.0
     for slot in 0..rows.len() {
         let node: view Node = t.board.nodes[slot]
-        let rates: view [f64; 33] = t.pass.arriving[slot]
+        let rates: view [f64; 33] = t.pass.arriving[slot].values
         if node.type_code == solver.component.SERVER {
             let bytes: f64 = match t.pass.models[slot].resources.network_kbps {
                 .Some(gauge) => gauge.used
@@ -64,11 +64,11 @@ fn egress_of(t: Tree, rows: [NodeRow]) -> f64 {
     for edge in t.pass.link_order {
         let place = design.edges[edge].egress
         if place != 0 {
-            let kinds: view Order = t.pass.link_kinds[edge]
+            let kinds: view Order = t.pass.links[edge].keys
             for index in 0..kinds.len {
                 let kind = kinds.at(index)
                 let kb: f64 = if kind >= NR { BACKEND_KB } else { PROFILE_PAYLOAD_KB[kind] }
-                let gb = (t.pass.links[edge][kind] * kb) / KB_PER_GB
+                let gb = (t.pass.links[edge].values[kind] * kb) / KB_PER_GB
                 egress += if place == solver.egress.CROSS_REGION { gb * EGRESS_CROSS_REGION } else { gb * EGRESS_CROSS_ZONE * BILLED_BOTH_WAYS }
             }
         }
@@ -77,7 +77,7 @@ fn egress_of(t: Tree, rows: [NodeRow]) -> f64 {
         for slot in 0..rows.len() {
             let node: view Node = t.board.nodes[slot]
             if node.type_code == solver.component.WIDE && node.spread && !node.down {
-                egress += ((split_work(t.pass.arriving[slot]).writes * (game.spread_regions - 1.0) * SPREAD_REPLICATION_KB) / KB_PER_GB) * EGRESS_CROSS_REGION
+                egress += ((split_work(t.pass.arriving[slot].values).writes * (game.spread_regions - 1.0) * SPREAD_REPLICATION_KB) / KB_PER_GB) * EGRESS_CROSS_REGION
             }
         }
     }
@@ -97,7 +97,7 @@ pub fn bill_of(t: Tree, rows: [NodeRow], checkouts: f64) -> Bill {
     for slot in 0..rows.len() {
         let node: view Node = t.board.nodes[slot]
         let type_code = node.type_code
-        let rates: view [f64; 33] = t.pass.arriving[slot]
+        let rates: view [f64; 33] = t.pass.arriving[slot].values
         box_burn += node.burn
         if type_code == solver.component.PSP && node.second_provider { second_provider = true }
         if node.down { continue }

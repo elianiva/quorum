@@ -113,14 +113,6 @@ pub fn Order.at(o: Order, index: u64) -> u64 { o.kinds[index].to_u64() }
 @inline
 pub fn Order.zero(o: Order, mut rates: [f64; 33]) { for index in 0..o.len { rates[o.at(index)] = 0.0 } }
 
-/// Sets the figures of these kinds to zero, and forgets the kinds.
-@inline
-pub fn Order.drain(mut o: Order, mut rates: [f64; 33]) {
-    o.zero(mut rates)
-    o.len = 0
-    o.seen = 0
-}
-
 pub fn every_kind() -> Order {
     let order = Order {}
     for kind in 0..NK { order.push(kind) }
@@ -149,6 +141,20 @@ pub fn Keyed.add(mut k: Keyed, kind: u64, value: f64) {
         k.values[kind] = 0.0 + value
         k.keys.push(kind)
     }
+}
+
+/// `add` for a figure that `drain` empties. A kind that is not in `keys` is then zero.
+@inline
+pub fn Keyed.pour(mut k: Keyed, kind: u64, value: f64) {
+    k.values[kind] += value
+    k.keys.push(kind)
+}
+
+/// Forgets the kinds, and sets their figures to zero.
+@inline
+pub fn Keyed.drain(mut k: Keyed) {
+    k.keys.zero(mut k.values)
+    k.clear()
 }
 
 @inline

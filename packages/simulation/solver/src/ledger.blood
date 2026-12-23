@@ -155,7 +155,7 @@ fn state_of(down: bool, inbound: f64, utilization: f64, trouble: bool) -> u64 {
 fn node_row(t: Tree, slot: u64) -> NodeRow {
     let node: view Node = t.board.nodes[slot]
     let model: view Model = t.pass.models[slot]
-    let inbound = t.pass.order[slot].sum(t.pass.arriving[slot])
+    let inbound = t.pass.arriving[slot].keys.sum(t.pass.arriving[slot].values)
     let share: f64 = if node.down { 0.0 } else { model.share }
     let refused_share: f64 = 0.0
     if t.pass.pools[slot] is .Some(pool) { if pool.used > pool.total { refused_share = 1.0 - pool.total / pool.used } }
@@ -180,12 +180,12 @@ fn trace_origins(t: Tree, mut origins: Vec<Keyed>) {
     for each in mut origins { each.clear() }
     for slot in design.order {
         for kind in 0..NR {
-            let rate = t.pass.arriving[slot][kind]
+            let rate = t.pass.arriving[slot].values[kind]
             if rate > 0.0 { origins[slot].add(kind, rate) }
         }
         for edge in design.ins.of(slot) {
             let calls: f64 = 0.0
-            for kind in NR..NK { calls += t.pass.links[edge][kind] }
+            for kind in NR..NK { calls += t.pass.links[edge].values[kind] }
             let caller = design.edges[edge].from_node
             if calls > 0.0 && caller != slot {
                 for index in 0..origins[caller].keys.len {
@@ -213,7 +213,7 @@ fn sampled_traffic(t: Tree, rows: [NodeRow], sampled: [Keyed], slot: u64, rate: 
     if row.inbound <= 0.0 { return Keyed {} }
     let scale = ((row.inbound - row.dropped) / row.inbound) * rate
     let out = Keyed {}
-    if row.tap == NOTHING { out = Keyed { values: t.pass.arriving[slot], keys: t.pass.order[slot] } } else { out = sampled[row.tap] }
+    if row.tap == NOTHING { out = Keyed { values: t.pass.arriving[slot].values, keys: t.pass.arriving[slot].keys } } else { out = sampled[row.tap] }
     for index in 0..out.keys.len {
         let kind = out.keys.at(index)
         out.values[kind] = out.values[kind] * scale
@@ -318,8 +318,8 @@ fn insight_of(t: Tree, kinds: [KindRow; 17], origins: [Keyed], mut rows: Vec<Nod
 fn put_receipts(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64) {
     let node: view Node = t.board.nodes[slot]
     let model: view Model = t.pass.models[slot]
-    let rates: view [f64; 33] = t.pass.arriving[slot]
-    let order: view Order = t.pass.order[slot]
+    let rates: view [f64; 33] = t.pass.arriving[slot].values
+    let order: view Order = t.pass.arriving[slot].keys
     let head = w.len()
     let count: u64 = 0
     put_index(mut w, 0)
@@ -355,8 +355,8 @@ fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow,
     let node: view Node = t.board.nodes[slot]
     let type_code = node.type_code
     let model: view Model = t.pass.models[slot]
-    let rates: view [f64; 33] = t.pass.arriving[slot]
-    let order: view Order = t.pass.order[slot]
+    let rates: view [f64; 33] = t.pass.arriving[slot].values
+    let order: view Order = t.pass.arriving[slot].keys
     let inbound = order.sum(rates)
 
     let priced = model.work_unit != NOTHING
@@ -402,9 +402,9 @@ fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow,
     put_index(mut w, 0)
     if type_code == solver.component.QUEUE {
         let count: u64 = 0
-        for index in 0..t.pass.task_order[slot].len {
-            let kind = t.pass.task_order[slot].at(index)
-            if t.pass.tasks[slot][kind] > 0.0 {
+        for index in 0..t.pass.tasks[slot].keys.len {
+            let kind = t.pass.tasks[slot].keys.at(index)
+            if t.pass.tasks[slot].values[kind] > 0.0 {
                 count += 1
                 put_index(mut w, kind)
                 put(mut w, 0.0 + waits[slot])
@@ -447,9 +447,9 @@ fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow,
     put_flag(mut w, model.disk)
     sent.clear()
     for edge in t.board.design.outs.of(slot) {
-        for index in 0..t.pass.link_kinds[edge].len {
-            let kind = t.pass.link_kinds[edge].at(index)
-            sent.add(kind, t.pass.links[edge][kind])
+        for index in 0..t.pass.links[edge].keys.len {
+            let kind = t.pass.links[edge].keys.at(index)
+            sent.add(kind, t.pass.links[edge].values[kind])
         }
     }
     put_keyed(mut w, sent.keys, sent.values)
@@ -487,8 +487,8 @@ fn put_link(mut w: Vec<f64>, t: Tree, mut k: Work, link: Drawn, rows: [NodeRow],
         return
     }
     let policy: view RouteEdge = t.board.design.edges[link.edge]
-    let carried: view [f64; 33] = t.pass.links[link.edge]
-    let keys: view Order = t.pass.link_kinds[link.edge]
+    let carried: view [f64; 33] = t.pass.links[link.edge].values
+    let keys: view Order = t.pass.links[link.edge].keys
     let rate = keys.sum(carried)
     let watched = policy.retry != 0 || (link.breaker && t.board.game.has(solver.research.CIRCUIT_BREAKERS))
     let watches = watched && !policy.open
@@ -728,7 +728,7 @@ fn put_busiest_by_kind(mut w: Vec<f64>, t: Tree, rows: [NodeRow]) {
         let most = BUSY_UTILIZATION
         for slot in 0..rows.len() {
             let node: view Node = t.board.nodes[slot]
-            if rows[slot].utilization > most && COMPONENT_LIMITING[node.type_code] && !node.down && t.pass.arriving[slot][kind] > 0.0 {
+            if rows[slot].utilization > most && COMPONENT_LIMITING[node.type_code] && !node.down && t.pass.arriving[slot].values[kind] > 0.0 {
                 most = rows[slot].utilization
                 best = slot
             }

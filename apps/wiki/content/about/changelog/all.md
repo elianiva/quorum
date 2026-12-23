@@ -9,6 +9,17 @@ toc: top
 
 Every day that changed Quorum, newest first. The [changelog](/about/changelog) shows only the latest days.
 
+## Tuesday, 22 December 2026
+
+### Changed
+
+- Start the board's renderer on the splash ([4673fa7](https://github.com/elianiva/quorum/commit/4673fa70d4b48e550d44b3fb6a88de2df72b7016))
+- Render sounds in a worker ([6b50c5b](https://github.com/elianiva/quorum/commit/6b50c5b07ab8726dc66fd042064e56c968155b56))
+- Load only what the splash needs before it paints ([052d6d8](https://github.com/elianiva/quorum/commit/052d6d8a6d6627cb749c804c13543f8ecffe6542))
+- Copy the card atlas with one GPU copy ([2188000](https://github.com/elianiva/quorum/commit/2188000c98e049aad393700d4a4077659036a100))
+- Skip repeated work in the Simulation Step ([82d4958](https://github.com/elianiva/quorum/commit/82d4958f045eaa06e61c6f34b8cbd70279478a3d))
+- Add the changelog entry for 2026-12-21 ([fbca2f9](https://github.com/elianiva/quorum/commit/fbca2f93310f7db7e41c4512ca1d4b04273f83d9))
+
 ## Monday, 21 December 2026
 
 ### Changed

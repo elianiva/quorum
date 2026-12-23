@@ -9,6 +9,17 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Tuesday, 22 December 2026
+
+### Changed
+
+- Start the board's renderer on the splash ([4673fa7](https://github.com/elianiva/quorum/commit/4673fa70d4b48e550d44b3fb6a88de2df72b7016))
+- Render sounds in a worker ([6b50c5b](https://github.com/elianiva/quorum/commit/6b50c5b07ab8726dc66fd042064e56c968155b56))
+- Load only what the splash needs before it paints ([052d6d8](https://github.com/elianiva/quorum/commit/052d6d8a6d6627cb749c804c13543f8ecffe6542))
+- Copy the card atlas with one GPU copy ([2188000](https://github.com/elianiva/quorum/commit/2188000c98e049aad393700d4a4077659036a100))
+- Skip repeated work in the Simulation Step ([82d4958](https://github.com/elianiva/quorum/commit/82d4958f045eaa06e61c6f34b8cbd70279478a3d))
+- Add the changelog entry for 2026-12-21 ([fbca2f9](https://github.com/elianiva/quorum/commit/fbca2f93310f7db7e41c4512ca1d4b04273f83d9))
+
 ## Monday, 21 December 2026
 
 ### Changed
@@ -45,10 +56,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 ### Changed
 
 - Add the changelog entry for 2026-12-15 ([964e8fe](https://github.com/elianiva/quorum/commit/964e8fee8de942b105c682ab7441f926687b6f50))
-
-## Tuesday, 15 December 2026
-
-### Changed
-
-- Add the changelog entry for 2026-12-14 ([e94ca7e](https://github.com/elianiva/quorum/commit/e94ca7ecccee8b3bd9f7168a4bc2191be9950856))
-- Outline the board frame with a faint line instead of a drop shadow ([62e8068](https://github.com/elianiva/quorum/commit/62e8068eb97169d2baa40c5603e448f151415439))

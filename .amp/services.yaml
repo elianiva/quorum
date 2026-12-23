@@ -1,8 +1,10 @@
 # Quorum — development services for orbs.
 # `amp orb services ensure` starts what is missing and prints the portal URLs.
+# Both need the generated catalog and solver.wasm, so each start builds what changed. The lock
+# keeps two starts from building at once.
 services:
   web:
-    command: pnpm exec vite --host 0.0.0.0 --port "$PORT" --strictPort
+    command: flock ../../turbo.json pnpm -w exec turbo run content && pnpm exec vite --host 0.0.0.0 --port "$PORT" --strictPort
     cwd: apps/web
     health: /
     portal:
@@ -10,7 +12,7 @@ services:
       description: The Quorum client — title, rooms, run, report.
   wiki:
     cwd: apps/wiki
-    command: pnpm exec vite --config vite.site.config.ts --host 0.0.0.0 --port "$PORT" --strictPort
+    command: flock ../../turbo.json pnpm -w exec turbo run content && pnpm exec vite --config vite.site.config.ts --host 0.0.0.0 --port "$PORT" --strictPort
     health: /
     portal:
       title: Quorum Wiki

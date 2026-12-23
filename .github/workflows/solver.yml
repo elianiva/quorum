@@ -8,12 +8,16 @@ on:
       - 'packages/simulation/content/**'
       - 'packages/qmc/**'
       - '.github/workflows/solver.yml'
+      - '.github/actions/blood/**'
+      - 'scripts/install-blood.sh'
   pull_request:
     paths:
       - 'packages/simulation/solver/**'
       - 'packages/simulation/content/**'
       - 'packages/qmc/**'
       - '.github/workflows/solver.yml'
+      - '.github/actions/blood/**'
+      - 'scripts/install-blood.sh'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

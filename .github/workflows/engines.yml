@@ -11,12 +11,16 @@ on:
       - 'packages/qmc/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/engines.yml'
+      - '.github/actions/blood/**'
+      - 'scripts/install-blood.sh'
   pull_request:
     paths:
       - 'packages/simulation/**'
       - 'packages/qmc/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/engines.yml'
+      - '.github/actions/blood/**'
+      - 'scripts/install-blood.sh'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

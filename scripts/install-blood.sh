@@ -24,3 +24,9 @@ if [[ "$("$HOME/.blood/bin/blood" --version 2>/dev/null || true)" != "blood $VER
   sh "$installer" --version "$VERSION"
 fi
 "$HOME/.blood/bin/blood" --version
+
+# A fresh checkout has no copy of the official packages that each package.lock names.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+for lock in "$root"/packages/*/package.lock; do
+  (cd "$(dirname "$lock")" && "$HOME/.blood/bin/blood" pkg fetch)
+done

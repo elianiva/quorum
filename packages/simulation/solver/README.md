@@ -26,8 +26,9 @@ When no solver is installed, the solve throws. There is no TypeScript fallback.
 The game loads `src/solver.wasm`, which is built, not committed. `pnpm --filter @quorum/simulation
 content` writes `src/catalog.blood` with qmc and then runs `build.sh`, which builds the module and
 copies it there. `pnpm dev`, `check`, `typecheck`, `test`, and `build` run that step first.
-`scripts/install-blood.sh` installs the pinned compiler. Two checkouts in different directories build
-the same bytes. Before you commit a change to the solver, run these:
+`scripts/install-blood.sh` installs the pinned compiler. Every clean build gives
+the same bytes. A build after an edit can inline differently, so its bytes differ but its figures do
+not. Before you commit a change to the solver, run these:
 
 ```sh
 blood check

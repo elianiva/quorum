@@ -82,6 +82,14 @@ pub fn bit_set(mask: u64, bit: u64) -> bool { (mask >> bit) & 1 == 1 }
 /// The kinds below NR.
 pub const REQUEST_KINDS_MASK: u64 = (1 << NR) - 1
 
+/// An index from the host. An engine converts to 32 bits in one step, and to 64 unsigned bits in many.
+@inline
+pub fn index_of(value: f64) -> u64 { value.to_u32().to_u64() }
+
+/// A set of bits from the host, under 2^53.
+@inline
+pub fn mask_of(value: f64) -> u64 { value.max(0.0).to_i64().to_u64() }
+
 /// Takes the lowest bit out of `mask` and returns its place. `mask` must not be 0.
 @inline(always)
 pub fn next_bit(mut mask: u64) -> u64 {

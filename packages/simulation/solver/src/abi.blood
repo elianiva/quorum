@@ -16,6 +16,9 @@ const NOT_SOLVED: i32 = -2
 struct Solver {
     designs: u64 = 0
     design: Design = Design {}
+    /// The next Design is read here, so a bad one leaves `design` as it was.
+    spare: Design = Design {}
+    compiling: Compiling = Compiling {}
     game: Game = Game {}
     nodes: Vec<Node> = []
     flags: Vec<ServerFlags> = []
@@ -75,14 +78,11 @@ pub fn bottleneck_run(handle: u64) -> i32 { std.hot.with_box_mut<Solver, i32>(ha
 
 fn Solver.redesign(mut s: Solver, node_fields: [f64], edge_fields: [f64], starts: [i32], out_edges: [i32], links: [f64], health_checked: bool, time: f64) -> i32 {
     s.solved = false
-    match move compile(node_fields, edge_fields, starts, out_edges, links) {
-        .Ok(design) => {
-            s.design = move design
-            s.designs += 1
-            s.touch(health_checked, time)
-        }
-        .Err(status) => status
-    }
+    let status = s.spare.compile(mut s.compiling, node_fields, edge_fields, starts, out_edges, links)
+    if status != solver.status.OK { return status }
+    std.mem.swap(mut s.design, mut s.spare)
+    s.designs += 1
+    s.touch(health_checked, time)
 }
 
 fn Solver.touch(mut s: Solver, health_checked: bool, time: f64) -> i32 {

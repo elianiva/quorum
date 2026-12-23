@@ -83,10 +83,9 @@ test "Users send every request kind to their load balancer" {
     nodes[NODE_FIELDS] = solver.component.LB.to_f64()
     let edge = zeros(EDGE_FIELDS)
     edge[1] = 1.0
-    let .Ok(design) = move compile(nodes, edge, [0, 1, 1], [0], []) else {
-        assert false
-        return
-    }
+    let design = Design {}
+    let compiling = Compiling {}
+    assert design.compile(mut compiling, nodes, edge, [0, 1, 1], [0], []) == solver.status.OK
     design.generation = 1
     let splits = Splits {}
     splits.reset(design)

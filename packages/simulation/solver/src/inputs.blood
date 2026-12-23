@@ -146,48 +146,48 @@ pub const SCALARS: u64 = 147
 const ROUTE_FIELDS: u64 = 4
 
 @inline
-pub fn index_or_nothing(value: f64) -> u64 { if value >= 0.0 { value.to_u64() } else { NOTHING } }
+pub fn index_or_nothing(value: f64) -> u64 { if value >= 0.0 { index_of(value) } else { NOTHING } }
 
 fn node_of(row: [f64]) -> Node {
     Node {
         blast: if row[solver.slot.BLAST] > 0.0 { row[solver.slot.BLAST] } else { 1.0 }
-        id: row[solver.slot.ID].to_u64()
-        type_code: row[solver.slot.TYPE_CODE].to_u64()
+        id: index_of(row[solver.slot.ID])
+        type_code: index_of(row[solver.slot.TYPE_CODE])
         size: row[solver.slot.SIZE]
         workers: row[solver.slot.WORKERS]
         replicas: row[solver.slot.REPLICAS]
-        runtime: row[solver.slot.RUNTIME].to_u64()
-        framework: row[solver.slot.FRAMEWORK].to_u64()
-        family: row[solver.slot.FAMILY].to_u64()
+        runtime: index_of(row[solver.slot.RUNTIME])
+        framework: index_of(row[solver.slot.FRAMEWORK])
+        family: index_of(row[solver.slot.FAMILY])
         compress: row[solver.slot.COMPRESS] != 0.0
         local_db: row[solver.slot.LOCAL_DB] != 0.0
         leak: row[solver.slot.LEAK]
         credits: row[solver.slot.CREDITS]
         concurrency: row[solver.slot.CONCURRENCY]
-        pm: row[solver.slot.PM].to_u64()
-        gogc: row[solver.slot.GOGC].to_u64()
-        collector: row[solver.slot.COLLECTOR].to_u64()
+        pm: index_of(row[solver.slot.PM])
+        gogc: index_of(row[solver.slot.GOGC])
+        collector: index_of(row[solver.slot.COLLECTOR])
         recycle: row[solver.slot.RECYCLE] != 0.0
         warm_share: row[solver.slot.WARM]
         down: row[solver.slot.DOWN] != 0.0
-        zone: row[solver.slot.ZONE].to_u64()
-        region_index: row[solver.slot.REGION].to_u64()
-        db_engine: row[solver.slot.DB_ENGINE].to_u64()
+        zone: index_of(row[solver.slot.ZONE])
+        region_index: index_of(row[solver.slot.REGION])
+        db_engine: index_of(row[solver.slot.DB_ENGINE])
         ryw: row[solver.slot.RYW] != 0.0
         materialized: row[solver.slot.MATERIALIZED] != 0.0
         shed: row[solver.slot.SHED] != 0.0
         degrade: row[solver.slot.DEGRADE] != 0.0
         sticky: row[solver.slot.STICKY] != 0.0
         fanout_on_write: row[solver.slot.FANOUT] != 0.0
-        policy: row[solver.slot.POLICY].to_u64()
-        variant: row[solver.slot.VARIANT].to_u64()
+        policy: index_of(row[solver.slot.POLICY])
+        variant: index_of(row[solver.slot.VARIANT])
         depth: row[solver.slot.DEPTH]
         shards: row[solver.slot.SHARDS]
-        shard_key: row[solver.slot.SHARD_KEY].to_u64()
-        iops: row[solver.slot.IOPS].to_u64()
-        keep: row[solver.slot.KEEP].to_u64()
-        topology: row[solver.slot.TOPOLOGY].to_u64()
-        pooler_mode: row[solver.slot.MODE].to_u64()
+        shard_key: index_of(row[solver.slot.SHARD_KEY])
+        iops: index_of(row[solver.slot.IOPS])
+        keep: index_of(row[solver.slot.KEEP])
+        topology: index_of(row[solver.slot.TOPOLOGY])
+        pooler_mode: index_of(row[solver.slot.MODE])
         synchronous: row[solver.slot.SYNC] != 0.0
         cert_until: row[solver.slot.CERT_UNTIL]
         rate_limit: row[solver.slot.RATE_LIMIT]
@@ -205,27 +205,27 @@ fn node_of(row: [f64]) -> Node {
         users_in_group: row[solver.slot.USERS_IN_GROUP]
         r2: row[solver.slot.R2] != 0.0
         archived_share: row[solver.slot.ARCHIVED]
-        search_variant: row[solver.slot.SEARCH_VARIANT].to_u64()
+        search_variant: index_of(row[solver.slot.SEARCH_VARIANT])
         search_shards: row[solver.slot.SEARCH_SHARDS]
-        heap: row[solver.slot.HEAP].to_u64()
+        heap: index_of(row[solver.slot.HEAP])
         search_replicas: row[solver.slot.SEARCH_REPLICAS]
         refresh_seconds: row[solver.slot.REFRESH]
         second_provider: row[solver.slot.SECOND_PROVIDER] != 0.0
-        gpu: row[solver.slot.GPU].to_u64()
-        gpu_model: row[solver.slot.GPU_MODEL].to_u64()
-        precision: row[solver.slot.PRECISION].to_u64()
+        gpu: index_of(row[solver.slot.GPU])
+        gpu_model: index_of(row[solver.slot.GPU_MODEL])
+        precision: index_of(row[solver.slot.PRECISION])
         batch: row[solver.slot.BATCH]
         quorum_n: row[solver.slot.QUORUM_N]
         quorum_r: row[solver.slot.QUORUM_R]
         quorum_w: row[solver.slot.QUORUM_W]
         lost_replicas: row[solver.slot.LOST]
         spread: row[solver.slot.SPREAD] != 0.0
-        cache_engine: row[solver.slot.CACHE_ENGINE].to_u64()
+        cache_engine: index_of(row[solver.slot.CACHE_ENGINE])
         ttl_seconds: row[solver.slot.TTL]
         swr: row[solver.slot.SWR] != 0.0
         early_expiry: row[solver.slot.EARLY_EXPIRY] != 0.0
         coalesce: row[solver.slot.COALESCE] != 0.0
-        cache_strategy: row[solver.slot.CACHE_STRATEGY].to_u64()
+        cache_strategy: index_of(row[solver.slot.CACHE_STRATEGY])
         split: row[solver.slot.SPLIT] != 0.0
         paranoia: row[solver.slot.PARANOIA]
         under_attack: row[solver.slot.UNDER_ATTACK] != 0.0
@@ -240,15 +240,15 @@ fn node_of(row: [f64]) -> Node {
         steal: row[solver.slot.STEAL]
         sample_rate: row[solver.slot.SAMPLE_RATE]
         cluster: index_or_nothing(row[solver.slot.CLUSTER])
-        index_type: row[solver.slot.INDEX_TYPE].to_u64()
+        index_type: index_of(row[solver.slot.INDEX_TYPE])
         stale_until: row[solver.slot.STALE_UNTIL]
-        cache_key: row[solver.slot.CACHE_KEY].to_u64()
+        cache_key: index_of(row[solver.slot.CACHE_KEY])
         presence: row[solver.slot.PRESENCE] != 0.0
         backoff: row[solver.slot.BACKOFF] != 0.0
         clustering: row[solver.slot.CLUSTERING] != 0.0
         warming: row[solver.slot.WARMING] != 0.0
         partitions: row[solver.slot.PARTITIONS]
-        acks: row[solver.slot.ACKS].to_u64()
+        acks: index_of(row[solver.slot.ACKS])
         retain: row[solver.slot.RETAIN]
         keyed: row[solver.slot.KEYED] != 0.0
         auth_edge: row[solver.slot.AUTH_EDGE] != 0.0
@@ -283,7 +283,7 @@ fn game_of(inputs: Inputs) -> Result<Game, i32> {
     for at in 0..NB { game.query[at] = inputs.query[at] }
     if inputs.scalars.len() < SCALARS { return .Ok(move game) }
     let row = inputs.scalars[0..SCALARS]
-    let incident = row[solver.slot.INCIDENT].to_u64()
+    let incident = index_of(row[solver.slot.INCIDENT])
     if incident > INCIDENT_IDS.len() { return .Err(solver.status.UNSUPPORTED) }
     if incident > 0 { game.incident = incident_named(INCIDENT_IDS[incident - 1]) }
     game.users = row[solver.slot.USERS]
@@ -294,18 +294,18 @@ fn game_of(inputs: Inputs) -> Result<Game, i32> {
     game.chaos_target = index_or_nothing(row[solver.slot.CHAOS_TARGET])
     game.sandbox = row[solver.slot.SANDBOX] != 0.0
     game.scenario_tasks = row[solver.slot.SCENARIO_TASKS] != 0.0
-    game.fixes = row[solver.slot.FIXES].to_u64()
+    game.fixes = mask_of(row[solver.slot.FIXES])
     game.data_staffed = row[solver.slot.DATA_STAFFED] != 0.0
     game.data_gb = row[solver.slot.DATA]
     game.subscriptions = row[solver.slot.SUBSCRIPTIONS]
     game.insight_perk = row[solver.slot.INSIGHT_PERK]
     game.time = row[solver.slot.TIME]
-    game.service_count = row[solver.slot.SERVICE_COUNT].to_u64()
+    game.service_count = index_of(row[solver.slot.SERVICE_COUNT])
     game.service_indexes = row[solver.slot.SERVICE_INDEXES]
     game.stage = row[solver.slot.STAGE]
-    game.venture = row[solver.slot.VENTURE].to_u64()
+    game.venture = index_of(row[solver.slot.VENTURE])
     game.deploy_share = row[solver.slot.DEPLOY_SHARE]
-    game.deploy_kinds = row[solver.slot.DEPLOY_KINDS].to_u64()
+    game.deploy_kinds = mask_of(row[solver.slot.DEPLOY_KINDS])
     game.runtime_failure = row[solver.slot.RUNTIME_FAILURE]
     game.cost_index = row[solver.slot.COST_INDEX]
     game.egress_factor = row[solver.slot.EGRESS_FACTOR]

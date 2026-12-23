@@ -92,31 +92,45 @@ pub fn Design.target(d: Design, edge: u64) -> u64 { d.edges[edge].to_node }
 pub fn Design.target_type(d: Design, edge: u64) -> u64 { d.nodes[d.edges[edge].to_node].type_code }
 
 /// Groups the edges by the Node in `keys`, in index order. NOTHING leaves an edge out.
-fn grouped(count: u64, keys: [u64]) -> Groups {
-    let starts: Vec<u64> = Vec.filled(count + 1, 0)
-    for node in keys { if node != NOTHING { starts[node + 1] += 1 } }
-    for node in 0..count { starts[node + 1] += starts[node] }
-    let items: Vec<u64> = Vec.filled(starts[count], 0)
-    if items.len() > 0 {
-        let filled = starts.clone()
-        for edge in 0..keys.len() {
-            let node = keys[edge]
-            if node != NOTHING {
-                items[filled[node]] = edge
-                filled[node] += 1
-            }
+fn Groups.fill(mut g: Groups, mut filled: Vec<u64>, count: u64, keys: [u64]) {
+    refill(mut g.starts, count + 1, 0)
+    for node in keys { if node != NOTHING { g.starts[node + 1] += 1 } }
+    for node in 0..count { g.starts[node + 1] += g.starts[node] }
+    fit(mut g.items, g.starts[count], 0)
+    if g.items.len() == 0 { return }
+    filled.clear()
+    for start in g.starts { filled.push(start) }
+    for edge in 0..keys.len() {
+        let node = keys[edge]
+        if node != NOTHING {
+            g.items[filled[node]] = edge
+            filled[node] += 1
         }
     }
-    Groups { starts: move starts, items: move items }
 }
 
-/// Reads the Design, or returns the status that says what is wrong with it.
-pub fn compile(node_fields: [f64], edge_fields: [f64], starts: [i32], out_edges: [i32], links: [f64]) -> Result<Design, i32> {
-    if node_fields.len() % NODE_FIELDS != 0 || edge_fields.len() % EDGE_FIELDS != 0 { return .Err(solver.status.SHORT_BLOCK) }
-    if links.len() % LINK_FIELDS != 0 { return .Err(solver.status.BAD_EDGE) }
+/// Storage that one compile leaves to the next.
+pub struct Compiling {
+    mirrored: Vec<u64> = []
+    callees: Vec<u64> = []
+    filled: Vec<u64> = []
+    waiting: Vec<u64> = []
+    ordered: Vec<bool> = []
+}
+
+/// Reads a Design into `d`, or returns the status that says what is wrong with it. `d` is then of
+/// no use.
+pub fn Design.compile(mut d: Design, mut c: Compiling, node_fields: [f64], edge_fields: [f64], starts: [i32], out_edges: [i32], links: [f64]) -> i32 {
+    if node_fields.len() % NODE_FIELDS != 0 || edge_fields.len() % EDGE_FIELDS != 0 { return solver.status.SHORT_BLOCK }
+    if links.len() % LINK_FIELDS != 0 { return solver.status.BAD_EDGE }
     let count = node_fields.len() / NODE_FIELDS
     let edge_count = edge_fields.len() / EDGE_FIELDS
-    let d = Design {}
+    d.nodes.clear()
+    d.edges.clear()
+    d.drawn.clear()
+    d.order.clear()
+    d.outs.starts.clear()
+    d.outs.items.clear()
     d.nodes.reserve(count)
     d.edges.reserve(edge_count)
     d.drawn.reserve(links.len() / LINK_FIELDS)
@@ -127,89 +141,89 @@ pub fn compile(node_fields: [f64], edge_fields: [f64], starts: [i32], out_edges:
         let row = node_fields[index * NODE_FIELDS..(index + 1) * NODE_FIELDS]
         let replica_without_primary = row[7] != 0.0 && row[8] == 0.0
         d.nodes.push(RouteNode {
-            type_code: row[0].to_u64()
+            type_code: index_of(row[0])
             down: row[1] != 0.0
             sticky: row[2] != 0.0
-            policy: row[3].to_u64()
+            policy: index_of(row[3])
             ttl: row[4]
             check_every: row[5]
             deep_check: row[6] != 0.0
             in_rotation: row[9] == 0.0 && !replica_without_primary
             down_at: row[10]
             restarting: row[11] != 0.0
-            serves: row[12].to_u64()
+            serves: mask_of(row[12])
             layer4: row[13] != 0.0
         })
     }
-    let mirrored: Vec<u64> = Vec.filled(edge_count, NOTHING)
+    refill(mut c.mirrored, edge_count, NOTHING)
     for index in 0..edge_count {
         let row = edge_fields[index * EDGE_FIELDS..(index + 1) * EDGE_FIELDS]
-        let from_node = row[0].to_u64()
-        let to_node = row[1].to_u64()
-        if from_node >= count || to_node >= count { return .Err(solver.status.BAD_EDGE) }
+        let from_node = index_of(row[0])
+        let to_node = index_of(row[1])
+        if from_node >= count || to_node >= count { return solver.status.BAD_EDGE }
         d.edges.push(RouteEdge {
             from_node
             to_node
-            kinds: row[2].to_u64()
-            retry: row[3].to_u64()
+            kinds: mask_of(row[2])
+            retry: index_of(row[3])
             timeout: row[4]
             open: row[5] != 0.0
             bulkhead: row[6] != 0.0
             hedge: row[7] != 0.0
             failure: row[8]
-            egress: row[9].to_u64()
+            egress: index_of(row[9])
         })
-        if d.nodes[to_node].type_code == solver.component.CDC { mirrored[index] = from_node }
+        if d.nodes[to_node].type_code == solver.component.CDC { c.mirrored[index] = from_node }
     }
     for index in 0..links.len() / LINK_FIELDS {
         let row = links[index * LINK_FIELDS..(index + 1) * LINK_FIELDS]
-        let from_node = row[0].to_u64()
-        let to_node = row[1].to_u64()
-        if from_node >= count || to_node >= count || row[2] >= edge_count.to_f64() { return .Err(solver.status.BAD_EDGE) }
+        let from_node = index_of(row[0])
+        let to_node = index_of(row[1])
+        if from_node >= count || to_node >= count || row[2] >= edge_count.to_f64() { return solver.status.BAD_EDGE }
         d.drawn.push(Drawn { from_node, to_node, edge: index_or_nothing(row[2]), breaker: row[3] != 0.0 })
     }
 
-    if starts.len() < count + 1 { return .Err(solver.status.SHORT_BLOCK) }
+    if starts.len() < count + 1 { return solver.status.SHORT_BLOCK }
     let last: u64 = 0
     for node in 0..count + 1 {
         let start = starts[node]
-        if start < 0 || start.to_u64() < last { return .Err(solver.status.BAD_EDGE) }
+        if start < 0 || start.to_u64() < last { return solver.status.BAD_EDGE }
         last = start.to_u64()
         d.outs.starts.push(last)
     }
-    if out_edges.len() < last { return .Err(solver.status.SHORT_BLOCK) }
-    let callees: Vec<u64> = Vec.filled(edge_count, NOTHING)
+    if out_edges.len() < last { return solver.status.SHORT_BLOCK }
+    refill(mut c.callees, edge_count, NOTHING)
     for index in 0..last {
         let edge = out_edges[index]
-        if edge < 0 || edge.to_u64() >= edge_count { return .Err(solver.status.BAD_EDGE) }
+        if edge < 0 || edge.to_u64() >= edge_count { return solver.status.BAD_EDGE }
         d.outs.items.push(edge.to_u64())
-        callees[edge.to_u64()] = d.target(edge.to_u64())
+        c.callees[edge.to_u64()] = d.target(edge.to_u64())
     }
-    d.ins = grouped(count, callees)
-    d.mirrors = grouped(count, mirrored)
+    d.ins.fill(mut c.filled, count, c.callees)
+    d.mirrors.fill(mut c.filled, count, c.mirrored)
 
     // Callers come before the Nodes they call. A cycle's Nodes go last, in index order.
-    let waiting: Vec<u64> = Vec.filled(count, 0)
-    for policy in d.edges { waiting[policy.to_node] += 1 }
-    for node in 0..count { if waiting[node] == 0 { d.order.push(node) } }
+    refill(mut c.waiting, count, 0)
+    for policy in d.edges { c.waiting[policy.to_node] += 1 }
+    for node in 0..count { if c.waiting[node] == 0 { d.order.push(node) } }
     let cursor: u64 = 0
-    let ordered: Vec<bool> = Vec.filled(count, false)
+    refill(mut c.ordered, count, false)
     while cursor < d.order.len() {
         let node = d.order[cursor]
         cursor += 1
-        ordered[node] = true
+        c.ordered[node] = true
         for pass in 0..2u64 {
             let first = if pass == 0 { d.outs.starts[node] } else { d.mirrors.starts[node] }
             let end = if pass == 0 { d.outs.starts[node + 1] } else { d.mirrors.starts[node + 1] }
             for at in first..end {
                 let target = d.target(if pass == 0 { d.outs.items[at] } else { d.mirrors.items[at] })
-                waiting[target] = waiting[target].wrapping_sub(1)
-                if waiting[target] == 0 { d.order.push(target) }
+                c.waiting[target] = c.waiting[target].wrapping_sub(1)
+                if c.waiting[target] == 0 { d.order.push(target) }
             }
         }
     }
-    for node in 0..count { if !ordered[node] { d.order.push(node) } }
-    .Ok(move d)
+    for node in 0..count { if !c.ordered[node] { d.order.push(node) } }
+    solver.status.OK
 }
 
 /// The calls one request becomes on `policy` when `failure` of them fail.

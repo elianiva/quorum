@@ -62,7 +62,8 @@ Node, or an unknown incident returns a code. The host never reads a figure that 
 
 `solver.ts` mirrors the scalar slots in `src/inputs.blood` and the Ledger stream in
 `src/ledger.blood`. When one side changes, change the other too. `installSolver` checks the
-scalar count and the Node row length, so a slot added on one side only fails at start.
+scalar count and the Node row length, so a slot added on one side only fails at start. The host fills
+the Game's slots in the first Node's row only, because `game_of` reads no other.
 
 ## Layout
 
@@ -93,10 +94,10 @@ Measured on an orb with 2 cores, module against module, with the Rust solver thi
 
 | What                         | Rust     | Blood    |
 | ---------------------------- | -------- | -------- |
-| Solve, 200 Nodes             | 1.52 ms  | 1.45 ms  |
-| Bottleneck search, 200 Nodes | 0.76 ms  | 0.74 ms  |
-| Design compile, 200 Nodes    | 0.024 ms | 0.035 ms |
-| Solve, a 5-Node game board   | 0.035 ms | 0.028 ms |
-| Solve, random 5 to 20 Nodes  | 0.281 ms | 0.256 ms |
+| Solve, 200 Nodes             | 1.65 ms  | 0.82 ms  |
+| Bottleneck search, 200 Nodes | 0.83 ms  | 0.40 ms  |
+| Design compile, 200 Nodes    | 0.026 ms | 0.039 ms |
+| Solve, a 5-Node game board   | 0.040 ms | 0.020 ms |
+| Solve, random 5 to 20 Nodes  | 0.272 ms | 0.155 ms |
 
 The Design compiles once per change to the board, and each Step solves.

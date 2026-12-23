@@ -11,8 +11,8 @@ Before this, the repo had three toolchains for that work: Rust for the Solver an
 models, and z3 for its proofs. Blood's own `verify` package explores a model's states inside
 `blood test`, so one pinned compiler covers all three.
 
-Every figure stayed the same. Both Solvers solved 155,175 Games from the test suites and 14,000 random
-boards: 0 of 275 million figures differed. qmc writes the same TypeScript byte for byte. Each model
+Every figure stayed the same. Both Solvers solved 155,051 Games from the test suites and 8,000 random
+boards: 0 of 257 million figures differed. qmc writes the same TypeScript byte for byte. Each model
 reaches the same number of states as before, and each bug model breaks the same rule.
 
 Before is Rust and spock, after is Blood, on an idle orb with 2 cores and 4 GB. Cold means no build
@@ -20,16 +20,20 @@ output and no compiler cache.
 
 | What                                     | Before         | After         |
 | ---------------------------------------- | -------------- | ------------- |
-| `solve`, 200 Nodes                       | 1.52 ms        | 1.45 ms       |
-| Bottleneck search, 200 Nodes             | 0.76 ms        | 0.74 ms       |
-| Design compile, 200 Nodes                | 0.024 ms       | 0.035 ms      |
-| `solver.wasm`, raw and gzipped           | 354 KB, 111 KB | 292 KB, 94 KB |
-| Solver build, cold                       | 5.9 s          | 9.0 s         |
+| `solve`, 200 Nodes                       | 1.65 ms        | 0.82 ms       |
+| Bottleneck search, 200 Nodes             | 0.83 ms        | 0.40 ms       |
+| Design compile, 200 Nodes                | 0.026 ms       | 0.039 ms      |
+| `solver.wasm`, raw and gzipped           | 354 KB, 111 KB | 294 KB, 97 KB |
+| Solver build, cold                       | 5.9 s          | 10.4 s        |
 | Solver build, one-line edit              | 5.3 s          | 4.7 s         |
 | `content`, cold                          | 24.8 s         | 20.5 s        |
 | Models, run only                         | 30.1 s         | 19.8 s        |
 | Models, cold, with the compile           | 30.1 s         | 97.6 s        |
 | `turbo run test --force`, without models | 206 s          | 143 s         |
+
+The first port was as fast as Rust. The rest came from profiles: a percentile search that needs no
+exponential and runs four at a time in SIMD lanes, one pool for the outcomes, and passes that clear
+and compare only the kinds a Node carries. The Design compile is still slower than Rust's.
 
 qmc is a dev build. A release build runs in 27 ms and the dev build in 66 ms, but the release build
 takes 45 s to compile cold and the dev build 11 s.

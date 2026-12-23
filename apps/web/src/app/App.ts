@@ -76,6 +76,12 @@ const PlayClockIn = Command.make('PlayClockIn', {}, () =>
   }),
 )
 
+/* `?prepare` skips the splash in development (docs/tooling.md). */
+const skipsSplash = (): boolean =>
+  import.meta.env.DEV &&
+  typeof location !== 'undefined' &&
+  new URLSearchParams(location.search).has('prepare')
+
 const AppModel = Schema.Struct({
   route: AppRoute,
   boot: Boot,
@@ -93,7 +99,7 @@ const App = Html.component({
     const prefs = loadPrefs()
     const next = $.set({
       route: $.props.route,
-      boot: { _tag: 'Shut' },
+      boot: { _tag: skipsSplash() ? 'Ready' : 'Shut' },
       locale: prefs.locale,
     })
     return prefs.muted

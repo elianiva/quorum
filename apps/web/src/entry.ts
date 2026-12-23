@@ -24,6 +24,12 @@ addEventListener('vite:preloadError', () => {
   location.reload()
 })
 
+/* `?prepare=new` and `?prepare=late` open a ready Company (docs/tooling.md). */
+if (import.meta.env.DEV) {
+  const prepare = new URLSearchParams(location.search).get('prepare')
+  if (prepare) await (await import('./game/prepared.ts')).prepareCompany(prepare)
+}
+
 const container = document.getElementById('root')!
 container.replaceChildren()
 

@@ -53,6 +53,21 @@ them at once add 2.5 GB.
 
 `pnpm deploy` modifies Cloudflare infrastructure. It is not part of routine verification.
 
+## Open a prepared board
+
+In a development server, `?prepare` skips the splash. It does nothing in a production build.
+
+| URL                        | Opens                                                                            |
+| -------------------------- | -------------------------------------------------------------------------------- |
+| `/company?prepare=new`     | A new Company on the Garage board                                                |
+| `/company?prepare=late`    | A funded Company on the food delivery Design, with every Research item completed |
+| `/sandbox/<id>?prepare`    | That Sandbox; `free` is the free Sandbox                                         |
+| `/challenges/<id>?prepare` | That Challenge                                                                   |
+
+Each load of a `/company` URL replaces the Company named Prepared and leaves other Companies alone.
+The late Company has a new Company's teams and services, so use it to check the board and the panels,
+not balance. `apps/web/src/game/prepared.ts` builds both Companies.
+
 ## Interface languages
 
 See [Interface languages](i18n.md) for the English/French/Chinese presentation boundary,

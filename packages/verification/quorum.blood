@@ -1,0 +1,205 @@
+// The Wide-column Store's quorums (packages/simulation/src/components/wide.rule.ts `setQuorum`,
+// solver/outcomes.blood `wide` and `server`, director.ts `startIncident` for an Instance failure),
+// next to what real leaderless replication (Cassandra, Dynamo) does with the same N, R and W.
+//
+// The code keeps N, R and W on the Node and `lost` (one replica gone, counted down by step.ts).
+// The solver refuses a read when R > N - lost and a write when W > N - lost, and calls a served
+// read stale when R + W <= N. Read your writes on an App Server drops the stale share of its
+// checkout's reads only from stores with a primary, so not from this one. Those verdicts are the
+// `read_*`, `write_refused` and `buy_stale` fields, which the conformance test reads from the Ledger.
+//
+// The rest is the real system the verdicts stand for: N replicas per key, one of them `gone` while
+// `lost`, and `latest`, the replicas that hold the latest acknowledged write. W live replicas
+// acknowledge a write, and it reaches the others later (hinted handoff, read repair). A Document
+// Store has no N, R or W in the game, so only the Wide-column Store is modelled.
+namespace models.quorum
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    pub n_max: u8 = 5
+    /// A read is fresh only when R + W > N. Off, it is the off-by-one R + W >= N.
+    pub strict_overlap: bool = true
+    /// A lost replica takes one from N before R and W are compared with it.
+    pub counts_lost: bool = true
+    /// `setQuorum` refuses R or W above N.
+    pub settings_guard: bool = true
+    /// Read your writes routes only reads of a store with a primary (outcomes.blood `leaderless_stale`).
+    pub ryw_needs_primary: bool = true
+}
+
+const NO_REPLICA: u8 = 255
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub n: u8
+    pub r: u8
+    pub w: u8
+    pub lost: bool = false
+    pub ryw: bool
+    pub read_stale: bool = false
+    pub read_refused: bool = false
+    pub write_refused: bool = false
+    pub buy_stale: bool = false
+    /// The replica that died, or `NO_REPLICA`.
+    pub gone: u8 = 255
+    /// The replicas that hold the latest acknowledged write, one bit each.
+    pub latest: u8 = 0
+    pub acked: u8 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    SetQuorum { n: u8, r: u8, w: u8, gone: u8 }
+    SetRyw(bool)
+    Lose { replica: u8 }
+    Recover
+    Write { acks: u8 }
+    Propagate { replica: u8 }
+}
+
+fn bit(replica: u8) -> u8 { 1u8 << replica }
+fn first(n: u8) -> u8 { bit(n) - 1 }
+
+/// The replicas of a key that can answer now.
+fn live(s: State) -> u8 { if s.gone == NO_REPLICA { first(s.n) } else { first(s.n) & ~bit(s.gone) } }
+
+/// The code's verdicts. The solver clamps R and W to N (flat.blood `quorum_r`, `quorum_w`).
+fn judged(m: Rules, s: State) -> State {
+    let r = std.num.min(s.r, s.n)
+    let w = std.num.min(s.w, s.n)
+    let up = if s.lost && m.counts_lost { s.n - 1 } else { s.n }
+    let overlap = if m.strict_overlap { r + w > s.n } else { r + w >= s.n }
+    let read_refused = r > up
+    let read_stale = !read_refused && !overlap
+    State {
+        read_refused
+        read_stale
+        write_refused: w > up
+        buy_stale: read_stale && (m.ryw_needs_primary || !s.ryw)
+        ..s
+    }
+}
+
+/// A read of R live replicas can miss every replica that holds the latest write.
+fn may_miss(s: State) -> bool { (live(s) & ~s.latest).popcount() >= std.num.min(s.r, s.n) }
+
+impl verify.Model<State, Act> for Rules {
+    fn init(m: Self, mut out: Vec<State>) {
+        for n in 1..=m.n_max {
+            for r in 1..=n {
+                for w in 1..=n {
+                    out.push(judged(m, State { n, r, w, ryw: false }))
+                    out.push(judged(m, State { n, r, w, ryw: true }))
+                }
+            }
+        }
+    }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        for n in 1..=m.n_max {
+            for r in 1..=m.n_max {
+                for w in 1..=m.n_max {
+                    if s.lost {
+                        for gone in 0..n { out.push(.SetQuorum { n, r, w, gone }) }
+                    } else {
+                        out.push(.SetQuorum { n, r, w, gone: NO_REPLICA })
+                    }
+                }
+            }
+        }
+        out.push(.SetRyw(true))
+        out.push(.SetRyw(false))
+        for replica in 0..s.n {
+            out.push(.Lose { replica })
+            out.push(.Propagate { replica })
+        }
+        out.push(.Recover)
+        for acks in 0..=first(s.n) { out.push(.Write { acks }) }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // wide.rule.ts `setQuorum`: N is one of QUORUM_N (1 to 5), and 1 <= R, W <= N. A replica
+            // outside the new N no longer holds the key, and a lost replica is one of the new N.
+            .SetQuorum { n, r, w, gone } => {
+                if m.settings_guard && (r > n || w > n) { return .None }
+                let latest = s.latest & first(n)
+                let acked = std.num.min(s.acked, latest.popcount())
+                .Some(judged(m, State { n, r, w, gone, latest, acked, ..s }))
+            }
+            // server.rule.ts `setRyw` on the App Servers that call the store.
+            .SetRyw(on) => .Some(judged(m, State { ryw: on, ..s }))
+            // director.ts `startIncident` 'instance' on the store: one replica of the key dies.
+            .Lose { replica } => {
+                if s.lost { return .None }
+                .Some(judged(m, State { lost: true, gone: replica, ..s }))
+            }
+            // step.ts counts `lost` down; the replica comes back without the writes it missed.
+            .Recover => {
+                if !s.lost { return .None }
+                .Some(judged(m, State { lost: false, gone: NO_REPLICA, ..s }))
+            }
+            // Users keep writing: the code serves a write it does not refuse, and W live replicas
+            // acknowledge it (a coordinator cannot get W acks from fewer live replicas).
+            .Write { acks } => {
+                let enough = acks.popcount() == std.num.min(s.w, s.n)
+                if s.write_refused || !enough || acks & ~live(s) != 0 { return .None }
+                .Some(State { latest: acks, acked: acks.popcount(), ..s })
+            }
+            // Hinted handoff or read repair copies the latest write to one more live replica.
+            .Propagate { replica } => {
+                if bit(replica) & live(s) & ~s.latest == 0 { return .None }
+                .Some(State { latest: s.latest | bit(replica), ..s })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        let caught_up = !s.read_refused && s.acked >= s.w
+        // Quorum overlap: when R + W > N every read quorum meets every write quorum, so a read the
+        // code calls fresh, after a write acknowledged at the current W, sees that write.
+        models.breaks(mut broken, !(caught_up && !s.read_stale) || !may_miss(s), "fresh_reads")
+        // A quorum forms only from live replicas: the code serves a read or a write exactly when
+        // enough replicas are alive to answer it (Cassandra's UnavailableException otherwise).
+        let up = live(s).popcount()
+        let refusals = s.read_refused == (std.num.min(s.r, s.n) > up) && s.write_refused == (std.num.min(s.w, s.n) > up)
+        models.breaks(mut broken, refusals, "refusals_match_quorum")
+        // R and W count replicas of the key: a read cannot ask more replicas than hold it.
+        models.breaks(mut broken, s.r <= s.n && s.w <= s.n, "quorum_fits")
+        // A leaderless store has no primary to send a checkout's read to, so routing cannot replace
+        // R + W > N.
+        models.breaks(mut broken, !(caught_up && !s.buy_stale) || !may_miss(s), "fresh_checkouts")
+    }
+}
+
+/// `setQuorum`, `setRyw` and the Instance failure are logged with the verdicts the solver gives
+/// after each. Writes, their propagation and the replica's return are not.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .SetQuorum { n, r, w, .. } => .{ name: "set_quorum", args: [models.json_int(n), models.json_int(r), models.json_int(w)] }
+            .SetRyw(on) => .{ name: "set_ryw", args: [models.json_bool(on)] }
+            .Lose { .. } => .{ name: "lose" }
+            .Recover => .{ name: "recover", hidden: true }
+            .Write { .. } => .{ name: "write", hidden: true }
+            .Propagate { .. } => .{ name: "propagate", hidden: true }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("n", models.json_int(s.n))
+        out.push("r", models.json_int(s.r))
+        out.push("w", models.json_int(s.w))
+        out.push("lost", models.json_bool(s.lost))
+        out.push("ryw", models.json_bool(s.ryw))
+        out.push("read_stale", models.json_bool(s.read_stale))
+        out.push("read_refused", models.json_bool(s.read_refused))
+        out.push("write_refused", models.json_bool(s.write_refused))
+        out.push("buy_stale", models.json_bool(s.buy_stale))
+        out.finish()
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {}

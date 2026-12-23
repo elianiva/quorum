@@ -1,0 +1,193 @@
+/// The names generated modules can use, where each one comes from, and the imports that bring it in.
+namespace qmc
+
+/// The names each typed emitter exports, by generated file. A test compares this table with the
+/// real output.
+pub const TYPED_EXPORTS: [(str, str); 5] = [
+    ("components", "COMPONENT_IDS ComponentId BuildGroup BUILD_GROUPS DockGroup DOCK_GROUPS DOCK_OF ComponentDef COMPONENTS TLS_TERMINATORS GLOBAL_COMPONENTS ZONE_SPANNING_COMPONENTS STANDBY_TYPES FLAT_CAPACITY COMPONENT_GLOSSARY GateValue GateDef GATES GateKey"),
+    ("eras", "EraDef SERIES_B_MIX SERIES_C_MIX TUNED_PRE_SEED_MIX TUNED_SEED_MIX TUNED_SERIES_A_MIX ERAS"),
+    ("incidents", "INCIDENT_IDS IncidentId FALLACY_IDS FallacyId FALLACY_INCIDENTS IncidentDef KIND_SURGE RUNTIME_INCIDENT_FAILURES CASCADES INCIDENTS"),
+    ("kinds", "REQUEST_KINDS RequestKind BACKEND_KINDS BackendKind DATA_KINDS DataKind"),
+    ("research", "RESEARCH_IDS ResearchId ResearchTrack RESEARCH_TRACKS ResearchDef RESEARCH_LIST RESEARCH_INSIGHT StudyShape STUDY_SHAPE_KINDS StudyShapeKind SHAPE BREADTH REGION_BREADTH FRAMEWORK_UNLOCKS"),
+]
+
+/// TypeScript's own type names and keywords, which an annotation uses without an import.
+priv const TS_TYPES: [str; 35] = [
+    "Array", "Exclude", "Extract", "NonNullable", "Omit", "Partial", "Pick", "Readonly",
+    "ReadonlyArray", "Record", "Required", "ReturnType", "any", "as", "bigint", "boolean", "const",
+    "extends", "false", "in", "infer", "keyof", "never", "null", "number", "object", "readonly",
+    "string", "symbol", "true", "typeof", "undefined", "unique",
+    "unknown", "void",
+]
+
+/// The generated module that declares each value and each type.
+pub struct Scope {
+    pub values: Map<str, str> = Map.new()
+    pub types: Map<str, str> = Map.new()
+    /// The names of `TYPED_EXPORTS`.
+    pub typed: Set<str> = Set.new()
+}
+
+pub fn Scope.new(catalog: Catalog) -> Scope {
+    let scope = Scope {}
+    for entry in TYPED_EXPORTS {
+        for name in entry.1.split(" ") {
+            // A typed module exports both a value (`COMPONENT_IDS`) and, often, the Schema const
+            // and its type under one name (`ComponentId`), so either position resolves.
+            scope.values.insert(name.clone(), entry.0.clone())
+            scope.types.insert(name.clone(), entry.0.clone())
+            scope.typed.insert(name.clone())
+        }
+    }
+    for def in catalog.defs {
+        scope.values.insert(def.export.clone(), def.module.clone())
+        if def.ids is .Some(ids) { scope.values.insert(ids.clone(), def.module.clone()) }
+        if def.id_type is .Some(id_type) {
+            scope.values.insert(id_type.clone(), def.module.clone())
+            scope.types.insert(id_type.clone(), def.module.clone())
+        }
+    }
+    for ty in catalog.type_defs { scope.types.insert(ty.name.text.clone(), "types") }
+    for id in catalog.ids {
+        scope.values.insert(id.name.text.clone(), "ids")
+        // A generated module may already export the same id as a type, such as `ComponentId`.
+        // Keep that local type so its own module does not import it from `ids.ts`.
+        if !scope.types.contains_str(id.name.text) { scope.types.insert(id.name.text.clone(), "ids") }
+    }
+    scope
+}
+
+/// Whether a type annotation may use a name.
+pub fn Scope.has_type(scope: Scope, used: TypeName) -> bool {
+    scope.types.contains_str(used.text) || (used.is_value && scope.values.contains_str(used.text))
+}
+
+/// What a module needs from another one.
+@derive(Eq)
+pub struct Need { pub from: str, pub name: str, pub ty: bool }
+
+/// Adds a need once.
+pub fn add_need(mut needs: Vec<Need>, move need: Need) {
+    if !needs.any({ n => n.from == need.from && n.name == need.name }) { needs.push(move need) }
+}
+
+/// Adds the import a value name needs in `module`, unless the module declares it.
+pub fn Scope.need_value(scope: Scope, name: str, module: str, mut needs: Vec<Need>) {
+    if scope.values.get_view_str(name) is .Some(home) && home != module {
+        add_need(mut needs, Need { from: "./$home.ts", name: name.clone(), ty: false })
+    }
+}
+
+/// Adds the import a name in a type annotation needs in `module`.
+pub fn Scope.need_type(scope: Scope, used: TypeName, module: str, mut needs: Vec<Need>) {
+    let value = if used.is_value { scope.values.lookup_str(used.text) } else { Option<str>.None }
+    let home = value ?? (scope.types.lookup_str(used.text) ?? module.clone())
+    if home != module { add_need(mut needs, Need { from: "./$home.ts", name: used.text.clone(), ty: true }) }
+}
+
+/// An identifier a type annotation uses, and whether it follows `typeof` and so names a value.
+@derive(Eq)
+pub struct TypeName { pub text: str, pub is_value: bool }
+
+pub fn type_names(ty: str) -> Vec<TypeName> {
+    let bytes: [u8] = ty
+    let names: Vec<TypeName> = []
+    let after_typeof = false
+    let i: u64 = 0
+    while i < bytes.len() {
+        let c = bytes[i]
+        if c == '\'' || c == '"' || c == '`' {
+            i = std.num.min(std.bytes.find_byte(bytes, i + 1, bytes.len(), c) + 1, bytes.len())
+            continue
+        }
+        if !is_ts_name_byte(c) || std.text.is_ascii_digit(c) {
+            i += 1
+            continue
+        }
+        let start = i
+        while i < bytes.len() && is_ts_name_byte(bytes[i]) { i += 1 }
+        let word: view str = ty[start..i]
+        if word == "typeof" {
+            after_typeof = true
+            continue
+        }
+        let before = ty[..start].trim_end()
+        let after = ty[i..].trim_start()
+        let qualified = before.ends_with(".") && !before.ends_with("...")
+        let property = after.starts_with(":") || after.starts_with("?:")
+        if !qualified && !property && !is_one_of(word, TS_TYPES) {
+            names.push(TypeName { text: word.to_owned(), is_value: after_typeof })
+        }
+        after_typeof = false
+    }
+    names
+}
+
+/// One `import` line.
+pub struct Import { pub from: str, pub names: Vec<Imported> }
+
+@derive(Eq)
+pub struct Imported { pub name: str, pub ty: bool }
+
+pub fn Import.value(from: str, name: str) -> Import {
+    Import { from: from.clone(), names: [Imported { name: name.clone(), ty: false }] }
+}
+
+pub fn Import.ty(from: str, name: str) -> Import {
+    Import { from: from.clone(), names: [Imported { name: name.clone(), ty: true }] }
+}
+
+/// A generated TypeScript file before it is written.
+pub struct Module { pub name: str, pub imports: Vec<Import> = [], pub body: str = "" }
+
+priv const TS_HEADER: str = """
+    // Generated by qmc from packages/simulation/content. Do not edit this file:
+    // change the .qm source and run `pnpm --filter @quorum/simulation content`.
+
+    """
+
+pub fn Module.render(m: Module) -> str {
+    let out = std.text.with_capacity(m.body.len() + 1024)
+    out.push(TS_HEADER)
+    for line in m.imports {
+        let types_only = line.names.all { n => n.ty }
+        out.push(if types_only { "import type { " } else { "import { " })
+        for i in 0..line.names.len() {
+            if i > 0 { out.push(", ") }
+            if line.names[i].ty && !types_only { out.push("type ") }
+            out.push(line.names[i].name)
+        }
+        out.push(" } from '${line.from}'\n")
+    }
+    out.push(m.body)
+    out
+}
+
+/// Joins the imports a module has with the ones `needs` lists, so a name is imported once. Lines
+/// keep their first-seen order; names keep theirs.
+pub fn Module.merge_imports(mut m: Module, needs: Vec<Need>) {
+    let lines = std.mem.replace(mut m.imports, [])
+    for line in lines { for n in line.names { m.import(line.from, n.name, n.ty) } }
+    for need in needs {
+        // A name the file already imports from another module, such as a type the catalog
+        // re-exports, keeps that import.
+        let elsewhere = m.imports.any { line =>
+            line.from != need.from && line.names.any { n => n.name == need.name && (n.ty || !need.ty) }
+        }
+        if !elsewhere { m.import(need.from, need.name, need.ty) }
+    }
+}
+
+/// Imports one name. A name read as a value needs a value import even when a type also uses it.
+priv fn Module.import(mut m: Module, from: str, name: str, ty: bool) {
+    let imported = Imported { name: name.clone(), ty }
+    let .Some(line) = m.imports.find_index({ line => line.from == from }) else {
+        m.imports.push(Import { from: from.clone(), names: [imported] })
+        return
+    }
+    if m.imports[line].names.find_index({ n => n.name == name }) is .Some(at) {
+        if !ty { m.imports[line].names[at].ty = false }
+    } else {
+        m.imports[line].names.push(move imported)
+    }
+}

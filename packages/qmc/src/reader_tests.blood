@@ -1,0 +1,70 @@
+namespace qmc
+
+priv fn read_clean(text: str) -> Vec<Sexp> needs { std.test.Asserts } {
+    let result = read(0, text)
+    assert result.sink.items.is_empty()
+    result.forms
+}
+
+priv fn read_codes(text: str) -> Vec<str> { [d.code.clone() for d in read(0, text).sink.items] }
+
+test "reads nested forms and round trips" {
+    let forms = read_clean("(research pooling :cost 400 :requires (a b) [x \"y z\"]) ; c\n#;(skipped) 'q")
+    let shown = ["$form" for form in forms]
+    assert shown == ["(research pooling :cost 400 :requires (a b) [x \"y z\"])", "(quote q)"]
+}
+
+test "spans point at the token" {
+    let forms = read_clean("  (a :bc)")
+    let items = forms[0].list() ?? []
+    assert items[1].span == Span.new(0, 5, 8)
+    assert forms[0].span == Span.new(0, 2, 9)
+}
+
+test "a minus sign alone is a symbol and before a digit is a number" {
+    let forms = read_clean("(- -3 ->)")
+    let items = forms[0].list() ?? []
+    assert items[0].is_symbol("-")
+    assert items[1].kind is .Num(_)
+    assert items[2].is_symbol("->")
+}
+
+test "string escapes and line joins" {
+    let forms = read_clean("\"a\\\"b\\n \\\n    c\"")
+    assert forms[0].kind == Kind.Str("a\"b\n c")
+}
+
+test "a printed string shows its hidden characters" {
+    let forms = read_clean("\"tab\\t é × \u{2028}\u{feff}\"")
+    assert "${forms[0]}" == "\"tab\\t é × \\u{2028}\\u{feff}\""
+}
+
+test "hostile text ends in one diagnostic and never a crash" {
+    assert read_codes("(a \u{c} b)") == ["bad-char"]
+    assert read_codes("(a \0 b)") == ["bad-char"]
+    assert read_codes("(a ')") == ["expected-form"]
+    assert read_codes("(a #;)") == ["expected-form"]
+    assert read_codes("(".repeat(100_000)) == ["too-deep"]
+    assert read_codes("${"'".repeat(100_000)}x") == ["too-deep"]
+    assert read_codes("${"#;".repeat(100_000)}x y") == ["expected-form"]
+    // A carriage return would end the string literal qmc writes.
+    assert read_codes("\"a\rb\"") == ["bad-char"]
+    assert read_codes("\"a\u{85}b\u{a0}c\"") == ["bad-char"]
+}
+
+test "a name holds only characters an identifier can carry" {
+    assert read_codes("(a : b)") == ["bad-name"]
+    assert read_codes("(x}y café a{b} c|d)") == ["bad-name", "bad-name", "bad-name", "bad-name"]
+    // Every name the content uses today still reads.
+    assert read_codes("(-> ... &key x? a.b * / + :id gc.pauseMs $$x a_b <= !)").is_empty()
+}
+
+test "recovers from a wrong closer and keeps reading" {
+    let sources = SourceMap { files: [] }
+    let file = sources.add("x.qm", "(a [b) (c)\n(d")
+    let result = read(file, "(a [b) (c)\n(d")
+    assert [d.code.clone() for d in result.sink.items] == ["unbalanced", "unbalanced", "unbalanced"]
+    // `(a [b)` closes the row early, then `(c)` is read inside `(a`, then `(d` and `(a` never close.
+    assert result.forms.len() == 1
+    assert result.sink.items[0].render(sources).contains("expected `]`, found `)`")
+}

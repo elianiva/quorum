@@ -1,0 +1,518 @@
+//! The App Server, Worker, and Function models.
+namespace solver
+
+const SHED_BISECTION_STEPS: u64 = 16
+const BITS_PER_BYTE: f64 = 8.0
+const MB_PER_GB: f64 = 1024.0
+const LOOP_TAIL_SHARE: f64 = 0.02
+const GC_HEAP_SHARE_BEFORE_PAUSES: f64 = 0.7
+const GC_TAIL_SHARE: f64 = 0.02
+const F64_EPSILON: f64 = 2.220446049250313e-16
+
+/// What one Node's code calls and costs for each request kind.
+pub struct Code {
+    pub calls: [[f64; 16]; 17] = [[0.0; 16]; 17]
+    pub cpu: [f64; 17] = [0.0; 17]
+}
+
+@derive(Copy)
+struct Collector {
+    present: bool = false
+    memory_factor: f64 = 1.0
+    pause_ms: f64 = 0.0
+    cpu: f64 = 0.0
+    tuning: f64 = 1.0
+}
+
+@derive(Copy)
+pub struct Priced {
+    pub base: f64
+    pub total: f64
+}
+
+@inline
+pub fn Game.is_login(g: Game, kind: u64) -> bool {
+    kind == solver.kind.LOGIN || (kind == solver.kind.BOT && g.incident == Incident.Stuffing)
+}
+
+/// The kind whose profile a request follows. Stuffing bots act like logins.
+@inline
+pub fn Game.profile_of(g: Game, kind: u64) -> u64 {
+    if kind == solver.kind.BOT && g.incident == Incident.Stuffing { solver.kind.LOGIN } else { kind }
+}
+
+@inline
+pub fn payload_of(node: Node, kind: u64, offloaded: bool) -> f64 {
+    let base: f64 = if offloaded && PROFILE_OFFLOAD[kind] > 0.0 { PROFILE_ASYNC_KB[kind] } else { PROFILE_PAYLOAD_KB[kind] }
+    base * (if node.compress && PROFILE_COMPRESSIBLE[kind] { GZIP_RATIO } else { 1.0 })
+}
+
+@inline
+pub fn transfer_ms(node: Node, kind: u64, offloaded: bool) -> f64 {
+    let payload = payload_of(node, kind, offloaded)
+    let streamed: f64 = if PROFILE_STREAM[kind] { payload.min(STREAM_KB) } else { payload }
+    (streamed * BITS_PER_BYTE) / USER_MBPS + (PROFILE_IN_KB[kind] * BITS_PER_BYTE) / USER_UP_MBPS
+}
+
+@inline
+fn hashes_on_pool(game: Game, node: Node, kind: u64, flags: ServerFlags) -> bool {
+    RUNTIME_LANGUAGE[node.runtime] == solver.language.NODE && game.has(solver.research.LIBUV_POOL) && game.is_login(kind) && !flags.delegated && !flags.worker
+}
+
+/// The speed factors in `solver.cause` order, from RUNTIME to WARMUP.
+fn speed_parts(game: Game, node: Node) -> [f64; 7] {
+    let runtime = node.runtime
+    let language = RUNTIME_LANGUAGE[runtime]
+    let warm_from = RUNTIME_WARM_FROM[runtime]
+    let collector: f64 = if language == solver.language.JAVA { COLLECTOR_SPEED[at_most(node.collector, 2)] } else { 1.0 }
+    let opcache: f64 = if language == solver.language.PHP && game.has(solver.research.OPCACHE) { 1.0 + (OPCACHE_SPEED - 1.0) * node.warm_share } else { 1.0 }
+    let yjit: f64 = if language == solver.language.RUBY && game.has(solver.research.YJIT) { YJIT_SPEED } else { 1.0 }
+    let jemalloc: f64 = if language == solver.language.RUST && game.has(solver.research.JEMALLOC) { JEMALLOC_SPEED } else { 1.0 }
+    let arm: f64 = if node.family == ARM_FAMILY { LANGUAGE_ARM_SPEED[language] } else { 1.0 }
+    let recycled: f64 = if node.recycle && RUNTIME_PERSISTENT[runtime] {
+        1.0 - (RUNTIME_STARTUP_S[runtime] + (1.0 - warm_from) * RUNTIME_WARMUP[runtime]) / RECYCLE_CYCLE_SECONDS
+    } else { 1.0 }
+    let scaled_up_cold = game.strikes(.JvmWarmup, node.id) && !node.ramped
+    let warmup = warm_from + (1.0 - warm_from) * (if scaled_up_cold { 0.0 } else { node.warm_share })
+    [RUNTIME_SPEED[runtime], collector, opcache, yjit * jemalloc, arm, recycled, warmup]
+}
+
+fn overhead_of(node: Node, kind: u64) -> f64 {
+    let runtime = node.runtime
+    let framework = node.framework
+    if FRAMEWORK_ASGI[framework] && RUNTIME_MODEL[runtime] != Concurrency.Loop { return FRAMEWORK_CPU[framework][kind] }
+    let factor = RUNTIME_OVERHEAD_FACTOR[runtime]
+    let kept = FRAMEWORK_WORKER_OVERHEAD[framework]
+    let booted: f64 = if factor != 0.0 { 1.0 + (FRAMEWORK_OVERHEAD[framework] - 1.0) * factor } else if kept >= 0.0 { kept } else { 1.0 }
+    booted * FRAMEWORK_CPU[framework][kind]
+}
+
+fn kind_speed_of(game: Game, node: Node, kind: u64) -> f64 {
+    let language = RUNTIME_LANGUAGE[node.runtime]
+    let heavy = CPU_HEAVY_MASK[kind] == 1
+    let speed: f64 = 1.0
+    if language == solver.language.PHP && game.has(solver.research.PHP_JIT) { speed *= if heavy { PHP_JIT_HEAVY } else { PHP_JIT_SPEED } }
+    if language == solver.language.ELIXIR && game.has(solver.research.NIFS) && heavy { speed *= NIF_SPEED }
+    speed
+}
+
+/// The CPU milliseconds one request costs, and the Receipt lines that lead to it.
+pub fn cpu_base(game: Game, node: Node, kind: u64, calls: [f64; 16], flags: ServerFlags, mut lines: Lines) -> Priced {
+    let parts = speed_parts(game, node)
+    let speed: f64 = 1.0
+    for part in parts { speed *= part }
+    let overhead = overhead_of(node, kind)
+    let profile = game.profile_of(kind)
+    let login = game.is_login(kind)
+    let variant = kind_speed_of(game, node, kind)
+    let delegated_login = login && flags.delegated && !flags.worker
+    let base: f64 = if delegated_login { LOGIN_DELEGATED_CPU } else { PROFILE_CPU[profile] }
+
+    let cpu: f64 = 0.0
+    if !delegated_login && PROFILE_NATIVE[profile] {
+        let hashing: f64 = if login { flags.hashing } else { 1.0 }
+        cpu = base * hashing
+        lines.times(solver.cause.HASHING, hashing)
+    } else {
+        cpu = (base * overhead) / speed
+        lines.times(solver.cause.FRAMEWORK, overhead)
+        if lines.on {
+            for cause in 0..7 { lines.times(cause, 1.0 / parts[cause]) }
+        }
+    }
+    cpu /= variant
+    lines.times(solver.cause.JIT, 1.0 / variant)
+
+    let made: f64 = 0.0
+    for count in calls { made += count }
+    let serial = made * SERIALIZE_MS * (if game.has(solver.research.BINARY_RPC) { 0.5 } else { 1.0 })
+    if flags.worker {
+        lines.plus(solver.cause.SERIALIZATION, serial)
+        lines.times(solver.cause.ASYNC, PROFILE_OFFLOAD[profile])
+        lines.times(solver.cause.SAMPLING, 1.0 + flags.sampling)
+        return Priced { base, total: (cpu + serial) * PROFILE_OFFLOAD[profile] * (1.0 + flags.sampling) }
+    }
+    if flags.offloaded {
+        cpu *= 1.0 - PROFILE_OFFLOAD[profile]
+        lines.times(solver.cause.ASYNC, 1.0 - PROFILE_OFFLOAD[profile])
+    }
+    if node.compress && PROFILE_COMPRESSIBLE[profile] {
+        cpu *= GZIP_CPU
+        lines.times(solver.cause.COMPRESSION, GZIP_CPU)
+    }
+    if flags.local {
+        let queries: f64 = 0.0
+        for at in 0..NB {
+            if calls[at] != 0.0 && QUERY_CPU_BY_BACKEND[at] >= 0.0 { queries += calls[at] * QUERY_CPU_BY_BACKEND[at] }
+        }
+        cpu += queries * LOCAL_DB_CONTENTION
+        lines.plus(solver.cause.LOCAL_DB, queries * LOCAL_DB_CONTENTION)
+    }
+    let checks = AUTHENTICATED_KINDS_MASK[kind] == 1 && !game.edge_auth && !(login && flags.delegated)
+    let auth: f64 = if checks { AUTH_CHECK_MS } else { 0.0 }
+    lines.plus(solver.cause.SERIALIZATION, serial)
+    lines.plus(solver.cause.AUTH, auth)
+    lines.times(solver.cause.SAMPLING, 1.0 + flags.sampling)
+    Priced { base, total: (cpu + serial + auth) * (1.0 + flags.sampling) }
+}
+
+fn collector_of(node: Node) -> Collector {
+    let runtime = node.runtime
+    let language = RUNTIME_LANGUAGE[runtime]
+    let pause_ms = RUNTIME_GC_PAUSE[runtime]
+    let cpu = RUNTIME_GC_CPU[runtime]
+    if pause_ms < 0.0 { return Collector {} }
+    if language == solver.language.JAVA {
+        let at = at_most(node.collector, 2)
+        return Collector { present: true, memory_factor: COLLECTOR_MEMORY[at], pause_ms: COLLECTOR_PAUSE[at], cpu }
+    }
+    if language == solver.language.GO {
+        let at: u64 = if node.gogc < 3 { node.gogc } else { 1 }
+        return Collector { present: true, memory_factor: GOGC_MEMORY[at], pause_ms, cpu: cpu * GOGC_CPU[at], tuning: 1.0 + cpu * (GOGC_CPU[at] - 1.0) }
+    }
+    Collector { present: true, pause_ms, cpu }
+}
+
+@inline
+fn wait_of(calls: [f64; 16], latency: [f64; 33]) -> f64 {
+    let sum: f64 = 0.0
+    for at in 0..NB {
+        if calls[at] != 0.0 { sum += calls[at] * latency[NR + at] }
+    }
+    sum
+}
+
+pub fn server_model(game: Game, node: Node, arriving: [f64; 33], code: Code, call_latency: [f64; 33], ctx: ServerCtx) -> Model {
+    let flags = ctx.flags
+    let runtime = node.runtime
+    let framework = node.framework
+    let language = RUNTIME_LANGUAGE[runtime]
+    let model = RUNTIME_MODEL[runtime]
+    let copies = node.replicas
+    let vcpu = vcpu_of(node.size) * ctx.boost * copies
+    let ram = ram_of(node.size, node.family) * ctx.boost * copies
+
+    let variant_factor: f64 = 1.0
+    let variant_extra: f64 = 0.0
+    if language == solver.language.RUBY && game.has(solver.research.YJIT) { variant_factor *= YJIT_MEMORY }
+    if language == solver.language.RUST && game.has(solver.research.JEMALLOC) { variant_factor *= JEMALLOC_MEMORY }
+    if language == solver.language.NODE && game.has(solver.research.WORKER_THREADS) { variant_extra += WORKER_THREADS * WORKER_THREAD_MB }
+    if language == solver.language.NODE && game.has(solver.research.LIBUV_POOL) { variant_extra += LIBUV_THREADS * LIBUV_THREAD_MB }
+    if language == solver.language.RUST && game.has(solver.research.SPAWN_BLOCKING) { variant_extra += SPAWN_BLOCKING_THREADS * SPAWN_BLOCKING_THREAD_MB }
+
+    let processes: f64 = if flags.worker {
+        if RUNTIME_POOL[runtime] { node.concurrency * copies } else { copies }
+    } else if runtime == solver.runtime.MOD_PHP {
+        APACHE_MAX_WORKERS.min(ctx.inflight.ceil() + APACHE_SPARE)
+    } else if RUNTIME_POOL[runtime] {
+        node.workers * copies
+    } else if (model == Concurrency.Threads && !RUNTIME_PARALLEL[runtime]) || runtime == solver.runtime.NODE_CLUSTER {
+        (vcpu / copies).round().max(1.0) * copies
+    } else {
+        copies
+    }
+    let slots: f64 = if flags.worker {
+        node.concurrency * ctx.boost * copies
+    } else if model == Concurrency.Loop || model == Concurrency.Green || model == Concurrency.Async {
+        std.f64.INFINITY
+    } else if model == Concurrency.Threads {
+        processes * RUNTIME_THREADS[runtime]
+    } else if runtime == solver.runtime.MOD_PHP {
+        APACHE_MAX_WORKERS * ctx.boost * copies
+    } else {
+        node.workers * ctx.boost * copies
+    }
+
+    let pm: u64 = if runtime == solver.runtime.PHP_FPM { at_most(node.pm, 2) } else { 0 }
+    let resident: f64 = if PM_SPARES[pm] < 0.0 { processes } else { processes.min((ctx.inflight.ceil() + PM_SPARES[pm]).max(1.0)) }
+    let connections = arriving[solver.kind.RT] * RT_HOLD_SECONDS
+    let connection_kb = RUNTIME_CONNECTION_KB[runtime]
+    let connection_ram: f64 = if connections > 0.0 && connection_kb >= 0.0 { (connections * connection_kb) / KB_PER_GIB } else { 0.0 }
+    let collector = collector_of(node)
+    let usable: f64 = if RUNTIME_PARALLEL[runtime] {
+        vcpu
+    } else if model == Concurrency.Process {
+        vcpu.min(processes.max(1.0))
+    } else {
+        vcpu.min(processes)
+    }
+    let throttled = node.family == BURSTABLE_FAMILY && node.credits < 1.0
+    let shared: f64 = if flags.mesh { usable * (1.0 - MESH_OVERHEAD) } else { usable }
+    let cores: f64 = if throttled { shared.min(BURST_BASELINE * vcpu) } else { shared }
+
+    let ram_used = OS_RAM * copies
+    ram_used += (resident * (RUNTIME_MEMORY_MB[runtime] * variant_factor * collector.memory_factor + FRAMEWORK_MEMORY_MB[framework])) / MB_PER_GB
+    ram_used += (resident * variant_extra) / MB_PER_GB
+    if flags.local { ram_used += LOCAL_DB_RAM + game.users * LOCAL_DB_RAM_PER_USER }
+    if RUNTIME_PERSISTENT[runtime] && !flags.worker {
+        let total_rate: f64 = 0.0
+        let offered_work: f64 = 0.0
+        for kind in 0..NR {
+            total_rate += arriving[kind]
+            offered_work += arriving[kind] * code.cpu[kind]
+        }
+        let admitted: f64 = if offered_work > 0.0 { (cores * 1000.0 / offered_work).min(1.0) } else { 1.0 }
+        ram_used += (total_rate * admitted * ACTIVE_USERS_PER_RPS * LANGUAGE_SESSION_KB[language] * collector.memory_factor) / KB_PER_GIB
+    }
+    if flags.worker { ram_used += (node.concurrency * ctx.boost * copies * WORKER_TASK_MB) / MB_PER_GB }
+    ram_used += node.leak
+    ram_used += connection_ram
+    let swapping = ram_used > ram
+    let efficiency: f64 = if swapping { (1.0 - (2.5 * (ram_used - ram)) / ram).max(0.15) } else { 1.0 }
+    let heap: f64 = if ram > 0.0 { ram_used / ram } else { 0.0 }
+    let storm = collector.present && game.strikes(.GcStorm, node.id)
+    let live: f64 = if storm { (heap + GC_STORM_HEAP).min(1.0) } else { heap }
+    let pressure: f64 = if collector.present && live > GC_HEAP_SHARE_BEFORE_PAUSES {
+        ((live - GC_HEAP_SHARE_BEFORE_PAUSES) / (1.0 - GC_HEAP_SHARE_BEFORE_PAUSES)).min(1.0)
+    } else { 0.0 }
+    let collecting: f64 = if pressure > 0.0 { 1.0 + collector.cpu * pressure } else { 1.0 }
+
+    let per_request = cores.min(1.0)
+    let kinds: [u64; 17] = [0; 17]
+    let count: u64 = 0
+    let rate: f64 = 0.0
+    let cpu: [f64; 17] = [0.0; 17]
+    let cpu_work: f64 = 0.0
+    let slower: f64 = if collecting > 1.0 { collecting } else { 1.0 }
+    for kind in 0..NR {
+        let arrives = arriving[kind]
+        if arrives > 0.0 {
+            kinds[count] = kind
+            count += 1
+            rate += arrives
+            cpu[kind] = ((code.cpu[kind] / efficiency) * collector.tuning) * slower
+            cpu_work += arrives * cpu[kind]
+        }
+    }
+    let cpu_utilization: f64 = if cores > 0.0 { cpu_work / (cores * 1000.0) } else if rate > 0.0 { NO_CAPACITY_UTILIZATION } else { 0.0 }
+    let mean_service: f64 = if rate > 0.0 { cpu_work / rate / per_request } else { 0.0 }
+    let cpu_wait = wait_for(mean_service, cpu_utilization, cores)
+
+    let fetching: f64 = if flags.worker { FETCH_MS / PREFETCH_TASKS } else { 0.0 }
+    let residence: [f64; 17] = [0.0; 17]
+    let slot_work: f64 = 0.0
+    let bytes: f64 = 0.0
+    let pooled: u64 = 0
+    let pool_rate: f64 = 0.0
+    let pool_work: f64 = 0.0
+    for index in 0..count {
+        let kind = kinds[index]
+        let profile = game.profile_of(kind)
+        let receiving: f64 = if flags.worker || PROFILE_IN_KB[profile] <= 0.0 {
+            0.0
+        } else {
+            ((PROFILE_IN_KB[profile] * 8.0) / USER_UP_MBPS) * (if flags.offloaded { 1.0 - PROFILE_OFFLOAD[profile] } else { 1.0 })
+        }
+        let waiting: f64 = if flags.local { 0.0 } else { wait_of(code.calls[kind], call_latency) + fetching }
+        let each = cpu[kind] / per_request + cpu_wait + waiting + receiving
+        residence[kind] = each
+        slot_work += arriving[kind] * each
+        if !flags.worker { bytes += arriving[kind] * payload_of(node, kind, flags.offloaded) * game.payload[kind] }
+        if hashes_on_pool(game, node, kind, flags) {
+            pooled |= 1 << kind
+            pool_rate += arriving[kind]
+            pool_work += (arriving[kind] * cpu[kind]) / per_request
+        }
+    }
+    let endless = slots == std.f64.INFINITY
+    let slot_utilization: f64 = if endless { 0.0 } else { slot_work / (slots * 1000.0) }
+    let slot_wait: f64 = if rate > 0.0 { wait_for(slot_work / rate, slot_utilization, slots) } else { 0.0 }
+    let network = network_of(node.size) * ctx.boost
+    let network_utilization = bytes / network
+    let thread_utilization: f64 = if model == Concurrency.Threads && connection_ram > 0.0 && ram > 0.0 { ram_used / ram } else { 0.0 }
+    let one: f64 = 1.0
+    let pool_threads = one.max((LIBUV_THREADS * processes.max(1.0)).min(cores))
+    let pool_utilization = pool_work / (pool_threads * 1000.0)
+    let pool_wait: f64 = if pool_rate > 0.0 { wait_for(pool_work / pool_rate, pool_utilization, pool_threads) } else { 0.0 }
+
+    let utilization = cpu_utilization.max(slot_utilization).max(network_utilization).max(thread_utilization).max(pool_utilization)
+    let share = kept_at(utilization)
+    let limit: u64 = if utilization <= 0.0 {
+        solver.limit.NONE
+    } else if throttled {
+        solver.limit.CREDITS
+    } else if swapping {
+        solver.limit.MEMORY
+    } else if network_utilization >= utilization {
+        solver.limit.NETWORK
+    } else if slot_utilization > cpu_utilization {
+        solver.limit.WORKERS
+    } else {
+        solver.limit.CPU
+    }
+
+    let spawns = RUNTIME_BLOCKING[runtime] == Blocking.Worker && language == solver.language.RUST && game.has(solver.research.SPAWN_BLOCKING)
+    let blocking: Blocking = if spawns { .None } else { RUNTIME_BLOCKING[runtime] }
+    let loop_work: f64 = 0.0
+    let loop_squares: f64 = 0.0
+    if blocking != Blocking.None {
+        let moves_heavy_work = game.has(solver.research.WORKER_THREADS) && game.fixed(solver.fix.OFF_LOOP) && (language == solver.language.NODE || (language == solver.language.PYTHON && model == Concurrency.Loop))
+        for index in 0..count {
+            let kind = kinds[index]
+            let off_loop = (kind == solver.kind.LOGIN && (bit_set(pooled, kind) || flags.delegated)) || (moves_heavy_work && CPU_HEAVY_MASK[kind] == 1)
+            if !off_loop {
+                let callback = cpu[kind] / per_request
+                loop_work += arriving[kind] * callback
+                loop_squares += arriving[kind] * callback * callback
+            }
+        }
+    }
+    let loop_block: f64 = if loop_work > 0.0 { loop_squares / loop_work } else { 0.0 }
+    let tail = Tail { p: PM_SPAWN_SHARE[pm], ms: PM_SPAWN_MS[pm] }
+    if loop_block > 0.0 {
+        tail.p = if blocking == Blocking.Worker { LOOP_TAIL_SHARE / cores.max(1.0) } else { LOOP_TAIL_SHARE }
+        tail.ms = loop_block * one.min(2.0 * cpu_utilization.min(1.0))
+    }
+    let gc_p: f64 = if pressure > 0.0 { pressure * GC_TAIL_SHARE * (if storm { GC_STORM } else { 1.0 }) } else { 0.0 }
+    if gc_p > 0.0 { tail = tail.with(gc_p, collector.pause_ms) }
+    if flags.pod { tail = tail.with(NOISY_SHARE * (0.5 + 1.5 * cpu_utilization.min(1.0)), NOISY_MS) }
+
+    let used_cores = (cpu_work * share).min(cores * 1000.0) / 1000.0
+    let unit: u64 = if network_utilization >= utilization {
+        solver.unit.NETWORK
+    } else if slot_utilization > cpu_utilization {
+        solver.unit.WORKERS
+    } else {
+        solver.unit.CPU
+    }
+    let out = Model {
+        utilization
+        share
+        capacity: if rate > 0.0 { rate / utilization.max(MIN_UTILIZATION) } else { 0.0 }
+        limit
+        tail_p: tail.p
+        tail_ms: tail.ms
+        processes: resident
+        inflight: (slot_work * share) / 1000.0
+        efficiency
+        collecting
+        work_unit: unit
+        work: [1.0; 33]
+        resources: Resources {
+            cpu_cores: .Some(Gauge { used: used_cores, total: cores })
+            ram_gb: .Some(Gauge { used: ram_used, total: ram })
+            slots: if endless { .None } else { .Some(Gauge { used: (slot_work * share) / 1000.0, total: slots }) }
+            network_kbps: .Some(Gauge { used: bytes * share, total: network })
+            credits: if node.family == BURSTABLE_FAMILY { .Some(Gauge { used: node.credits, total: BURST_BASELINE * vcpu - used_cores }) } else { .None }
+        }
+        throttled
+        swapping
+    }
+    for index in 0..count {
+        let kind = kinds[index]
+        out.service_mask |= 1 << kind
+        out.service_fixed[kind] = 2.0
+        out.service_variable[kind] = cpu[kind] / per_request + cpu_wait + slot_wait + (if bit_set(pooled, kind) { pool_wait } else { 0.0 })
+    }
+    for kind in 0..NR {
+        out.work[kind] = if unit == solver.unit.NETWORK {
+            payload_of(node, kind, flags.offloaded) * game.payload[kind]
+        } else if unit == solver.unit.WORKERS {
+            residence[kind]
+        } else {
+            cpu[kind]
+        }
+    }
+    out
+}
+
+/// The rates left when the first `dropped` kinds go and the next one keeps `fraction`.
+fn keep(arriving: [f64; 33], kinds: [u64; 17], count: u64, dropped: u64, fraction: f64) -> [f64; 33] {
+    let kept: [f64; 33] = [0.0; 33]
+    for index in dropped..count {
+        let kind = kinds[index]
+        kept[kind] = if index == dropped { arriving[kind] * fraction } else { arriving[kind] }
+    }
+    kept
+}
+
+/// A server that sheds load drops its least wanted kinds until the rest fit.
+pub fn server_model_shed(game: Game, node: Node, arriving: [f64; 33], code: Code, call_latency: [f64; 33], ctx: ServerCtx) -> Model {
+    let full = server_model(game, node, arriving, code, call_latency, ctx)
+    if full.utilization <= SHED_FROM || ctx.flags.worker { return full }
+    let degrade = node.degrade && game.has(solver.research.GRACEFUL_DEGRADATION)
+    if !degrade && !(node.shed && game.has(solver.research.LOAD_SHEDDING)) { return full }
+
+    // Kinds in the order they go: the costliest first to degrade, the least valuable first to shed.
+    let kinds: [u64; 17] = [0; 17]
+    let ranks: [f64; 17] = [0.0; 17]
+    let count: u64 = 0
+    for kind in 0..NR {
+        if arriving[kind] > 0.0 {
+            let cpu = PROFILE_CPU[game.profile_of(kind)]
+            let rank: f64 = if degrade { - cpu } else { KIND_VALUE[kind] / cpu.max(F64_EPSILON) }
+            let at = count
+            while at > 0 && ranks[at - 1] > rank {
+                kinds[at] = kinds[at - 1]
+                ranks[at] = ranks[at - 1]
+                at -= 1
+            }
+            kinds[at] = kind
+            ranks[at] = rank
+            count += 1
+        }
+    }
+    let dropped: u64 = 0
+    while dropped < count && server_model(game, node, keep(arriving, kinds, count, dropped + 1, 1.0), code, call_latency, ctx).utilization > SHED_TO {
+        dropped += 1
+    }
+    let low: f64 = 0.0
+    let high: f64 = 1.0
+    for _ in 0..SHED_BISECTION_STEPS {
+        let middle = (low + high) / 2.0
+        if server_model(game, node, keep(arriving, kinds, count, dropped, middle), code, call_latency, ctx).utilization > SHED_TO { high = middle } else { low = middle }
+    }
+    let kept = keep(arriving, kinds, count, dropped, low)
+    let out = server_model(game, node, kept, code, call_latency, ctx)
+    let total: f64 = 0.0
+    let left: f64 = 0.0
+    for index in 0..count {
+        let kind = kinds[index]
+        out.shares[kind] = kept[kind] / arriving[kind]
+        out.shares_mask |= 1 << kind
+        total += arriving[kind]
+        left += kept[kind]
+    }
+    out.share = if total > 0.0 { left / total } else { 1.0 }
+    out.capacity = full.capacity
+    out
+}
+
+pub fn serverless_model(node: Node, arriving: [f64; 33], code: Code, latency: [f64; 33], boost: f64) -> Model {
+    let out = Model { service_mask: (1 << NR) - 1 }
+    let rate: f64 = 0.0
+    let inflight: f64 = 0.0
+    for kind in 0..NR {
+        let busy = code.cpu[kind] + wait_of(code.calls[kind], latency)
+        out.service_fixed[kind] = SERVERLESS_MS
+        out.service_variable[kind] = busy
+        if arriving[kind] > 0.0 {
+            rate += arriving[kind]
+            inflight += (arriving[kind] * busy) / MS_PER_SECOND
+        }
+    }
+    let concurrency = SERVERLESS_CONCURRENCY * boost
+    let utilization: f64 = if concurrency > 0.0 { inflight / concurrency } else if rate > 0.0 { NO_CAPACITY_UTILIZATION } else { 0.0 }
+    out.utilization = utilization
+    out.share = kept_at(utilization)
+    out.capacity = if rate > 0.0 { rate / utilization.max(MIN_UTILIZATION) } else { 0.0 }
+    out.limit = if utilization <= 0.0 { solver.limit.NONE } else { solver.limit.THROUGHPUT }
+    out.tail_p = (1.0 - node.warm_share).max(1.0 / (1.0 + rate.max(0.0) * SERVERLESS_IDLE_SECONDS))
+    out.tail_ms = if node.runtime == solver.runtime.GRAAL || node.runtime == solver.runtime.NATIVE_AOT { NATIVE_COLD_MS } else { COLD_START_MS[RUNTIME_LANGUAGE[node.runtime]] }
+    let used = inflight * out.share
+    out.processes = used
+    out.inflight = used
+    out.resources.slots = .Some(Gauge { used, total: concurrency })
+    out
+}
+
+/// The Receipt of one request kind on a server. Its lines go to `lines`.
+pub fn server_receipt(game: Game, node: Node, model: Model, kind: u64, code: Code, flags: ServerFlags, mut lines: Lines) -> Priced {
+    let priced = cpu_base(game, node, kind, code.calls[kind], flags, mut lines)
+    let collecting: f64 = if model.collecting > 1.0 { model.collecting } else { 1.0 }
+    lines.times(solver.cause.NEIGHBOURS, 1.0 / (1.0 - node.steal))
+    lines.times(solver.cause.SWAPPING, 1.0 / model.efficiency)
+    lines.times(solver.cause.GC, collecting)
+    let shed = bit_set(model.shares_mask, kind) && model.shares[kind] == 0.0
+    Priced { base: priced.base, total: if shed { 0.0 } else { (code.cpu[kind] / model.efficiency) * collecting } }
+}

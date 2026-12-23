@@ -1,0 +1,654 @@
+/// Lowering: expanded forms to the typed catalog.
+///
+/// Lowering checks each form's own shape: known keys, required keys, value kinds, and units.
+/// Rules that relate entries to each other, such as references and cycles, live in `check`.
+namespace qmc
+
+priv const FORMS: [str; 23] = [
+    "tracks", "study-shapes", "research", "mix", "era", "fallacies", "incident", "kinds",
+    "build-groups", "dock-groups", "component", "def", "type", "id", "constants", "state", "table",
+    "records", "solver", "sandbox", "sandbox-themes", "sandbox-research", "design",
+]
+
+/// What one file lowers to, and the errors found on the way.
+pub struct Lower {
+    pub catalog: Catalog = Catalog {}
+    pub sink: Sink = Sink {}
+    /// The file's stem, which names the generated file its defs land in.
+    priv module: str
+}
+
+/// Lowers one file. The driver lowers files in parallel and joins them in file order.
+pub fn lower(forms: [Sexp], move module: str) -> Lower {
+    let cx = Lower { module }
+    for form in forms { cx.form(form) }
+    cx
+}
+
+/// Where a key and its value are among a form's arguments. A key that stands alone is its own
+/// value.
+@derive(Copy)
+pub struct Slot { pub key: u64, pub value: u64 }
+
+/// A form's arguments, with its `:key value` pairs found.
+pub struct Keys { pub items: [Sexp], pub slots: Vec<Slot> }
+
+/// The value of a key. When a key was given twice the last value counts; the error is reported.
+pub fn Keys.get(k: Keys, key: str) -> Option<view Sexp> {
+    let found: Option<u64> = .None
+    for slot in k.slots { if k.items[slot.key].is_keyword(key) { found = .Some(slot.value) } }
+    .Some(k.items[found?])
+}
+
+pub fn Keys.has(k: Keys, key: str) -> bool { k.get(key).is_some() }
+
+/// Finds the keys of `(head positional… :key value …)` and refuses unknown, repeated, and dangling
+/// ones. A key in `flags` may stand alone. `.None` means an error was reported.
+pub fn find_keys(form: Sexp, positional: u64, allowed: [str], flags: [str], mut sink: Sink) -> Option<Vec<Slot>> {
+    let items = form.arguments() ?? []
+    let head = form.head() ?? ""
+    if items.len() < positional || items[..positional].any({ item => item.is_key() }) {
+        sink.error("bad-form", form.span, "`$head` takes $positional argument(s) before its keys")
+        return .None
+    }
+    let slots: Vec<Slot> = []
+    let ok = true
+    let i = positional
+    while i < items.len() {
+        let span = items[i].span
+        let .Some(key) = items[i].keyword() else {
+            sink.push(
+                Diagnostic.error("expected-key", span, "expected a :key, found ${items[i].describe()}")
+                    .label("no key for this value"),
+            )
+            ok = false
+            i += 1
+            continue
+        }
+        if !is_one_of(key, allowed) {
+            let d = Diagnostic.error("unknown-key", span, "`$head` takes no `:$key`")
+            if suggest(key, allowed) is .Some(near) { d = d.help("did you mean `:$near`?") }
+            sink.push(move d)
+            ok = false
+        }
+        let last = i + 1 >= items.len()
+        if is_one_of(key, flags) && (last || items[i + 1].is_key()) {
+            slots.push(Slot { key: i, value: i })
+            i += 1
+            continue
+        }
+        if last {
+            sink.error("missing-value", span, "`:$key` needs a value")
+            return .None
+        }
+        let first: Option<Span> = .None
+        for slot in slots { if items[slot.key].is_keyword(key) { first = .Some(items[slot.key].span) } }
+        if first is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate-key", span, "`:$key` is given twice").note(first, "first given here"),
+            )
+            ok = false
+        }
+        slots.push(Slot { key: i, value: i + 1 })
+        i += 2
+    }
+    if ok { .Some(move slots) } else { .None }
+}
+
+/// Reports each required key a form leaves out.
+pub fn require_keys(form: Sexp, keys: Keys, what: str, required: [str], mut sink: Sink) {
+    let items = form.list() ?? []
+    for key in required {
+        if keys.has(key) { continue }
+        sink.push(Diagnostic.error("missing-key", items[0].span, "$what needs `:$key`").label("no :$key"))
+    }
+}
+
+// The readers below take the value of a key that may be missing, so a form can read every key
+// before it gives up. A missing key was reported by `require_keys` when the form needs it.
+
+priv fn read_name(given: Option<view Sexp>, what: str, mut sink: Sink) -> Option<Name> {
+    let form = given?
+    if form.symbol() is .Some(text) { return .Some(Name { text: text.to_owned(), span: form.span }) }
+    sink.push(
+        Diagnostic.error("expected-name", form.span, "$what is a name, found ${form.describe()}")
+            .label("expected a name"),
+    )
+    .None
+}
+
+priv fn read_names(given: Option<view Sexp>, what: str, mut sink: Sink) -> Vec<Name> {
+    let names: Vec<Name> = []
+    let .Some(form) = given else { return names }
+    if form.list().is_none() {
+        sink.error("expected-list", form.span, "$what is a list like (a b), found ${form.describe()}")
+    }
+    for item in form.list() ?? [] {
+        if read_name(.Some(item), what, mut sink) is .Some(name) { names.push(name) }
+    }
+    names
+}
+
+priv fn read_value(given: Option<view Sexp>, mut sink: Sink) -> Option<Spanned<Value>> {
+    let form = given?
+    let value: Value = match form.kind {
+        .Str(s) => .Str(s.clone())
+        .Num(n) => .Num(n)
+        .Symbol(s) => .Const(Name { text: s.clone(), span: form.span })
+        .List(items) if form.has_head("ref") && items.len() >= 3 => {
+            let path: Vec<Name> = []
+            for item in items.view_of()[1..] {
+                if read_name(.Some(item), "a ref path", mut sink) is .Some(name) { path.push(name) }
+            }
+            .Ref(move path)
+        }
+        _ => {
+            sink.error(
+                "bad-value", form.span, "expected a string, number, or (ref …), found ${form.describe()}",
+            )
+            return .None
+        }
+    }
+    .Some(Spanned { value, span: form.span })
+}
+
+priv fn read_text(form: Option<view Sexp>, what: str, mut sink: Sink) -> Option<Spanned<Value>> {
+    let text = read_value(form, mut sink)?
+    if text.value is .Num(_) | .Const(_) {
+        sink.error("expected-text", text.span, "$what is text: a string or (ref …)")
+        return .None
+    }
+    .Some(move text)
+}
+
+priv fn read_number(given: Option<view Sexp>, what: str, mut sink: Sink) -> Option<Spanned<Number>> {
+    let form = given?
+    if form.kind is .Num(n) { return .Some(Spanned { value: n, span: form.span }) }
+    sink.error("expected-number", form.span, "$what is a number, found ${form.describe()}")
+    .None
+}
+
+/// A whole number with no unit, at least `min`.
+priv fn read_count(form: Option<view Sexp>, what: str, min: u64, mut sink: Sink) -> Option<Spanned<Number>> {
+    let n = read_number(form, what, mut sink)?
+    if n.value.unit != .None {
+        sink.push(
+            Diagnostic.error("unit", n.span, "$what is a plain number, found ${n.value.unit.dimension().name()}")
+                .label("remove the unit"),
+        )
+        return .None
+    }
+    if !n.value.value.is_int() || n.value.value < Ratio.int(min) {
+        sink.error("range", n.span, "$what is a whole number of at least $min, found ${n.value}")
+        return .None
+    }
+    .Some(move n)
+}
+
+/// A number whose unit has the given dimension.
+priv fn read_measure(
+    form: Option<view Sexp>, what: str, dimension: Dimension, mut sink: Sink,
+) -> Option<Spanned<Number>> {
+    let n = read_number(form, what, mut sink)?
+    let found = n.value.unit.dimension()
+    if found != dimension {
+        sink.push(
+            Diagnostic.error("unit", n.span, "$what is ${dimension.name()}, found ${found.name()}")
+                .label("wrong unit"),
+        )
+        return .None
+    }
+    .Some(move n)
+}
+
+/// A share from 0% to 100%.
+priv fn read_share(form: Option<view Sexp>, what: str, mut sink: Sink) -> Option<Spanned<Number>> {
+    let n = read_measure(form, what, .Share, mut sink)?
+    let share = n.value.base()
+    if share.neg || share > Ratio.int(1) {
+        sink.error("range", n.span, "$what is between 0% and 100%, found ${n.value}")
+        return .None
+    }
+    .Some(move n)
+}
+
+/// A plain number of at least zero, which may be a fraction.
+priv fn read_plain(form: Option<view Sexp>, what: str, mut sink: Sink) -> Option<Spanned<Number>> {
+    let n = read_measure(form, what, .Plain, mut sink)?
+    if n.value.value.neg {
+        sink.error("range", n.span, "$what is at least 0, found ${n.value}")
+        return .None
+    }
+    .Some(move n)
+}
+
+/// A severity from 1, the worst, to 3.
+priv fn read_severity(form: Option<view Sexp>, mut sink: Sink) -> Option<Spanned<Number>> {
+    let n = read_count(form, "a severity", 1, mut sink)?
+    if n.value.value > Ratio.int(3) {
+        sink.error("range", n.span, "a severity is 1, 2, or 3")
+        return .None
+    }
+    .Some(move n)
+}
+
+/// `none` or `never`, written as a symbol in place of a value.
+priv fn is_word(given: Option<view Sexp>, word: str) -> bool { given is .Some(form) && form.is_symbol(word) }
+
+priv fn Lower.form(mut cx: Lower, form: Sexp) {
+    let items = form.list() ?? []
+    let .Some(head) = form.head() else {
+        cx.sink.push(
+            Diagnostic.error("bad-form", form.span, "expected a form like (research …), found ${form.describe()}")
+                .label("not a form"),
+        )
+        return
+    }
+    let args = items[1..]
+    match head {
+        "tracks" => for item in args { cx.track(item) }
+        "study-shapes" => for item in args { cx.shape_kind(item) }
+        "research" => if cx.research(form) is .Some(entry) { cx.catalog.research.push(entry) }
+        "mix" => cx.named_mix(form, args)
+        "era" => if cx.era(form) is .Some(entry) { cx.catalog.eras.push(entry) }
+        "kinds" => cx.kinds(form)
+        "build-groups" => for item in args {
+            if cx.group(item, false) is .Some(group) { cx.catalog.build_groups.push(group) }
+        }
+        "dock-groups" => for item in args {
+            if cx.group(item, true) is .Some(group) { cx.catalog.dock_groups.push(group) }
+        }
+        "component" => if cx.component(form) is .Some(entry) { cx.catalog.components.push(entry) }
+        "fallacies" => for item in args {
+            if read_name(.Some(item), "a fallacy", mut cx.sink) is .Some(name) { cx.catalog.fallacies.push(name) }
+        }
+        "incident" => if cx.incident(form) is .Some(entry) { cx.catalog.incidents.push(entry) }
+        "id" => if cx.id(form) is .Some(entry) { cx.catalog.ids.push(entry) }
+        "state" => if cx.state(form) is .Some(entry) { cx.catalog.states.push(entry) }
+        "def" => if lower_def(form, cx.module, mut cx.sink) is .Some(def) { cx.catalog.defs.push(def) }
+        "table" => if lower_table(form, cx.module, mut cx.sink) is .Some(def) { cx.catalog.defs.push(def) }
+        "records" => if lower_records(form, cx.module, mut cx.sink) is .Some(def) { cx.catalog.defs.push(def) }
+        "constants" => cx.catalog.defs.append_move(lower_constants(form, cx.module, mut cx.sink))
+        "type" => if lower_type(form, mut cx.sink) is .Some(ty) { cx.catalog.type_defs.push(ty) }
+        "solver" => cx.catalog.solver.append_move(lower_solver(form, mut cx.sink))
+        "sandbox" => if lower_sandbox(form, mut cx.sink) is .Some(entry) { cx.catalog.sandboxes.push(entry) }
+        "design" => if lower_design(form, mut cx.sink) is .Some(entry) { cx.catalog.designs.push(entry) }
+        "sandbox-themes" => cx.catalog.sandbox_themes.append_move(lower_themes(form, mut cx.sink))
+        "sandbox-research" => if lower_sandbox_research(form, mut cx.sink) is .Some(set) {
+            cx.catalog.sandbox_research.push(set)
+        }
+        other => {
+            let d = Diagnostic.error("unknown-form", items[0].span, "unknown form `$other`")
+                .label("not a form or a macro")
+            if suggest(other, FORMS) is .Some(near) { d = d.help("did you mean `$near`?") }
+            cx.sink.push(move d)
+        }
+    }
+}
+
+priv fn Lower.id(mut cx: Lower, form: Sexp) -> Option<IdDef> {
+    let items = form.arguments() ?? []
+    if items.len() != 2 {
+        cx.sink.push(
+            Diagnostic.error("bad-form", form.span, "write (id NAME VALUES)")
+                .help("VALUES is the name of a generated array of ids"),
+        )
+        return .None
+    }
+    let name = read_name(.Some(items[0]), "an id name", mut cx.sink)?
+    let values = read_name(.Some(items[1]), "an id value list", mut cx.sink)?
+    check_export(name, mut cx.sink)
+    check_export(values, mut cx.sink)
+    .Some(IdDef { name, values, span: form.span })
+}
+
+priv fn Lower.track(mut cx: Lower, item: Sexp) {
+    let parts = item.list() ?? []
+    if parts.len() == 2 && parts[1].kind is .Str(label) {
+        if read_name(.Some(parts[0]), "a track key", mut cx.sink) is .Some(key) {
+            cx.catalog.tracks.push(Track { key, label: label.clone() })
+        }
+        return
+    }
+    cx.sink.error("bad-form", item.span, "a track is (key \"Label\")")
+}
+
+priv fn field_type(name: str) -> Option<FieldType> {
+    match name {
+        "count" => .Some(.Count)
+        "share" => .Some(.Share)
+        "seconds" => .Some(.Seconds)
+        _ => .None
+    }
+}
+
+priv fn Lower.shape_kind(mut cx: Lower, item: Sexp) {
+    let items = item.list() ?? []
+    let .Some(name) = read_name(item_at(items, 0), "a shape kind", mut cx.sink) else {
+        cx.sink.error("bad-form", item.span, "a study shape is (kind :field type …)")
+        return
+    }
+    let fields: Vec<ShapeField> = []
+    let at: u64 = 1
+    while at < items.len() {
+        let key = items[at]
+        if at + 1 >= items.len() {
+            cx.sink.error("missing-value", key.span, "a field needs a type")
+        } else if key.keyword() is .Some(text) {
+            if field_type(items[at + 1].symbol() ?? "") is .Some(ty) {
+                fields.push(ShapeField { name: Name { text: text.to_owned(), span: key.span }, ty })
+            } else {
+                cx.sink.push(
+                    Diagnostic.error("bad-type", items[at + 1].span, "a field type is count, share, or seconds")
+                        .label("unknown type"),
+                )
+            }
+        } else {
+            cx.sink.error("expected-key", key.span, "expected :field type")
+        }
+        at += 2
+    }
+    cx.catalog.shape_kinds.push(ShapeKind { name, fields })
+}
+
+/// `(kinds :request (…) :backend (…) [:data (…)] [:external (…)])`.
+priv fn Lower.kinds(mut cx: Lower, form: Sexp) {
+    let .Some(slots) = find_keys(form, 0, ["request", "backend", "data", "external"], [], mut cx.sink) else { return }
+    let keys = Keys { items: form.arguments() ?? [], slots }
+    require_keys(form, keys, "kinds", ["request", "backend"], mut cx.sink)
+    if !keys.has("request") || !keys.has("backend") { return }
+    cx.catalog.request_kinds.append_move(read_names(keys.get("request"), "request kinds", mut cx.sink))
+    cx.catalog.backend_kinds.append_move(read_names(keys.get("backend"), "backend kinds", mut cx.sink))
+    cx.catalog.data_kinds.append_move(read_names(keys.get("data"), "data kinds", mut cx.sink))
+    cx.catalog.external_kinds.append_move(read_names(keys.get("external"), "external kinds", mut cx.sink))
+}
+
+priv fn Lower.research(mut cx: Lower, form: Sexp) -> Option<Research> {
+    let allowed: [str; 12] = [
+        "name", "track", "cost", "era", "requires", "blurb", "advice", "insight", "shape", "breadth",
+        "region-breadth", "unlocks",
+    ]
+    let slots = find_keys(form, 1, allowed, [], mut cx.sink)?
+    let keys = Keys { items: form.arguments() ?? [], slots }
+    require_keys(form, keys, "research", ["name", "track", "cost", "era", "blurb"], mut cx.sink)
+    let id = read_name(.Some(keys.items[0]), "a research id", mut cx.sink)
+    let name = read_text(keys.get("name"), "a name", mut cx.sink)
+    let track = read_name(keys.get("track"), "a track", mut cx.sink)
+    let cost = read_count(keys.get("cost"), "a cost", 1, mut cx.sink)
+    let era = read_name(keys.get("era"), "an era", mut cx.sink)
+    let blurb = read_text(keys.get("blurb"), "a blurb", mut cx.sink)
+    let advice = read_text(keys.get("advice"), "advice", mut cx.sink)
+    let prior = read_names(keys.get("requires"), "requires", mut cx.sink)
+    let insight: Option<Names> = .None
+    if keys.get("insight") is .Some(list) {
+        insight = .Some(Names { items: read_names(.Some(list), "insight", mut cx.sink), span: list.span })
+    }
+    let breadth = read_count(keys.get("breadth"), "breadth", 1, mut cx.sink)
+    let region_breadth = read_count(keys.get("region-breadth"), "region breadth", 1, mut cx.sink)
+    let shape = cx.shape(keys.get("shape"))
+    let unlocks_framework = cx.framework(keys.get("unlocks"))
+    .Some(Research {
+        id: id?, name: name?, track: track?, cost: cost?, era: era?, prior, blurb: blurb?, advice,
+        insight, shape, breadth, region_breadth, unlocks_framework, span: form.span,
+    })
+}
+
+/// `(framework id)`.
+priv fn Lower.framework(mut cx: Lower, given: Option<view Sexp>) -> Option<Name> {
+    let form = given?
+    let items = form.list() ?? []
+    if items.len() != 2 || !form.has_head("framework") {
+        cx.sink.error("bad-value", form.span, "write :unlocks (framework id)")
+        return .None
+    }
+    read_name(.Some(items[1]), "a framework", mut cx.sink)
+}
+
+priv fn Lower.shape(mut cx: Lower, given: Option<view Sexp>) -> Option<Shape> {
+    let form = given?
+    let items = form.list() ?? []
+    let .Some(kind) = read_name(item_at(items, 0), "a shape kind", mut cx.sink) else {
+        cx.sink.error("bad-value", form.span, "a shape is (kind :field value …)")
+        return .None
+    }
+    let fields: Vec<ShapeValue> = []
+    let at: u64 = 1
+    while at < items.len() {
+        let span = items[at].span
+        let text = items[at].keyword()
+        if text.is_none() || at + 1 >= items.len() {
+            cx.sink.error("expected-key", span, "expected :field value")
+            return .None
+        }
+        let name = Name { text: text?.to_owned(), span }
+        fields.push(ShapeValue { name, value: read_value(.Some(items[at + 1]), mut cx.sink)? })
+        at += 2
+    }
+    .Some(Shape { kind, fields, span: form.span })
+}
+
+priv fn Lower.named_mix(mut cx: Lower, form: Sexp, args: [Sexp]) {
+    if args.is_empty() {
+        cx.sink.error("bad-form", form.span, "write (mix NAME :kind share …)")
+        return
+    }
+    let name = read_name(.Some(args[0]), "a mix name", mut cx.sink)
+    let mix = cx.mix(args[1..], form.span)
+    if name is .Some(name) && mix is .Some(mix) {
+        cx.catalog.mixes.push(Mix { name: .Some(name.clone()), shares: mix.shares.clone(), span: mix.span })
+    }
+}
+
+/// `:kind share …` pairs.
+priv fn Lower.mix(mut cx: Lower, items: [Sexp], span: Span) -> Option<Mix> {
+    let shares: Vec<MixShare> = []
+    let ok = true
+    let at: u64 = 0
+    while at < items.len() {
+        let key = items[at]
+        if at + 1 >= items.len() || !key.is_key() {
+            cx.sink.error("expected-key", key.span, "a mix is :kind share pairs, like :page 60%")
+            ok = false
+        } else if read_share(.Some(items[at + 1]), "a mix share", mut cx.sink) is .Some(share) {
+            shares.push(MixShare { kind: Name { text: (key.keyword() ?? "").to_owned(), span: key.span }, share })
+        } else {
+            ok = false
+        }
+        at += 2
+    }
+    if ok { .Some(Mix { name: .None, shares, span }) } else { .None }
+}
+
+priv fn Lower.mix_ref(mut cx: Lower, given: Option<view Sexp>) -> Option<MixRef> {
+    let form = given?
+    match form.kind {
+        .Symbol(s) => .Some(.Named(Name { text: s.clone(), span: form.span }))
+        .List(items) => .Some(.Inline(cx.mix(items, form.span)?))
+        _ => {
+            cx.sink.error("bad-value", form.span, "a mix is a mix name or (:kind share …)")
+            .None
+        }
+    }
+}
+
+priv fn Lower.era(mut cx: Lower, form: Sexp) -> Option<Era> {
+    let allowed: [str; 15] = [
+        "name", "slo", "incident-every", "max-severity", "market", "raise-at", "grant", "dilution",
+        "growth", "apdex-target", "cost-index", "salary-index", "mix", "question", "arrivals",
+    ]
+    let slots = find_keys(form, 1, allowed, [], mut cx.sink)?
+    let keys = Keys { items: form.arguments() ?? [], slots }
+    require_keys(form, keys, "an era", allowed, mut cx.sink)
+    let id = read_name(.Some(keys.items[0]), "an era id", mut cx.sink)
+    let name = read_text(keys.get("name"), "a name", mut cx.sink)
+    let question = read_text(keys.get("question"), "a question", mut cx.sink)
+    let arrivals = read_text(keys.get("arrivals"), "the arrivals", mut cx.sink)
+    let slo = read_share(keys.get("slo"), "an SLO", mut cx.sink)
+    let dilution = read_share(keys.get("dilution"), "a dilution", mut cx.sink)
+    let growth = read_share(keys.get("growth"), "a growth rate", mut cx.sink)
+    let apdex_target = read_share(keys.get("apdex-target"), "an Apdex target", mut cx.sink)
+    let market = read_count(keys.get("market"), "a market", 1, mut cx.sink)
+    let grant = read_count(keys.get("grant"), "a grant", 0, mut cx.sink)
+    let cost_index = read_count(keys.get("cost-index"), "a cost index", 1, mut cx.sink)
+    let salary_index = read_count(keys.get("salary-index"), "a salary index", 1, mut cx.sink)
+    let max_severity = read_severity(keys.get("max-severity"), mut cx.sink)
+    let every = keys.get("incident-every")
+    let incident_every: Option<Spanned<Number>> = .None
+    if !is_word(every, "none") {
+        incident_every = read_measure(every, "an incident interval", .Time, mut cx.sink)
+    }
+    let raise = keys.get("raise-at")
+    let raise_at: Option<Spanned<Number>> = .None
+    if !is_word(raise, "never") { raise_at = read_count(raise, "a raise target", 1, mut cx.sink) }
+    let mix = cx.mix_ref(keys.get("mix"))
+    if incident_every.is_none() && !is_word(every, "none") { return .None }
+    if raise_at.is_none() && !is_word(raise, "never") { return .None }
+    .Some(Era {
+        id: id?, name: name?, slo: slo?, incident_every, max_severity: max_severity?, market: market?,
+        raise_at, raise_span: raise?.span, grant: grant?, dilution: dilution?, growth: growth?,
+        apdex_target: apdex_target?, cost_index: cost_index?, salary_index: salary_index?, mix: mix?,
+        question: question?, arrivals: arrivals?, span: form.span,
+    })
+}
+
+priv fn Lower.incident(mut cx: Lower, form: Sexp) -> Option<Incident> {
+    let allowed: [str; 11] = [
+        "name", "era", "severity", "duration", "actions", "fallacy", "cascades", "surge", "failures",
+        "cause", "prevention",
+    ]
+    let slots = find_keys(form, 1, allowed, [], mut cx.sink)?
+    let keys = Keys { items: form.arguments() ?? [], slots }
+    require_keys(
+        form, keys, "an incident", ["name", "era", "severity", "duration", "cause", "prevention"], mut cx.sink,
+    )
+    let id = read_name(.Some(keys.items[0]), "an incident id", mut cx.sink)
+    let name = read_text(keys.get("name"), "a name", mut cx.sink)
+    let cause = read_text(keys.get("cause"), "a cause", mut cx.sink)
+    let prevention = read_text(keys.get("prevention"), "a prevention", mut cx.sink)
+    let era = read_name(keys.get("era"), "an era", mut cx.sink)
+    let duration = read_measure(keys.get("duration"), "a duration", .Time, mut cx.sink)
+    let severity = cx.escalation(keys.get("severity"))
+    let actions = read_names(keys.get("actions"), "actions", mut cx.sink)
+    let fallacy = read_name(keys.get("fallacy"), "a fallacy", mut cx.sink)
+    let cascades = read_name(keys.get("cascades"), "an incident", mut cx.sink)
+    let failures = read_share(keys.get("failures"), "a failure share", mut cx.sink)
+    let surge = cx.surge(keys.get("surge"))
+    let Escalation { from, to } = severity?
+    .Some(Incident {
+        id: id?, name: name?, era: era?, severity: from, escalates_to: to, duration: duration?, actions,
+        fallacy, cascades, surge, failures, cause: cause?, prevention: prevention?, span: form.span,
+    })
+}
+
+priv struct Escalation { from: Spanned<Number>, to: Option<Spanned<Number>> }
+
+/// `:severity 3`, or `:severity (3 -> 2)` when the incident escalates.
+priv fn Lower.escalation(mut cx: Lower, given: Option<view Sexp>) -> Option<Escalation> {
+    let form = given?
+    let .Some(items) = form.list() else {
+        return .Some(Escalation { from: read_severity(.Some(form), mut cx.sink)?, to: .None })
+    }
+    if items.len() != 3 || !items[1].is_symbol("->") {
+        cx.sink.error("bad-value", form.span, "write :severity 3, or (3 -> 2) when it escalates")
+        return .None
+    }
+    let from = read_severity(.Some(items[0]), mut cx.sink)?
+    .Some(Escalation { from, to: .Some(read_severity(.Some(items[2]), mut cx.sink)?) })
+}
+
+priv fn Lower.surge(mut cx: Lower, given: Option<view Sexp>) -> Option<Surge> {
+    let form = given?
+    let items = form.list() ?? []
+    if items.len() != 2 {
+        cx.sink.error("bad-value", form.span, "write :surge (kind times)")
+        return .None
+    }
+    let kind = read_name(.Some(items[0]), "a request kind", mut cx.sink)?
+    .Some(Surge { kind, by: read_value(.Some(items[1]), mut cx.sink)? })
+}
+
+priv fn Lower.group(mut cx: Lower, item: Sexp, dock: bool) -> Option<Group> {
+    let items = item.list() ?? []
+    let labeled = items.len() >= 2 && items[1].kind is .Str(_)
+    let key: Option<Name> = if labeled { .Some(read_name(.Some(items[0]), "a group key", mut cx.sink)?) } else { .None }
+    let complete = labeled && if dock { items.len() == 4 && items[2].is_keyword("family") } else { items.len() == 2 }
+    if !complete {
+        let shape = if dock { "(key \"Label\" :family group)" } else { "(key \"Label\")" }
+        cx.sink.error("bad-form", item.span, "a group is $shape")
+        return .None
+    }
+    let family: Option<Name> = .None
+    if dock { family = .Some(read_name(.Some(items[3]), "a build group", mut cx.sink)?) }
+    .Some(Group { key: key?, label: word_of(items[1])?.to_owned(), family })
+}
+
+/// `(q-read q-write)`, `(requests)`, or `(requests except rt)`.
+priv fn Lower.kind_list(mut cx: Lower, given: Option<view Sexp>) -> Option<KindList> {
+    let form = given?
+    let .Some(items) = form.list() else {
+        cx.sink.error("expected-list", form.span, "kinds are a list like (q-read q-write)")
+        return .None
+    }
+    if !form.has_head("requests") { return .Some(.Names(read_names(.Some(form), "kinds", mut cx.sink))) }
+    if items.len() == 1 { return .Some(.Requests { except: [] }) }
+    if items.len() == 2 || !items[1].is_symbol("except") {
+        cx.sink.error("bad-value", form.span, "write (requests) or (requests except kind …)")
+        return .None
+    }
+    let except: Vec<Name> = []
+    for item in items[2..] {
+        if read_name(.Some(item), "a request kind", mut cx.sink) is .Some(name) { except.push(name) }
+    }
+    .Some(.Requests { except })
+}
+
+priv fn Lower.component(mut cx: Lower, form: Sexp) -> Option<Component> {
+    let allowed: [str; 20] = [
+        "code", "name", "product", "group", "dock", "cost", "latency", "burn", "steps", "max-out",
+        "unlock", "capacity", "flags", "accepts", "sends", "fallback", "inbound", "outbound",
+        "glossary", "blurb",
+    ]
+    let slots = find_keys(form, 1, allowed, [], mut cx.sink)?
+    let keys = Keys { items: form.arguments() ?? [], slots }
+    let required: [str; 8] = ["code", "name", "product", "blurb", "group", "dock", "cost", "latency"]
+    require_keys(form, keys, "a component", required, mut cx.sink)
+    let id = read_name(.Some(keys.items[0]), "a component id", mut cx.sink)
+    let code = read_name(keys.get("code"), "a code", mut cx.sink)
+    let name = read_text(keys.get("name"), "a name", mut cx.sink)
+    let product = read_text(keys.get("product"), "a product", mut cx.sink)
+    let blurb = read_text(keys.get("blurb"), "a blurb", mut cx.sink)
+    let group = read_name(keys.get("group"), "a build group", mut cx.sink)
+    let dock = read_name(keys.get("dock"), "a dock group", mut cx.sink)
+    let cost = read_count(keys.get("cost"), "a cost", 0, mut cx.sink)
+    let latency = read_value(keys.get("latency"), mut cx.sink)
+    let burn = read_plain(keys.get("burn"), "a burn", mut cx.sink)
+    let steps = read_count(keys.get("steps"), "steps", 1, mut cx.sink)
+    let max_out = read_count(keys.get("max-out"), "a max out", 0, mut cx.sink)
+    let unlock = read_name(keys.get("unlock"), "research", mut cx.sink)
+    let capacity: Option<Capacity> = .None
+    let capacity_span: Option<Span> = .None
+    if keys.get("capacity") is .Some(value) {
+        capacity_span = .Some(value.span)
+        if value.is_symbol("unlimited") {
+            capacity = .Some(.Unlimited)
+        } else if read_count(.Some(value), "a capacity", 1, mut cx.sink) is .Some(n) {
+            capacity = .Some(.Of(n))
+        }
+    }
+    let flags = read_names(keys.get("flags"), "flags", mut cx.sink)
+    let accepts = cx.kind_list(keys.get("accepts"))
+    let sends = cx.kind_list(keys.get("sends"))
+    let fallback = cx.kind_list(keys.get("fallback"))
+    let inbound = read_names(keys.get("inbound"), "an inbound component", mut cx.sink)
+    let outbound = read_names(keys.get("outbound"), "an outbound component", mut cx.sink)
+    // An entry that is dropped for another error does not report its glossary ids.
+    let whole = id.is_some() && code.is_some() && name.is_some() && product.is_some() && group.is_some()
+        && dock.is_some() && cost.is_some() && latency.is_some()
+    let glossary: Vec<Name> = []
+    if whole { glossary = read_names(keys.get("glossary"), "a glossary id", mut cx.sink) }
+    .Some(Component {
+        id: id?, code: code?, name: name?, product: product?, group: group?, dock: dock?, cost: cost?,
+        latency: latency?, burn, steps, max_out, unlock, capacity, capacity_span, flags, accepts, sends,
+        fallback, inbound, outbound, glossary, blurb: blurb?, span: form.span,
+    })
+}

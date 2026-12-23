@@ -1,0 +1,19 @@
+namespace models.iac
+
+priv fn broken_step_of(m: Rules) -> Option<str> {
+    models.broken_step(m, verify.spec<Rules, State, Act>(m).try_explore(.{ name: "iac" }).space)
+}
+
+test "iac: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "iac" })
+    assert space.states_len() == 159
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+test "iac: an Apply starts while a tool switch is still in flight" {
+    assert broken_step_of(Rules { switch_guard: false }) == .Some("switch_blocks_apply")
+}
+
+test "iac: a pick lands while a Mirror is applying, resets it to InSync and loses the Apply" {
+    assert broken_step_of(Rules { pick_guard: false }) == .Some("pick_waits_for_landing")
+}

@@ -1,0 +1,7 @@
+namespace models.incident
+
+test "incident: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "incident" })
+    assert space.states_len() == 54
+    assert models.broken_step(Rules {}, space) == .None
+}

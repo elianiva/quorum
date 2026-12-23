@@ -1,0 +1,26 @@
+namespace models.board_surface
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "board_surface" }).verdict)
+}
+
+priv fn inside(space: verify.Space<State, Act, verify.Exact<Rules, State>>) -> u64 {
+    let n: u64 = 0
+    for index in 0..space.states_len() {
+        if space.get_cloned(index) is .Some(s) && bounded(s) { n += 1 }
+    }
+    n
+}
+
+// The walk checks the states one step past the bound and explores none of them, so the test
+// counts the states inside the bound. Here the one state left out is at five ticks.
+test "board_surface: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "board_surface" })
+    assert inside(space) == 64
+    assert space.states_len() == 65
+}
+
+// Ticks whatever the surface is, so a board that is starting or unavailable ticks.
+test "board_surface: ignoring the surface ticks a board that is not ready" {
+    assert verdict(Rules { checks_surface: false }) == "tick_safe"
+}

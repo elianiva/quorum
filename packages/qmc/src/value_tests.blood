@@ -1,0 +1,27 @@
+namespace qmc
+
+test "numbers print as javascript prints them" {
+    assert js_number(0.1 + 0.2) == "0.30000000000000004"
+    assert js_number(1e21) == "1e+21"
+    assert js_number(123456789012345680000.0) == "123456789012345680000"
+    assert js_number(0.000001) == "0.000001"
+    assert js_number(1e-7) == "1e-7"
+    assert js_number(1.5e-9) == "1.5e-9"
+    assert js_number(-2.5) == "-2.5"
+    assert js_number(100.0) == "100"
+}
+
+test "keys follow javascript order and spreads keep the first position" {
+    let record: V = .Obj([
+        Property { key: "b", value: .Num(1.0) }, Property { key: "10", value: .Num(2.0) },
+        Property { key: "2", value: .Num(3.0) }, Property { key: "a", value: .Num(4.0) },
+    ])
+    assert record.keys() == ["2", "10", "b", "a"]
+}
+
+test "quotes keys and strings only when needed" {
+    assert ts_id_key("pooling") == "pooling"
+    assert ts_id_key("spring-boot") == "'spring-boot'"
+    assert ts_string("it's \\ ok") == "'it\\'s \\\\ ok'"
+    assert camel("more-than") == "moreThan"
+}

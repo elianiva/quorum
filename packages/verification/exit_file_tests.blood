@@ -1,0 +1,18 @@
+namespace models.exit_file
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "exit_file" }).verdict)
+}
+
+test "exit_file: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "exit_file" })
+    assert space.states_len() == 32
+}
+
+test "exit_file: a save that lands after the delete writes the Company back" {
+    assert verdict(Rules { guard: false }) == "exited_file_gone"
+}
+
+test "exit_file: an Exited Company renders the board instead of its Exit screen" {
+    assert verdict(Rules { screen: false }) == "exit_screen_shows"
+}

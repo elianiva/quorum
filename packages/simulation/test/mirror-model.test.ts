@@ -1,7 +1,7 @@
-// Drives one Mirror through random moves on the real code and checks each run against the `played`
-// model of verification/mirror.spock with `spock trace`. The Mirror copies `na` into `eu` on
-// Terraform, and `na` holds only the App Server it copies, so the Mirror manages one Node and an
-// Apply of it waits one refresh. A tick moves the clock half a minute and runs `advanceMirrors`.
+// Drives one Mirror through random moves on the real code and checks each run against
+// packages/verification/mirror.blood. The Mirror copies `na` into `eu` on Terraform, and `na` holds
+// only the App Server it copies, so the Mirror manages one Node and an Apply of it waits one
+// refresh. A tick moves the clock half a minute and runs `advanceMirrors`.
 import { Result } from 'effect'
 import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
@@ -15,7 +15,7 @@ import {
 import { preseedGame } from '../src/company.ts'
 import * as Mirrors from '../src/mirror.ts'
 import type { Game, GameNode, SyncMode } from '../src/state.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 const RUNS = 40
 const MOVES = 260
@@ -210,7 +210,7 @@ const run = (seed: number) => {
   return { lines, disagreements, stats }
 }
 
-describe('a Mirror against verification/mirror.spock', () => {
+describe('a Mirror against packages/verification/mirror.blood', () => {
   test('the played model uses the code’s delays', () => {
     expect(SYNC_POLL_MINUTES / TICK).toBe(6)
     expect(STAGE_WAIT_MINUTES / TICK).toBe(120)
@@ -223,7 +223,7 @@ describe('a Mirror against verification/mirror.spock', () => {
       const { lines, disagreements, stats } = run(seed)
       expect(disagreements, `seed ${seed}`).toEqual([])
       for (const key of Object.keys(total) as Array<keyof typeof total>) total[key] += stats[key]
-      expect(traceRefusal('mirror.spock', 'played', lines), `seed ${seed}`).toBeNull()
+      expect(traceRefusal('mirror', lines), `seed ${seed}`).toBeNull()
     }
     // The runs land Applies, rebuild a sold copy, and start automatic Applies in both modes.
     expect(total.lands).toBeGreaterThan(0)

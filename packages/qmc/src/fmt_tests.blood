@@ -1,0 +1,67 @@
+namespace qmc
+
+test "fields align and tables keep their columns" {
+    let text = """
+        ; Top.
+        (component app :code app :name "App" :blurb "x")
+
+        (table engines :key id :keep-key :type "T"
+          [id name weight]
+          [pg "PostgreSQL" 1]
+          [my "MySQL" 10])
+
+        """
+    let expected = """
+        ; Top.
+        (component app
+          :code  app
+          :name  "App"
+          :blurb "x")
+
+        (table engines
+          :key      id
+          :keep-key
+          :type     "T"
+          [id  name          weight]
+          [pg  "PostgreSQL"       1]
+          [my  "MySQL"           10])
+
+        """
+    assert format(text)? == expected
+    assert format(expected)? == expected
+}
+
+test "a record lines up its fields and a macro keeps its quote" {
+    let text = "(def X :type \"T\" (:a 1 :bb 2))\n(defmacro framework (id name &key cost)\n  `(research ,(sym \"fw-\" id) :name ,name :cost ,cost))\n"
+    let expected = "(def X\n  :type \"T\"\n  (:a  1\n   :bb 2))\n\n(defmacro framework (id name &key cost) `(research ,(sym \"fw-\" id) :name ,name :cost ,cost))\n"
+    assert format(text)? == expected
+}
+
+test "comments stay before their forms" {
+    let text = "; first\n; second\n(component app :code app)\n\n; after\n(def X 1)\n"
+    let expected = "; first\n; second\n(component app\n  :code app)\n\n; after\n(def X 1)\n"
+    assert format(text)? == expected
+}
+
+test "a comment inside a form is refused" {
+    let refused = try { format("(a ; why\n b)\n")? } catch { CannotFormat { why } => why }
+    assert refused == "comments inside a form are not supported by the formatter"
+}
+
+test "a table pads its short columns" {
+    let out = format("(table t :key id [id text] [a \"one\" ] [b \"two\" ])\n")?
+    assert out.contains("[a   \"one\"]")
+    assert out.contains("[b   \"two\"]")
+}
+
+test "a solver clause keeps its keys on one line and an entry per line" {
+    let text = "(solver (axis kind :of (a b) :count NK) (columns t :over kind (A a :default 0) (B b)))\n"
+    let expected = "(solver\n  (axis kind :of (a b) :count NK)\n  (columns t :over kind\n    (A a :default 0)\n    (B b)))\n"
+    assert format(text)? == expected
+}
+
+test "a flag keeps the header as the first row" {
+    let text = "(table t :export-solver [level cpu] [1 1] [32 2.5])\n"
+    let expected = "(table t\n  :export-solver\n  [level  cpu]\n  [    1    1]\n  [   32  2.5])\n"
+    assert format(text)? == expected
+}

@@ -28,9 +28,9 @@
   (ai-lift 1.35))
 
 (table vec-indexes
-  :key         id
-  :export-rust
-  :ids         vec-index-ids
+  :key           id
+  :export-solver
+  :ids           vec-index-ids
   [id     name     recall  queries  burn]
   [exact  "Exact"       1        1     1]
   [hnsw   "HNSW"     0.95        2     2])

@@ -1,0 +1,176 @@
+// One work item's `block` (packages/simulation/src/work-item-machine.ts: Free | Blocked |
+// Approved | Held) and what the team does with it (packages/simulation/src/work.ts):
+// `advanceTeam` takes an item only when it is `takeable` (not Held, not Blocked), blocks a Free
+// item that needs the player's answer, pays work into the item it holds, and then completes every
+// Free or Approved item whose `spent` reached `cost`. actions.ts `cancelItem` sends Held,
+// `resumeItem` sends Resumed, `approveBlock` sends Approved, and `rushItem` pays Dev Hours in.
+// `Unblocked` is declared but nothing sends it, and Later only moves `remindAt`. `cost` is COST
+// units of work (1 in the finite models, up to a bound in the bounded check), a team pays one a
+// turn, the item is assumed to be worked by a team whenever it is takeable, and an unassigned
+// cancel, which deletes the item, is outside this model.
+namespace models.work_block
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    pub cost: u8 = 1
+    /// `rushItem` refuses a Blocked or Held item. Off, the refusal is gone.
+    pub rush_guard: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Block {
+    Free
+    Blocked
+    Approved
+    Held
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub block: Block = .Free
+    pub spent: u8 = 0
+    pub rushed: u8 = 0
+    pub done: u8 = 0
+    pub assigned: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Assign
+    Block
+    Approve
+    Hold
+    Resume
+    Work
+    Rush
+    Finish
+}
+
+fn takeable(b: Block) -> bool { b == .Free || b == .Approved }
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(_m: Self, _s: State, mut out: Vec<Act>) {
+        out.push(.Assign)
+        out.push(.Block)
+        out.push(.Approve)
+        out.push(.Hold)
+        out.push(.Resume)
+        out.push(.Work)
+        out.push(.Rush)
+        out.push(.Finish)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // work.ts `advanceTeam`: a team takes a takeable item.
+            .Assign => {
+                if s.assigned || !takeable(s.block) { return .None }
+                .Some(State { assigned: true, ..s })
+            }
+            // work.ts `advanceTeam`: a Free item that needs an answer becomes Blocked before any work.
+            .Block => {
+                if !(s.block == .Free && s.spent == 0) { return .None }
+                .Some(State { block: .Blocked, ..s })
+            }
+            // actions.ts `approveBlock`.
+            .Approve => {
+                if s.block != .Blocked { return .None }
+                .Some(State { block: .Approved, ..s })
+            }
+            // actions.ts `cancelItem`: it holds an item a team has, and the team lets go of it.
+            .Hold => {
+                if !s.assigned || s.block == .Held { return .None }
+                .Some(State { block: .Held, assigned: false, ..s })
+            }
+            // actions.ts `resumeItem`.
+            .Resume => {
+                if s.block != .Held { return .None }
+                .Some(State { block: .Free, ..s })
+            }
+            // work.ts `advanceTeam`: the team pays work into the item it holds.
+            .Work => {
+                if !(s.assigned && takeable(s.block) && s.spent < m.cost) { return .None }
+                .Some(State { spent: s.spent + 1, ..s })
+            }
+            // actions.ts `rushItem`: Dev Hours pay the item.
+            .Rush => {
+                if m.rush_guard && !takeable(s.block) { return .None }
+                if s.spent >= m.cost { return .None }
+                .Some(State { spent: m.cost, rushed: 1, ..s })
+            }
+            // work.ts `advanceTeam`: every Free or Approved item at `spent = cost` is completed.
+            .Finish => {
+                if !(s.spent == m.cost && s.done == 0 && takeable(s.block)) { return .None }
+                .Some(State { done: 1, ..s })
+            }
+        }
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // A Held item is never rushed or worked.
+        if s.block == .Held && !(next.spent == s.spent && next.rushed == s.rushed) { broken.push("held_never_worked") }
+        // A Blocked item never finishes.
+        if s.block == .Blocked && next.done != s.done { broken.push("blocked_never_finishes") }
+        // Only an Approved or Free item can finish.
+        if next.done > s.done && !takeable(s.block) { broken.push("only_approved_or_free_finishes") }
+    }
+}
+
+impl models.Inductive<State> for Rules {
+    /// Strengthens the induction: work stays within the cost, and only a paid item is done. The
+    /// state's ranges (`rushed` and `done` are 0 or 1) are its field types.
+    fn inductive(m: Self, s: State) -> bool {
+        s.spent <= m.cost && s.rushed <= 1 && s.done <= 1 && (s.done != 1 || s.spent == m.cost)
+    }
+}
+
+/// Every state whose `spent` is at most `m.cost`: the domain of the bounded check.
+pub fn domain(m: Rules) -> Vec<State> {
+    let out: Vec<State> = []
+    for block in [Block.Free, Block.Blocked, Block.Approved, Block.Held] {
+        for spent in 0..=m.cost {
+            for rushed in 0u8..=1 {
+                for done in 0u8..=1 {
+                    out.push(State { block, spent, rushed, done, assigned: false })
+                    out.push(State { block, spent, rushed, done, assigned: true })
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The player's `rush`, `hold` (cancelItem on an item a team has), `resume` and `approve` are
+/// logged, and each `step` of the game is a line without an action. The team's moves inside `step`
+/// are not logged. `spent` is observed as 1 once the item is paid in full, `done` once it left the
+/// backlog; `rushed` and `assigned` are not observed (`assignments()` is computed on each read, not
+/// kept).
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Assign => .{ name: "assign", hidden: true }
+            .Block => .{ name: "block", hidden: true }
+            .Approve => .{ name: "approve" }
+            .Hold => .{ name: "hold" }
+            .Resume => .{ name: "resume" }
+            .Work => .{ name: "work", hidden: true }
+            .Rush => .{ name: "rush" }
+            .Finish => .{ name: "finish", hidden: true }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("block", models.json_variant("${s.block}"))
+        out.push("spent", models.json_int(s.spent))
+        out.push("rushed", models.json_int(s.rushed))
+        out.push("done", models.json_int(s.done))
+        out.push("assigned", models.json_bool(s.assigned))
+        out.finish()
+    }
+}

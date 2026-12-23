@@ -1,11 +1,11 @@
 # Solver
 
-The game's solve, written in Rust and compiled to `wasm32-unknown-unknown`. It takes a Game
-and returns the Ledger and the Bottleneck. The crate has no `unsafe` code and no
-dependencies.
+The game's solve, written in [Blood](https://github.com/anomalyco/blood) and compiled to
+`wasm32-unknown-unknown`. It takes a Game and returns the Ledger and the Bottleneck. It has no
+`unsafe` code and no dependencies.
 
-`packages/simulation/src/solver.ts` is the host side. It writes a Game into the solver's
-blocks and decodes the Ledger. The Simulation package names no host globals, so each host
+`packages/simulation/src/solver.ts` is the host side. It copies a Game into the
+solver's memory and decodes the Ledger. The Simulation package names no host globals, so each host
 loads the module and passes `installSolver` a function that instantiates it. A trap leaves an
 instance unusable, so the host side replaces it with a fresh one and rethrows the trap.
 
@@ -24,94 +24,79 @@ When no solver is installed, the solve throws. There is no TypeScript fallback.
 ```
 
 The game loads `src/solver.wasm`, which is built, not committed. `pnpm --filter @quorum/simulation
-content` writes `src/catalog.rs` with qmc and then runs `build.sh`, which builds the crate and copies
-the module there. `pnpm dev`, `check`, `typecheck`, `test`, and `build` run that step first.
-`rust-toolchain.toml` pins the compiler, and `rustup` installs it on the first build.
-`build.sh` also strips machine paths from the module, so every checkout builds the same
-bytes. Before you commit a change to the crate, run these and make sure each reports 0 warnings:
+content` writes `src/catalog.blood` with qmc and then runs `build.sh`, which builds the module and
+copies it there. `pnpm dev`, `check`, `typecheck`, `test`, and `build` run that step first.
+`scripts/install-blood.sh` installs the pinned compiler. Two checkouts in different directories build
+the same bytes. Before you commit a change to the solver, run these:
 
 ```sh
-cargo clippy --release --target wasm32-unknown-unknown
-cargo clippy --release --tests
-cargo test --release
+blood check
+blood test --release
 ```
 
-The Solver workflow (`.github/workflows/solver.yml`) runs when this directory, the content, or
-qmc changes. It writes `src/catalog.rs`, then runs the commands above with warnings as errors.
+The Solver workflow (`.github/workflows/solver.yml`) runs both when this directory, the content, or
+qmc changes.
 
-`test/solver-catalog.test.ts` compares the `CATALOG_HASH` in `src/catalog.rs` with the one
+`test/solver-catalog.test.ts` compares the `CATALOG_HASH` in `src/catalog.blood` with the one
 `solver.wasm` exports through `catalog_hash`, so it fails when a module left over from an older
 catalog is still in place.
 
 ## The ABI
 
-The host and the solver share named blocks in memory the solver owns. The host calls
-`reserve(block, length)`, writes through `ptr(block)`, and then calls one run function.
-Each run function returns a status code from `src/abi.rs`, and 0 means OK. A short block,
-an Edge that names a missing Node, or an unknown incident returns a code. The host never
-reads a figure that only looks right.
+`solver_open` returns a handle to one solver: its compiled Design, its last Game, and the storage
+that every solve reuses. The other functions take that handle. The host passes each list as an
+address and a length in memory it gets from `blood_alloc`. The run functions return a status code
+from `solver.status` in `src/abi.blood`, and 0 means OK. A short list, an Edge that names a missing
+Node, or an unknown incident returns a code. The host never reads a figure that only looks right.
 
-| Export                                        | What it does                                                    |
-| --------------------------------------------- | --------------------------------------------------------------- |
-| `design_set`                                  | Compiles the Design's routing tables once, and caches them      |
-| `design_touch`                                | Moves the compiled Design to a new time, with no new compile    |
-| `solve_run`                                   | Runs the pass loop and writes the Ledger and the summary blocks |
-| `bottleneck_run`                              | Runs the Bottleneck search on the last solve's Ledger           |
-| `forget_solve`                                | Drops the cached solve, so the next search solves again         |
-| `scalar_len`, `node_field_len`, `summary_len` | The block layouts, so the host can check them                   |
-| `catalog_hash`                                | The `CATALOG_HASH` the solver was built with                    |
+| Export                         | What it does                                                 |
+| ------------------------------ | ------------------------------------------------------------ |
+| `solver_open`                  | Makes a solver and returns its handle                        |
+| `design_set`                   | Compiles the Design's routing tables once, and keeps them    |
+| `design_touch`                 | Moves the compiled Design to a new time, with no new compile |
+| `solve_run`                    | Runs the pass loop and keeps the Ledger                      |
+| `ledger_len`, `ledger_take`    | The length of the last Ledger, and a copy of it              |
+| `bottleneck_run`               | Runs the Bottleneck search on the last solve                 |
+| `scalar_len`, `node_field_len` | The row layouts, so the host can check them                  |
+| `catalog_hash`                 | The `CATALOG_HASH` the solver was built with                 |
 
-`solver.ts` mirrors the block ids, the scalar slots, and the Ledger stream in
-`src/wire.rs`. When one side changes, change the other too. `installSolver` checks the
+`solver.ts` mirrors the scalar slots in `src/inputs.blood` and the Ledger stream in
+`src/ledger.blood`. When one side changes, change the other too. `installSolver` checks the
 scalar count and the Node row length, so a slot added on one side only fails at start.
 
 ## Layout
 
-| File              | Owns                                                                |
-| ----------------- | ------------------------------------------------------------------- |
-| `src/catalog.rs`  | Every catalog constant and table, generated by qmc (`packages/qmc`) |
-| `src/dist.rs`     | The outcome algebra: success, latency, and failure shares           |
-| `src/model.rs`    | The shared vocabulary: Node, Model, GameCtx, and the size tables    |
-| `src/server.rs`   | The App Server, Worker, and Function models                         |
-| `src/database.rs` | The Database, Replica, and sharding models                          |
-| `src/flat.rs`     | Every other Component's model, the cache, and the WAF               |
-| `src/routing.rs`  | The compiled Design and the routing splits                          |
-| `src/pass.rs`     | The forward pass: arriving rates per Node and kind                  |
-| `src/outcomes.rs` | The outcome tree for each Users Node and request kind               |
-| `src/ledger.rs`   | The Ledger figures                                                  |
-| `src/bill.rs`     | The bill and its cost lines                                         |
-| `src/solve.rs`    | The pass loop, the convergence test, and the Bottleneck search      |
-| `src/run.rs`      | The run functions                                                   |
-| `src/abi.rs`      | The blocks, the status codes, and the scalar row layout             |
-| `src/wire.rs`     | The Ledger stream the host decodes                                  |
+| File                 | Owns                                                                |
+| -------------------- | ------------------------------------------------------------------- |
+| `src/catalog.blood`  | Every catalog constant and table, generated by qmc (`packages/qmc`) |
+| `src/dist.blood`     | The outcome algebra: success, latency, and failure shares           |
+| `src/model.blood`    | The shared vocabulary: Node, Model, Game, and the size tables       |
+| `src/inputs.blood`   | The rows the host writes, read into Nodes and the Game              |
+| `src/server.blood`   | The App Server, Worker, and Function models                         |
+| `src/database.blood` | The Database, Replica, and sharding models                          |
+| `src/flat.blood`     | Every other Component's model, the cache, and the WAF               |
+| `src/routing.blood`  | The compiled Design and the routing splits                          |
+| `src/pass.blood`     | The forward pass: arriving rates per Node and kind                  |
+| `src/outcomes.blood` | The outcome tree for each Users Node and request kind               |
+| `src/score.blood`    | How well each request kind does, and what it earns                  |
+| `src/ledger.blood`   | The Ledger figures, and the stream the host decodes                 |
+| `src/bill.blood`     | The bill and its cost lines                                         |
+| `src/solve.blood`    | The pass loop, the convergence test, and the Bottleneck search      |
+| `src/abi.blood`      | The exported functions and the status codes                         |
 
-[`docs/research/rust-solver.md`](../../../docs/research/rust-solver.md) records the Rust patterns the crate uses and the bugs the port found.
+[`docs/research/rust-solver.md`](../../../docs/research/rust-solver.md) records the data layout, which came from an earlier solver in Rust, and the bugs that port found.
 
 ## Performance
 
-Measured on Apple Silicon in plain `node`, with no test runner. `main` is the TypeScript
-solve. The 200-Node board is the one in `src/solve.bench.ts`. Each figure is the best
-median of 3 runs that alternate between `main` and the solver.
+Measured on an orb with 2 cores, module against module, with the Rust solver this one replaced.
+[ADR 0036](../../../docs/adr/0036-blood-builds-the-solver-qmc-and-the-models.md) has the build times.
 
-| What                                | `main`  | Solver  | Speedup |
-| ----------------------------------- | ------- | ------- | ------- |
-| `solveFlow`, 200 Nodes              | 6.71 ms | 1.87 ms | 3.6×    |
-| `bottleneckOf`, 200 Nodes           | 2.03 ms | 0.32 ms | 6.3×    |
-| `solve`, 200 Nodes                  | 8.95 ms | 2.15 ms | 4.2×    |
-| One 1-second Step, 200 Nodes        | 7.41 ms | 2.57 ms | 2.9×    |
-| `previewOf`, 200 Nodes              | 169 ms  | 59 ms   | 2.8×    |
-| Every Challenge opening (32 solves) | 28.7 ms | 9.1 ms  | 3.1×    |
-| Every Challenge reference replay    | 10.2 s  | 3.8 s   | 2.7×    |
+| What                         | Rust     | Blood    |
+| ---------------------------- | -------- | -------- |
+| Solve, 200 Nodes             | 1.52 ms  | 1.45 ms  |
+| Bottleneck search, 200 Nodes | 0.76 ms  | 0.74 ms  |
+| Design compile, 200 Nodes    | 0.024 ms | 0.035 ms |
+| Solve, a 5-Node game board   | 0.035 ms | 0.028 ms |
+| Solve, random 5 to 20 Nodes  | 0.281 ms | 0.256 ms |
 
-Over 300 `solve` calls on the 200-Node board, `--trace-gc` counts 184 scavenges and 7
-mark-compacts on `main`, and 8 scavenges and 2 mark-compacts on the solver.
-
-The solver itself is about 63% of a 200-Node `solveFlow`. The rest is the host:
-`writeGame` writes the scalar rows (19%), `readLedger` decodes the Ledger (12%), and
-`writeDesign` writes the Design (5%).
-
-A decoded Ledger holds the same figures as before, but takes about 10% more heap: 662 KB
-against 602 KB for the 200-Node board.
-
-Before the TypeScript solve was deleted, a shadow run solved every Game in every test
-suite with both implementations: 61,999 solves, and every figure was identical.
+The Design compiles once per change to the board, and each Step solves.

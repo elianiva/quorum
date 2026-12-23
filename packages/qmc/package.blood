@@ -1,0 +1,6 @@
+/// Compiles Quorum's content files (.qm) into the Simulation's catalog.
+Package {
+    name: "qmc"
+    entry: "qmc.main"
+    deps: [Dep { name: "uint", source: .Blood, caps: [] }]
+}

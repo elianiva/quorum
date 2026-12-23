@@ -1,0 +1,75 @@
+namespace models.cache
+
+priv fn herd(m: HerdRules) -> verify.Explored<Herd, HerdAct, verify.Exact<HerdRules, Herd>> {
+    verify.spec<HerdRules, Herd, HerdAct>(m).try_explore(.{ name: "herd" })
+}
+
+priv fn rates(m: RatesRules) -> str {
+    models.verdict_name(verify.spec<RatesRules, Rates, RatesAct>(m).try_explore(.{ name: "rates" }).verdict)
+}
+
+priv fn board(m: Rules) -> verify.Explored<Board, BoardAct, verify.Exact<Rules, Board>> {
+    verify.spec<Rules, Board, BoardAct>(m).try_explore(.{ name: "cache" })
+}
+
+// The walk has no symmetry reduction, so the three readers give 35 states.
+test "cache: coalescing lets one call through for a cold Cache" {
+    let explored = herd(HerdRules {})
+    assert models.verdict_name(explored.verdict) == "proved"
+    assert explored.space.states_len() == 35
+}
+
+test "cache: stale-while-revalidate serves an expired key with one call and no wait" {
+    let explored = herd(HerdRules { coalesce: false, swr: true })
+    assert models.verdict_name(explored.verdict) == "proved"
+    assert explored.space.states_len() == 35
+}
+
+test "cache: with no guard every reader of an expired hot key calls the origin" {
+    assert models.verdict_name(herd(HerdRules { coalesce: false, one_call: true }).verdict) == "at_most_one_call"
+}
+
+// Deliberate (see the header), so not a finding.
+test "cache: the game's coalescing does not merge the misses of an expired key" {
+    assert models.verdict_name(herd(HerdRules { one_call: true }).verdict) == "at_most_one_call"
+}
+
+test "cache: coalescing that does not make a reader wait lets every miss through" {
+    assert models.verdict_name(herd(HerdRules { join_guard: false }).verdict) == "coalesced_one_call"
+}
+
+test "cache: stale-while-revalidate that does not serve stale makes readers wait" {
+    assert models.verdict_name(herd(HerdRules { coalesce: false, swr: true, stale_guard: false }).verdict) == "swr_never_waits"
+}
+
+test "cache: the solver's rates keep every rule" {
+    let space = verify.spec<RatesRules, Rates, RatesAct>(RatesRules {}).explore(.{ name: "rates" })
+    assert space.states_len() == 96
+}
+
+test "cache: a COALESCED of 100% makes coalescing do nothing" {
+    assert rates(RatesRules { coalesced: 100 }) == "coalesce_cuts_cold"
+}
+
+test "cache: stale-while-revalidate that only lifts the TTL like early expiry still misses" {
+    assert rates(RatesRules { swr_full: false }) == "swr_hides_expiry"
+}
+
+test "cache: the code keeps every rule" {
+    let space = verify.spec<Rules, Board, BoardAct>(Rules {}).explore(.{ name: "cache" })
+    assert space.states_len() == 8_256
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+test "cache: without the engine guard Memcached runs write-behind" {
+    assert models.verdict_name(board(Rules { engine_guard: false }).verdict) == "memcached_never_write_behind"
+}
+
+test "cache: without the strategy guard Memcached runs write-behind" {
+    assert models.verdict_name(board(Rules { strategy_guard: false }).verdict) == "memcached_never_write_behind"
+}
+
+test "cache: a Cache that comes back with the warm it had breaks the cold comeback" {
+    let m = Rules { comeback_guard: false }
+    assert models.broken_step(m, board(m).space) == .Some("comes_back_cold")
+}

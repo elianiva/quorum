@@ -1,0 +1,118 @@
+// `Game.iac` (packages/simulation/src/state.ts: `Iac = NotChosen | Chosen { tool, until, sync }`)
+// as packages/simulation/src/mirror.ts moves it. `pickIacTool` goes from NotChosen to Chosen, and
+// a switch sets `until = time + IAC_SWITCH_MINUTES` and resets every Mirror's sync to InSync.
+// `setSyncMode` needs a tool already chosen (and the `gitops` Research for a mode; the model
+// assumes the player has it). `switchLeft` is `max(0, until - time)`. `applyRefusal` is the gate
+// in front of `applyMirror` and `advanceMirrors`: no tool, a switch in flight, an Apply landing,
+// unread drift and the price all refuse.
+// The plan itself, the drift, the cash and the price are outside this model; `land` is
+// `advanceMirrors` landing an Apply whose `readyAt` has passed. `sync` is None for no sync mode.
+namespace models.iac
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// An Apply waits for `switchLeft` to reach 0.
+    pub switch_guard: bool = true
+    /// `pickIacTool` refuses while any Mirror is Applying. Off lets a pick reset the Mirror to
+    /// InSync and lose the Apply.
+    pub pick_guard: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Tool { Terraform, Pulumi }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Sync { None, All, Staged }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Mirror { InSync, Applying }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub chosen: bool = false
+    pub tool: Tool = .Terraform
+    pub until: u8 = 0
+    pub time: u8 = 0
+    pub sync: Sync = .None
+    pub mirror: Mirror = .InSync
+    pub ready_at: u8 = 0
+    pub applies: u8 = 0
+    pub picks: u8 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Pick { t: Tool }
+    SetMode { m: Sync }
+    Tick
+    Apply
+    Land
+}
+
+/// mirror.ts `switchLeft`: whether minutes are left on a tool switch (IAC_SWITCH_MINUTES is a
+/// calendar day).
+priv fn switching(s: State) -> bool { s.chosen && s.until > s.time }
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(_m: Self, s: State, mut out: Vec<Act>) {
+        // The constraint: states past it are checked, not explored.
+        if s.applies > 2 || s.picks > 2 { return }
+        out.push(.Pick { t: .Terraform })
+        out.push(.Pick { t: .Pulumi })
+        out.push(.SetMode { m: .None })
+        out.push(.SetMode { m: .All })
+        out.push(.SetMode { m: .Staged })
+        out.push(.Tick)
+        out.push(.Apply)
+        out.push(.Land)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // mirror.ts `pickIacTool`: the tool is refused while a switch is in flight or a Mirror
+            // is applying, a switch starts the clock, and every Mirror drops its sync state.
+            .Pick { t } => {
+                if (s.chosen && s.tool == t) || switching(s) { return .None }
+                if (m.pick_guard && s.mirror == .Applying) || s.picks >= 2 { return .None }
+                let until = if s.chosen { s.time + 2 } else { s.time }
+                .Some(State { chosen: true, tool: t, until, mirror: .InSync, picks: s.picks + 1, ..s })
+            }
+            // mirror.ts `setSyncMode`: refused until a tool is chosen.
+            .SetMode { m: sync } => if s.chosen { .Some(State { sync, ..s }) } else { .None }
+            // The clock.
+            .Tick => if s.time < 2 { .Some(State { time: s.time + 1, ..s }) } else { .None }
+            // mirror.ts `applyRefusal` then `applyMirror`: an Apply starts only with a tool, no
+            // switch in flight and no Apply already landing.
+            .Apply => {
+                if !s.chosen || (m.switch_guard && switching(s)) { return .None }
+                if s.mirror == .Applying || s.applies >= 2 { return .None }
+                .Some(State { mirror: .Applying, ready_at: s.time + 2, applies: s.applies + 1, ..s })
+            }
+            // mirror.ts `advanceMirrors`: an Apply lands once its time has passed.
+            .Land => {
+                if s.mirror != .Applying || s.time < s.ready_at { return .None }
+                .Some(State { mirror: .InSync, ..s })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // A sync mode can only be set after a tool is chosen.
+        models.breaks(mut broken, s.sync == .None || s.chosen, "sync_needs_tool")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        let applied = next.applies > s.applies
+        // A tool switch blocks Apply until its switch time passes.
+        if applied && s.until > s.time { broken.push("switch_blocks_apply") }
+        // A Mirror cannot apply while a previous Apply is landing.
+        if applied && s.mirror == .Applying { broken.push("no_apply_while_landing") }
+        // A tool pick waits while a Mirror is landing an Apply.
+        if next.picks > s.picks && s.mirror == .Applying { broken.push("pick_waits_for_landing") }
+    }
+}

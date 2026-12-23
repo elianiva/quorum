@@ -1,0 +1,346 @@
+//! The outcome algebra: the success, latency, and failure shares of one call.
+namespace solver.fault
+
+pub const STRANDED: u64 = 0
+pub const DROPPED: u64 = 1
+pub const REFUSED: u64 = 2
+pub const DOWN: u64 = 3
+pub const STALE: u64 = 4
+pub const OOM: u64 = 5
+pub const TIMEOUT: u64 = 6
+pub const CRASH: u64 = 7
+pub const BLOCKED: u64 = 8
+pub const UPSTREAM: u64 = 9
+pub const THROTTLED: u64 = 10
+pub const DUPLICATE: u64 = 11
+pub const MISROUTED: u64 = 12
+
+namespace solver
+
+pub const FAULTS: u64 = 13
+
+const NEGLIGIBLE_SHARE: f64 = 1e-12
+const DECAY_SQUARINGS: u64 = 8
+const DECAY_SERIES_SCALE: f64 = 256.0
+const DECAY_UNDERFLOW_X: f64 = 60.0
+const PERCENTILE_BISECTIONS: u64 = 25
+const PERCENTILE_VARIABLE_SPAN: f64 = 12.0
+const APDEX_FRUSTRATED_MULTIPLE: f64 = 4.0
+const HEDGED_COPIES: f64 = 2.0
+pub const RETRY_BUDGET: f64 = 0.1
+const BACKOFF_MS: f64 = 200.0
+
+@derive(Copy)
+pub struct Outcome {
+    pub success: f64 = 0.0
+    pub fixed_ms: f64 = 0.0
+    pub variable_ms: f64 = 0.0
+    pub tail_p: f64 = 0.0
+    pub tail_ms: f64 = 0.0
+    pub stale: f64 = 0.0
+    pub value: f64 = 0.0
+    pub lost: [f64; 13] = [0.0; 13]
+}
+
+pub fn failed(cause: u64) -> Outcome {
+    let out = Outcome { value: 1.0 }
+    out.lost[cause] = 1.0
+    out
+}
+
+pub fn answered(fixed_ms: f64, variable_ms: f64) -> Outcome {
+    Outcome { success: 1.0, value: 1.0, fixed_ms, variable_ms }
+}
+
+/// Moves `share` of the successes to `cause`.
+@inline
+pub fn Outcome.lose(mut o: Outcome, share: f64, cause: u64) {
+    if share > 0.0 {
+        let add = o.success * share
+        o.success = o.success * (1.0 - share)
+        o.lost[cause] = o.lost[cause] + add
+    }
+}
+
+/// What a Node adds to the calls below it.
+@derive(Copy)
+pub struct Hop {
+    pub share: f64 = 1.0
+    pub cause: u64 = 1
+    pub fixed_ms: f64 = 0.0
+    pub variable_ms: f64 = 0.0
+    pub tail_p: f64 = 0.0
+    pub tail_ms: f64 = 0.0
+    pub value: f64 = 1.0
+}
+
+/// Two independent tails as one: the share that meets either, and the mean delay.
+@derive(Copy)
+pub struct Tail {
+    pub p: f64 = 0.0
+    pub ms: f64 = 0.0
+}
+
+@inline
+pub fn Tail.with(a: Tail, p: f64, ms: f64) -> Tail {
+    let both = 1.0 - (1.0 - a.p) * (1.0 - p)
+    Tail { p: both, ms: if a.p + p > 0.0 { (a.p * a.ms + p * ms) / (a.p + p) } else { 0.0 } }
+}
+
+/// The calls one hop makes, folded as they are known. Every call must succeed.
+@derive(Copy)
+pub struct Calls {
+    success: f64 = 1.0
+    fixed_ms: f64 = 0.0
+    variable_ms: f64 = 0.0
+    value: f64 = 1.0
+    tail: Tail = Tail {}
+    lost: [f64; 13] = [0.0; 13]
+    cause_weight: f64 = 0.0
+    stale: f64 = 0.0
+}
+
+@inline
+pub fn Hop.calls(own: Hop) -> Calls {
+    Calls { fixed_ms: own.fixed_ms, variable_ms: own.variable_ms, value: own.value, tail: Tail { p: own.tail_p, ms: own.tail_ms } }
+}
+
+@inline
+pub fn Calls.add(mut c: Calls, call: Outcome, count: f64) {
+    if count <= 0.0 { return }
+    let all_succeed: f64 = 1.0
+    let index: f64 = 0.0
+    while index < count {
+        all_succeed *= call.success
+        index += 1.0
+    }
+    c.success *= all_succeed
+    c.fixed_ms += call.fixed_ms * count
+    c.variable_ms += call.variable_ms * count
+    c.tail = c.tail.with(call.tail_p, call.tail_ms)
+    for cause in 0..FAULTS { c.lost[cause] += call.lost[cause] * count }
+    c.cause_weight += (1.0 - call.success) * count
+    if call.stale > c.stale { c.stale = call.stale }
+    c.value *= call.value
+}
+
+/// The whole hop. A stale answer is a failure when `stale_counts`, and a figure otherwise.
+@inline
+pub fn Calls.finish(c: Calls, own: Hop, stale_counts: bool) -> Outcome {
+    let stale_loss: f64 = if stale_counts { c.stale } else { 0.0 }
+    let child_failure = 1.0 - c.success
+    let per_weight: f64 = if c.cause_weight > 0.0 { child_failure / c.cause_weight } else { 0.0 }
+    let reached = own.share
+    let own_fail = 1.0 - reached
+    let out = Outcome {
+        success: reached * c.success * (1.0 - stale_loss)
+        fixed_ms: c.fixed_ms
+        variable_ms: c.variable_ms
+        tail_p: c.tail.p
+        tail_ms: c.tail.ms
+        stale: if stale_counts { 0.0 } else { c.stale }
+        value: c.value
+    }
+    for cause in 0..FAULTS { out.lost[cause] = c.lost[cause] * per_weight * reached + 0.0 }
+    if stale_counts {
+        out.lost[solver.fault.STALE] = (c.lost[solver.fault.STALE] * per_weight + c.success * stale_loss) * reached
+    }
+    out.lost[own.cause] += own_fail
+    out
+}
+
+@inline
+pub fn Hop.alone(own: Hop) -> Outcome { own.calls().finish(own, false) }
+
+@inline
+pub fn Hop.through(own: Hop, call: Outcome) -> Outcome {
+    let calls = own.calls()
+    calls.add(call, 1.0)
+    calls.finish(own, false)
+}
+
+/// The answer with `ms` more of fixed latency in front of it.
+@inline
+pub fn Outcome.after(o: Outcome, ms: f64) -> Outcome {
+    if ms > 0.0 { Hop { fixed_ms: ms }.through(o) } else { o }
+}
+
+/// A weighted mean of outcomes. The caller knows the total weight first.
+@derive(Copy)
+pub struct Blend {
+    total: f64
+    out: Outcome = Outcome {}
+    tail_weight: f64 = 0.0
+}
+
+@inline
+pub fn Blend.add(mut b: Blend, entry: Outcome, weight: f64) {
+    let w = weight / b.total
+    b.tail_weight += entry.tail_p * w * entry.tail_ms
+    b.out.success += entry.success * w
+    b.out.fixed_ms += entry.fixed_ms * w
+    b.out.variable_ms += entry.variable_ms * w
+    b.out.tail_p += entry.tail_p * w
+    b.out.stale += entry.stale * w
+    b.out.value += entry.value * w
+    for cause in 0..FAULTS { b.out.lost[cause] += entry.lost[cause] * w }
+}
+
+@inline
+pub fn Blend.finish(b: Blend) -> Outcome {
+    let out = b.out
+    out.tail_ms = if out.tail_p > 0.0 { b.tail_weight / out.tail_p } else { 0.0 }
+    out
+}
+
+/// e^-x from a short series and repeated squaring, so every engine gives the same bits.
+@inline
+pub fn decay(x: f64) -> f64 {
+    if x <= 0.0 { return 1.0 }
+    if x > DECAY_UNDERFLOW_X { return 0.0 }
+    let y = x / DECAY_SERIES_SCALE
+    let value = 1.0 - y + (y * y) / 2.0 - (y * y * y) / 6.0
+    for _ in 0..DECAY_SQUARINGS { value *= value }
+    value
+}
+
+@inline
+fn Outcome.late_without_tail(o: Outcome, ms: f64) -> f64 {
+    let left = ms - o.fixed_ms
+    if left < 0.0 { return 1.0 }
+    if o.variable_ms > 0.0 { decay(left / o.variable_ms) } else { 0.0 }
+}
+
+/// The share of answers slower than `ms`.
+@inline
+pub fn Outcome.slower_than(o: Outcome, ms: f64) -> f64 {
+    let plain = o.late_without_tail(ms)
+    if o.tail_p <= 0.0 || o.tail_ms <= 0.0 { return plain }
+    let with_tail = o.late_without_tail(ms - o.tail_ms)
+    plain.max(if o.tail_p < with_tail { o.tail_p } else { with_tail })
+}
+
+@inline
+pub fn Outcome.mean(o: Outcome) -> f64 { o.fixed_ms + o.variable_ms + o.tail_p * o.tail_ms }
+
+pub fn Outcome.timed_out(o: Outcome, ms: f64) -> Outcome {
+    let late_share = o.slower_than(ms)
+    if late_share <= NEGLIGIBLE_SHARE || o.success <= 0.0 { return o }
+    let room = ms - o.fixed_ms
+    let v = o.variable_ms
+    let cut: f64 = if room > 0.0 && v > 0.0 { decay(room / v) } else { 1.0 }
+    let tail_kept = o.fixed_ms + o.tail_ms < ms
+    let next = o
+    next.success = o.success * (1.0 - late_share)
+    next.variable_ms = if room > 0.0 && v > 0.0 && cut < 1.0 { (v - (room * cut) / (1.0 - cut)).max(0.0) } else { 0.0 }
+    if !tail_kept {
+        next.tail_p = 0.0
+        next.tail_ms = 0.0
+    }
+    next.lost[solver.fault.TIMEOUT] = o.lost[solver.fault.TIMEOUT] + o.success * late_share
+    next
+}
+
+@inline
+pub fn attempts_for(failure: f64) -> f64 { 1.0 + failure + failure * failure + failure * failure * failure }
+
+pub fn task_attempts(failure: f64, n: f64) -> f64 {
+    let total: f64 = 0.0
+    let term: f64 = 1.0
+    let attempt: f64 = 0.0
+    while attempt < n {
+        total += term
+        term *= failure
+        attempt += 1.0
+    }
+    total
+}
+
+pub fn task_lost(failure: f64, n: f64) -> f64 {
+    let lost: f64 = 1.0
+    let attempt: f64 = 0.0
+    while attempt < n {
+        lost *= failure
+        attempt += 1.0
+    }
+    lost
+}
+
+/// The mean time one failed attempt takes.
+@inline
+fn Outcome.wasted_ms(o: Outcome, failure: f64, ms: f64) -> f64 {
+    let late = o.lost[solver.fault.TIMEOUT]
+    (late * ms + (failure - late) * o.fixed_ms) / failure
+}
+
+@inline
+fn Outcome.with_failure(o: Outcome, before: f64, now: f64) -> Outcome {
+    let next = o
+    let by = now / before
+    for cause in 0..FAULTS { next.lost[cause] = o.lost[cause] * by }
+    next.success = 1.0 - now
+    next
+}
+
+pub fn Outcome.retried(o: Outcome, ms: f64) -> Outcome {
+    let failure = 1.0 - o.success
+    if failure <= NEGLIGIBLE_SHARE { return o }
+    let next = o.with_failure(failure, failure * failure * failure * failure)
+    next.fixed_ms = o.fixed_ms + (attempts_for(failure) - 1.0) * o.wasted_ms(failure, ms)
+    next
+}
+
+pub fn Outcome.backed_off(o: Outcome, ms: f64, budget: f64) -> Outcome {
+    let failure = 1.0 - o.success
+    if failure <= NEGLIGIBLE_SHARE { return o }
+    let extra_calls = attempts_for(failure) - 1.0
+    let allowed_share = (budget / extra_calls).min(1.0)
+    let next = o.with_failure(failure, failure * (1.0 - allowed_share * (1.0 - failure * failure * failure)))
+    next.fixed_ms = o.fixed_ms + allowed_share * extra_calls * (o.wasted_ms(failure, ms) + BACKOFF_MS)
+    next
+}
+
+/// How long the caller holds its slot when it waits `ms` at most.
+@inline
+pub fn Outcome.held_for(o: Outcome, ms: f64) -> f64 {
+    let room = ms - o.fixed_ms
+    if room <= 0.0 { return ms }
+    let v = o.variable_ms
+    let part: f64 = if v > 0.0 { v * (1.0 - decay(room / v)) } else { 0.0 }
+    o.fixed_ms + part + o.tail_p * o.tail_ms.min((room - part).max(0.0))
+}
+
+@inline
+pub fn Outcome.apdex(o: Outcome, target: f64) -> f64 {
+    let slow_share = o.slower_than(target)
+    let frustrated_share = o.slower_than(target * APDEX_FRUSTRATED_MULTIPLE)
+    1.0 - slow_share + (slow_share - frustrated_share) / 2.0
+}
+
+pub fn Outcome.percentile(o: Outcome, q: f64) -> f64 {
+    let low = o.fixed_ms
+    let high = o.fixed_ms + o.tail_ms + o.variable_ms * PERCENTILE_VARIABLE_SPAN + 1.0
+    for _ in 0..PERCENTILE_BISECTIONS {
+        let middle = (low + high) / 2.0
+        if o.slower_than(middle) > 1.0 - q { low = middle } else { high = middle }
+    }
+    high
+}
+
+pub fn kth_fastest(k: f64, n: f64) -> f64 {
+    let sum: f64 = 0.0
+    let i = (n - k + 1.0).max(1.0)
+    while i <= n {
+        sum += 1.0 / i
+        i += 1.0
+    }
+    sum
+}
+
+pub fn Outcome.hedged(o: Outcome) -> Outcome {
+    let next = o
+    next.variable_ms = o.variable_ms * kth_fastest(1.0, HEDGED_COPIES)
+    next.tail_p = o.tail_p * o.tail_p
+    next.tail_ms = o.tail_ms / HEDGED_COPIES
+    next
+}

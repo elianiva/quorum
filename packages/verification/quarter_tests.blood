@@ -1,0 +1,58 @@
+namespace models.quarter
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "quarter" }).verdict)
+}
+
+// A running quarter comes to an end and the next one opens guidance again.
+priv fn guidance_reopens(fair: Vec<verify.Fairness<Law>>) -> str {
+    let sp = verify.spec<Rules, State, Act>(Rules { stutters: true })
+    let space = sp.try_explore(.{ name: "quarter" }).space
+    let props: Vec<verify.Property<Pred>> = [.LeadsTo { trigger: .Running, response: .Awaiting }]
+    models.property_verdict(sp.try_liveness_of(space, props, fair, .{ name: "guidance_reopens" }))
+}
+
+priv fn inside(m: Rules, space: verify.Space<State, Act, verify.Exact<Rules, State>>) -> u64 {
+    let count: u64 = 0
+    for index in 0..space.states_len() {
+        if space.get_cloned(index) is .Some(s) && bounded(m, s) { count += 1 }
+    }
+    count
+}
+
+// The walk checks the state past `last` (index 4) and does not explore it, so the space has 8
+// states and the test counts the 7 inside the bound.
+test "quarter: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "quarter" })
+    assert space.states_len() == 8
+    assert inside(Rules {}, space) == 7
+}
+
+// Without the reopen, a new quarter starts Running with guidance closed.
+test "quarter: without the reopen a quarter starts with guidance closed" {
+    assert verdict(Rules { reopen: false }) == "guidance_opens_each_quarter"
+}
+
+// Checks the inductive step over every state with at most 60000 quarters, reachable or not.
+// More quarters are not checked.
+test "quarter: the rule is inductive for every quarter up to a bounded 60000" {
+    let m = Rules { last: 60_000 }
+    assert models.broken_induction<Rules, State, Act>(m, domain(60_000)) == .None
+    assert models.inductive_count(m, domain(60_000)) == 120_001
+}
+
+// The game clock keeps running, so `advanceQuarter` ends every quarter after 7 days.
+test "quarter: a running quarter reopens guidance" {
+    assert guidance_reopens([.Weak { law: .QuarterEnds }]) == "proved"
+}
+
+// Without the clock, a quarter may run forever with guidance closed.
+test "quarter: without the clock a quarter runs forever" {
+    assert guidance_reopens([]) == "guidance_reopens"
+}
+
+// What test/quarter-model.test.ts plays, with room for a long run.
+test "quarter: the played model reaches 2001 states" {
+    let space = verify.spec<Rules, State, Act>(Rules { last: 1000 }).explore(.{ name: "quarter" })
+    assert inside(Rules { last: 1000 }, space) == 2001
+}

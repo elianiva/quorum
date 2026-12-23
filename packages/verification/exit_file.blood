@@ -1,0 +1,144 @@
+// The Exit, from the menu to the deleted Company, and the screen it leaves behind.
+// Each step is one indivisible step of the real code:
+//
+//   open_exit    menuPanel's "Exit company" (panels.ts) writes panel = "exit".
+//   ask          Message.ExitAsked (message/exit.ts) holds the offer the player picked.
+//   cancel       Message.ExitCancelled clears it.
+//   take         Message.ExitTaken (update/exit.ts) runs takeExit (exit.ts), records the row and the
+//                Legacy (founder.ts recordExit), dispatches DeleteCompany (commands.ts) and writes
+//                panel = "exited".
+//   save_starts  a WriteCompany dispatched by the clock's autosave (update/shared.ts saveCommands).
+//   save_lands   writeCompany (company-files.ts): it captures the delete generation before the
+//                database write and refuses, removing the copy, when a delete happened since.
+//   Render       view.ts: an Exited Company renders exitScreen (components/lab/legacy.ts), every
+//                other Company renders the board.
+//   dismiss      Escape or PanelClosed (update/panels.ts) leaves the Exit screen for the menu.
+//
+// Stage 3 is Series A, the first Era with an Exit (catalog/legacy.ts EXITS). `asked` is None
+// when no offer is held, and `panel` is NoPanel once the Exited Company is closed.
+namespace models.exit_file
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// A save that lands after the delete keeps the Company deleted.
+    pub guard: bool = true
+    /// An Exited Company shows its Exit screen.
+    pub screen: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Exit { None, AcquiHire, Acquisition }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Panel { Board, ExitMenu, Confirm, Exited, NoPanel }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase { Open, Gone, Closed }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Screen { ShowsBoard, ShowsExit }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub stage: u8 = 0
+    pub panel: Panel = .Board
+    pub asked: Exit = .None
+    pub phase: Phase = .Open
+    pub screen: Screen = .ShowsBoard
+    pub file: bool = true
+    pub listed: bool = true
+    pub saving: bool = false
+    pub history: u8 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Advance
+    OpenExit
+    Ask { e: Exit }
+    Cancel
+    Take
+    SaveStarts
+    SaveLands
+    Dismiss
+}
+
+priv fn playing(p: Panel) -> bool { p == .Board || p == .ExitMenu || p == .Confirm }
+
+/// catalog/legacy.ts EXITS: acqui-hire from stage 3, acquisition from stage 4.
+priv fn eligible(s: State, e: Exit) -> bool {
+    match e {
+        .None => false
+        .AcquiHire => s.stage >= 3
+        .Acquisition => s.stage >= 4
+    }
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(_m: Self, _s: State, mut out: Vec<Act>) {
+        out.push(.Advance)
+        out.push(.OpenExit)
+        out.push(.Ask { e: .AcquiHire })
+        out.push(.Ask { e: .Acquisition })
+        out.push(.Cancel)
+        out.push(.Take)
+        out.push(.SaveStarts)
+        out.push(.SaveLands)
+        out.push(.Dismiss)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // A milestone, then the next Era. The round and its card are checked in era_card.
+            .Advance => if s.stage < 4 { .Some(State { stage: s.stage + 1, ..s }) } else { .None }
+            // The menu item (panels.ts): an Era with an Exit lists it.
+            .OpenExit => {
+                if s.stage < 3 || s.panel != .Board { return .None }
+                .Some(State { panel: .ExitMenu, ..s })
+            }
+            .Ask { e } => {
+                if !eligible(s, e) || s.panel != .ExitMenu { return .None }
+                .Some(State { panel: .Confirm, asked: e, ..s })
+            }
+            .Cancel => if s.panel == .Confirm { .Some(State { panel: .ExitMenu, asked: .None, ..s }) } else { .None }
+            // takeExit only returns an offer that exitOffers lists, so a confirmed Exit is always
+            // eligible.
+            .Take => {
+                if s.panel != .Confirm || s.asked == .None { return .None }
+                let screen: Screen = if m.screen { .ShowsExit } else { .ShowsBoard }
+                .Some(State { panel: .Exited, phase: .Gone, screen, file: false, listed: false, history: s.history + 1, ..s })
+            }
+            .SaveStarts => {
+                if s.phase != .Open || !playing(s.panel) || !s.file || s.saving { return .None }
+                .Some(State { saving: true, ..s })
+            }
+            // writeCompany: a write that lands after the delete keeps the Company deleted. The index
+            // is only written when the write reports that it landed, so it moves with the stored copy.
+            .SaveLands => {
+                if !s.saving { return .None }
+                let file = s.file || !m.guard
+                .Some(State { saving: false, file, listed: file, ..s })
+            }
+            // leaveExited (update/companies.ts): Next company closes the Exited Company and opens the
+            // menu.
+            .Dismiss => {
+                if s.phase != .Gone || s.panel != .Exited { return .None }
+                .Some(State { phase: .Closed, panel: .NoPanel, ..s })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // An Exited Company shows its Exit screen, never an empty board.
+        models.breaks(mut broken, s.phase != .Gone || s.screen == .ShowsExit, "exit_screen_shows")
+        // Once the Company is deleted, no save that lands later brings it back (the save index
+        // included).
+        let deleted = s.phase == .Gone || s.phase == .Closed
+        models.breaks(mut broken, !deleted || (!s.file && !s.listed), "exited_file_gone")
+        // One Company records one Exit, and only after the player confirms an offer.
+        models.breaks(mut broken, s.history != 1 || s.asked != .None, "exit_needs_confirm")
+    }
+}

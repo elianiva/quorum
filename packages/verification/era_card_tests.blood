@@ -1,0 +1,20 @@
+namespace models.era_card
+
+priv fn explored(m: Rules) -> verify.Explored<State, Act, verify.Exact<Rules, State>> {
+    verify.spec<Rules, State, Act>(m).try_explore(.{ name: "era_card" })
+}
+
+test "era_card: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "era_card" })
+    assert space.states_len() == 18
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+test "era_card: the card names the Era the Company left instead of the one it entered" {
+    assert models.verdict_name(explored(Rules { card_entered: false }).verdict) == "card_names_entered_era"
+}
+
+test "era_card: the card opens while the round is still on the table" {
+    let m = Rules { early_card: true }
+    assert models.broken_step(m, explored(m).space) == .Some("card_opens_after_answer")
+}

@@ -1,0 +1,120 @@
+// The Era card (components/lab/panels.ts eraPanel), and the round that opens it. Each step is one
+// indivisible step of the real code:
+//
+//   offer       step.ts writes round = "Offered" once `canRaise` holds (Progression milestones).
+//   open_offer  Message.PanelOpened({ panel: "offer" }) from the HUD's offer row.
+//   raise       Message.RoundRaised: actions.ts `raise` -> `advanceEra` moves one Era, takes the
+//               grant and the dilution, and update/exit.ts sets panel = afterRound(game) = "era".
+//   decline     Message.RoundDeclined: `advanceEra` keeps Equity, lowers growth, panel = "era".
+//   found       `found` (update/companies.ts): a Head start Company starts above Garage and opens
+//               the card at once, with no round on the table.
+//   close       Message.PanelClosed -> `closePanel` returns to the board.
+//
+// `card` is NO_CARD when no card is open.
+namespace models.era_card
+
+/// The rules of the code. A bug model flips one.
+@derive(Copy)
+pub struct Rules {
+    /// The card names the Era the Company entered. Off names the Era it left.
+    pub card_entered: bool = true
+    /// The card opens itself while the round is on the table. Off is the code.
+    pub early_card: bool = false
+}
+
+const NO_CARD: u8 = 255
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Round { Waiting, Offered, Raised, Declined }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Panel { Board, Offer, Era }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub stage: u8 = 0
+    pub round: Round = .Waiting
+    pub panel: Panel = .Board
+    pub card: u8 = 255
+    pub start: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Offer
+    OpenOffer
+    /// `raise` is `answer(Raised)` and `decline` is `answer(Declined)`.
+    Answer { r: Round }
+    Found
+    EarlyOpen
+    Close
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(_m: Self, s: State, mut out: Vec<Act>) {
+        // The constraint: states past stage 2 are checked, not explored.
+        if s.stage > 2 { return }
+        out.push(.Offer)
+        out.push(.OpenOffer)
+        out.push(.Answer { r: .Raised })
+        out.push(.Answer { r: .Declined })
+        out.push(.Found)
+        out.push(.EarlyOpen)
+        out.push(.Close)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // step.ts: the Era's Milestone puts its round on the table.
+            .Offer => {
+                if s.stage >= 2 || s.round != .Waiting { return .None }
+                .Some(State { round: .Offered, ..s })
+            }
+            .OpenOffer => {
+                if s.panel != .Board || s.round != .Offered { return .None }
+                .Some(State { panel: .Offer, ..s })
+            }
+            // advanceEra: only a round that is on the table can be answered, and the answer moves
+            // one Era.
+            .Answer { r } => {
+                if s.panel != .Offer || s.round != .Offered || s.stage >= 2 { return .None }
+                let stage = s.stage + 1
+                let card = if m.card_entered { stage } else { s.stage }
+                .Some(State { stage, round: r, panel: .Era, card, start: false })
+            }
+            // found + startCompany with the head-start Perk: the card opens with no round behind it.
+            .Found => {
+                if s.panel != .Board || s.round != .Waiting || s.stage >= 2 { return .None }
+                let stage = s.stage + 1
+                let card = if m.card_entered { stage } else { s.stage }
+                .Some(State { stage, panel: .Era, card, start: true, ..s })
+            }
+            // The card opens itself while the round is on the table: the bug `early_card` models.
+            .EarlyOpen => {
+                if !m.early_card || s.round != .Offered || s.panel != .Board { return .None }
+                .Some(State { panel: .Era, card: s.stage, ..s })
+            }
+            .Close => {
+                if s.panel != .Era { return .None }
+                .Some(State { panel: .Board, card: NO_CARD, start: false, ..s })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // The card names the Era the Company just entered.
+        models.breaks(mut broken, s.panel != .Era || s.card == s.stage, "card_names_entered_era")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // The card opens only once the round is answered, never while it is still on the table.
+        if next.panel == .Era && s.panel != .Era && next.round == .Offered { broken.push("card_opens_after_answer") }
+        // Answering a round moves one Era and opens the card.
+        let answered = s.round != next.round && (next.round == .Raised || next.round == .Declined)
+        if answered && !(next.stage == s.stage + 1 && next.panel == .Era) { broken.push("answer_moves_era") }
+    }
+}

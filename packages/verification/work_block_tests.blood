@@ -1,0 +1,23 @@
+namespace models.work_block
+
+test "work_block: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "work_block" })
+    assert space.states_len() == 25
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+// The old code refused only a Spike, so a Held item could be paid and then finished.
+test "work_block: the old rush guard pays a Held item" {
+    assert models.step_verdict<Rules, State, Act>(Rules { rush_guard: false }) == "held_never_worked"
+}
+
+// Checks the inductive step over every state of each bounded cost from 1 to 250, reachable or
+// not. Costs above 250 are not checked.
+test "work_block: the rules are inductive for every bounded cost up to 250" {
+    for cost in 1u8..=250 {
+        let m = Rules { cost }
+        assert models.broken_induction<Rules, State, Act>(m, domain(m)) == .None
+        assert models.broken_step_over<Rules, State, Act>(m, domain(m)) == .None
+        assert models.inductive_count(m, domain(m)) > 0
+    }
+}

@@ -1,11 +1,11 @@
 // Drives the board's real pointer handlers (pointer.ts `bindPointer`) and controller.ts
 // (`beginPinch`, `advanceHold`, `letGo`, `gestureStep`) with random touches, and checks each run
-// against the `code` model of packages/simulation/verification/gesture.spock with `spock trace`.
-// Hit testing, drawing and the camera are stubbed: the test picks what each press lands on.
+// against packages/verification/gesture.blood. Hit testing, drawing and the camera are stubbed: the
+// test picks what each press lands on.
 import { preseedGame } from '@quorum/simulation/company'
 import type { GameNode } from '@quorum/simulation/state'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { traceRefusal, type TraceLine } from '../spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 import { BoardController } from './controller.ts'
 import type { BoardEvents } from './types.ts'
 
@@ -269,7 +269,7 @@ const run = (seed: number) => {
   return { lines, disagreements, stats }
 }
 
-describe('the board gesture against verification/gesture.spock', () => {
+describe('the board gesture against packages/verification/gesture.blood', () => {
   test('random touches on the real handlers are behaviors of the code model', () => {
     const total = { pinchedCard: 0, holds: 0, retouch: 0, refused: 0, springBack: 0 }
     const disagreements = new Set<string>()
@@ -277,7 +277,7 @@ describe('the board gesture against verification/gesture.spock', () => {
       const { lines, disagreements: found, stats } = run(seed)
       for (const entry of found) disagreements.add(entry.replace(/ at \d+$/, ''))
       for (const key of Object.keys(total) as Array<keyof typeof total>) total[key] += stats[key]
-      expect(traceRefusal('gesture.spock', 'code', lines), `seed ${seed}`).toBeNull()
+      expect(traceRefusal('gesture', lines), `seed ${seed}`).toBeNull()
     }
     // The runs pinch a held or lifted card, complete holds, and touch again under a pinch.
     expect(total.pinchedCard).toBeGreaterThan(0)

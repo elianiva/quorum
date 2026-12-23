@@ -1,0 +1,316 @@
+// A Feature's life (feature-machine.ts: Awaiting | Live { rollout, target, adoption, lift }) and
+// the bad deploy that can roll a batch back, for one Service.
+//
+// `build` is work.ts finishing a `feature` item (Built); a Feature with no entry in
+// `game.features` is Absent. `deploy(bad)` is work.ts `deployService`: it waits while an incident
+// runs, ships every Awaiting Feature (Deployed: rollout and target every user, adoption 0), records
+// the batch as the Service's `lastDeploy`, and on a bad roll starts a `bad-deploy` incident.
+// `set_rollout` is components/ff.rule.ts `setRollout` (RolloutChanged), refused unless the Feature
+// is Live. `propagate` is features.ts `advancePropagation` bringing `rollout` to `target`; `adopt`
+// is `advanceAdoption` raising adoption from 0. `remove` is work.ts `removeFeature`, which drops
+// the entry and takes the Feature out of `lastDeploy`. `roll_back` is work.ts `rollback`; when a
+// rolling-back bad deploy ends, director.ts `resolve` sends RolledBack to every Feature in
+// `lastDeploy` (an entry it does not find counts as Awaiting) and clears it. `start_other` is any
+// other incident; the director never picks `bad-deploy` itself (its weight is 0).
+//
+// `target` is an index into ROLLOUT_STEPS, the top level is every user. `rollout` is the step the
+// rollout sits on exactly, or BETWEEN while it is between steps; a set_rollout does not move it, so
+// setting the target back to where it sits settles it at once. `drift` is a Step that moves it
+// without reaching the target (a short Step). `adopted` is adoption > 0; the numbers between are
+// left out, as are lift samples, dependents (which only refuse a remove) and the bad-deploy roll's
+// odds. A Feature that is not Live has the top level, sits on it and is not adopted, as
+// `rolloutOf` and `adoptionOf` read 0 for it.
+namespace models.feature
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// The Features, at most two.
+    pub features: u8 = 2
+    /// The ROLLOUT_STEPS.
+    pub levels: u8 = 5
+    /// 2 is the code: a deploy waits while any incident runs (e7fdd046). 1 waits only for a bad
+    /// deploy, as before e7fdd046. 0 never waits.
+    pub deploy_guard: u8 = 2
+    /// removeFeature also takes the Feature out of lastDeploy.
+    pub remove_clears_last: bool = true
+    /// A run may stop in any state. Only the liveness checks need these steps.
+    pub stutters: bool = false
+}
+
+const BETWEEN: u8 = 255
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase { Absent, Awaiting, Live }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Incident { Quiet, Bad, RollingBack, Other }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub phase: [Phase; 2] = [.Absent, .Absent]
+    pub target: [u8; 2]
+    /// The level the rollout sits on, or BETWEEN.
+    pub rollout: [u8; 2]
+    pub adopted: [bool; 2] = [false, false]
+    /// The Features of `lastDeploy`, one bit each.
+    pub last: u8 = 0
+    /// The batch whose deploy started the running bad deploy.
+    pub broke: u8 = 0
+    pub incident: Incident = .Quiet
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Build { f: u8 }
+    Propagate { f: u8 }
+    Drift { f: u8 }
+    Adopt { f: u8 }
+    Remove { f: u8 }
+    SetRollout { f: u8, level: u8 }
+    Deploy { bad: bool }
+    RollBack
+    Resolve
+    StartOther
+    Stutter
+}
+
+priv fn top(m: Rules) -> u8 { m.levels - 1 }
+priv fn bit(f: u8) -> u8 { 1u8 << f }
+priv fn settled(s: State, f: u64) -> bool { s.rollout[f] == s.target[f] }
+
+/// The Feature `f` in `phase`, with every user as its target, sitting there, and not adopted.
+priv fn dark(m: Rules, s: State, f: u64, phase: Phase) -> State {
+    let next = s
+    next.phase[f] = phase
+    next.target[f] = top(m)
+    next.rollout[f] = top(m)
+    next.adopted[f] = false
+    next
+}
+
+priv fn deploy_waits(m: Rules, s: State) -> bool {
+    match m.deploy_guard {
+        2 => s.incident != .Quiet
+        1 => s.incident == .Bad || s.incident == .RollingBack
+        _ => false
+    }
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(m: Self, mut out: Vec<State>) { out.push(State { target: [top(m), top(m)], rollout: [top(m), top(m)] }) }
+
+    fn actions(m: Self, _s: State, mut out: Vec<Act>) {
+        for f in 0..m.features {
+            out.push(.Build { f })
+            out.push(.Propagate { f })
+            out.push(.Drift { f })
+            out.push(.Adopt { f })
+            out.push(.Remove { f })
+            for level in 0..m.levels { out.push(.SetRollout { f, level }) }
+        }
+        out.push(.Deploy { bad: true })
+        out.push(.Deploy { bad: false })
+        out.push(.RollBack)
+        out.push(.Resolve)
+        out.push(.StartOther)
+        if m.stutters { out.push(.Stutter) }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // work.ts: the Feature's item finishes.
+            .Build { f } => {
+                if s.phase[f.to_u64()] != .Absent { return .None }
+                .Some(dark(m, s, f.to_u64(), .Awaiting))
+            }
+            // work.ts deployService: ship every Awaiting Feature; a bad roll starts a bad deploy.
+            .Deploy { bad } => {
+                if deploy_waits(m, s) { return .None }
+                let batch: u8 = 0
+                let next = s
+                for f in 0..m.features {
+                    if s.phase[f.to_u64()] == .Awaiting {
+                        batch |= bit(f)
+                        next = dark(m, next, f.to_u64(), .Live)
+                    }
+                }
+                if batch == 0 { return .None }
+                if bad { return .Some(State { last: batch, broke: batch, incident: .Bad, ..next }) }
+                .Some(State { last: batch, ..next })
+            }
+            // ff.rule.ts setRollout: only a Live Feature has a rollout.
+            .SetRollout { f, level } => {
+                if s.phase[f.to_u64()] != .Live { return .None }
+                let next = s
+                next.target[f.to_u64()] = level
+                .Some(next)
+            }
+            // features.ts advancePropagation: the rollout reaches its target.
+            .Propagate { f } => {
+                let i = f.to_u64()
+                if s.phase[i] != .Live || settled(s, i) { return .None }
+                let next = s
+                next.rollout[i] = s.target[i]
+                .Some(next)
+            }
+            // features.ts advancePropagation: a short Step moves the rollout between steps.
+            .Drift { f } => {
+                let i = f.to_u64()
+                if s.phase[i] != .Live || settled(s, i) { return .None }
+                let next = s
+                next.rollout[i] = BETWEEN
+                .Some(next)
+            }
+            // features.ts advanceAdoption.
+            .Adopt { f } => {
+                let i = f.to_u64()
+                if s.phase[i] != .Live || s.adopted[i] { return .None }
+                let next = s
+                next.adopted[i] = true
+                .Some(next)
+            }
+            // work.ts removeFeature: only a Live Feature is removed.
+            .Remove { f } => {
+                if s.phase[f.to_u64()] != .Live { return .None }
+                let gone = dark(m, s, f.to_u64(), .Absent)
+                .Some(State { last: if m.remove_clears_last { s.last & ~bit(f) } else { s.last }, ..gone })
+            }
+            // work.ts rollback.
+            .RollBack => if s.incident == .Bad { .Some(State { incident: .RollingBack, ..s }) } else { .None }
+            // director.ts resolve: a rolled-back batch waits for the next deploy.
+            .Resolve => {
+                if s.incident == .Quiet { return .None }
+                if s.incident != .RollingBack { return .Some(State { broke: 0, incident: .Quiet, ..s }) }
+                let next = s
+                for f in 0..m.features {
+                    if s.last & bit(f) != 0 { next = dark(m, next, f.to_u64(), .Awaiting) }
+                }
+                .Some(State { last: 0, broke: 0, incident: .Quiet, ..next })
+            }
+            .StartOther => if s.incident == .Quiet { .Some(State { incident: .Other, ..s }) } else { .None }
+            .Stutter => .Some(s)
+        }
+    }
+
+    fn check(m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // lastDeploy names only Features that exist, so a rollback never brings a removed one back.
+        let last_built = true
+        // A Feature that is not Live has no rollout and no adoption.
+        let dark_until_live = true
+        for f in 0..m.features {
+            let i = f.to_u64()
+            if s.last & bit(f) != 0 && s.phase[i] == .Absent { last_built = false }
+            if s.phase[i] != .Live && (s.target[i] != top(m) || s.rollout[i] != top(m) || s.adopted[i]) { dark_until_live = false }
+        }
+        models.breaks(mut broken, last_built, "last_built")
+        models.breaks(mut broken, dark_until_live, "dark_until_live")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        for f in 0..m.features.to_u64() {
+            // A Feature goes Live only from Awaiting, by a deploy, to every user with no adoption yet.
+            let goes_live = s.phase[f] != .Live && next.phase[f] == .Live
+            if goes_live && !(s.phase[f] == .Awaiting && next.target[f] == top(m) && !next.adopted[f]) { broken.push("live_by_deploy") }
+            // Adoption never drops while a Feature stays Live.
+            if s.phase[f] == .Live && next.phase[f] == .Live && s.adopted[f] && !next.adopted[f] { broken.push("adoption_kept") }
+        }
+        // A rollback takes back the batch that broke: none of it is Live after.
+        if s.incident == .RollingBack && next.incident == .Quiet {
+            let taken = next.last == 0
+            for f in 0..m.features {
+                if s.broke & bit(f) != 0 && next.phase[f.to_u64()] == .Live { taken = false }
+            }
+            if !taken { broken.push("rollback_takes_batch") }
+        }
+    }
+}
+
+@derive(Copy)
+pub enum Pred {
+    Unsettled { f: u8 }
+    SettledOrDark { f: u8 }
+}
+
+@derive(Copy, Eq)
+pub enum Law { Propagate { f: u8 } }
+
+/// A rollout reaches its target (`rollout_settles`): advancePropagation runs every Step.
+impl verify.Temporal<State, Act, Pred, Law> for Rules {
+    fn holds(_m: Self, p: Pred, s: State) -> bool {
+        match p {
+            .Unsettled { f } => s.phase[f.to_u64()] == .Live && !settled(s, f.to_u64())
+            .SettledOrDark { f } => settled(s, f.to_u64()) || s.phase[f.to_u64()] != .Live
+        }
+    }
+
+    fn law(_m: Self, a: Act) -> Option<Law> {
+        if a is .Propagate { f } { .Some(.Propagate { f }) } else { .None }
+    }
+
+    fn law_bit(_m: Self, law: Law) -> u8 {
+        match law { .Propagate { f } => f }
+    }
+}
+
+/// The Features of the played model, the first two of FEATURE_IDS, as the test names them.
+priv fn atom(f: u8) -> str { if f == 0 { "f_landing_page" } else { "f_signup_flow" } }
+
+priv fn phase_name(p: Phase) -> str {
+    match p { .Absent => "Absent", .Awaiting => "Awaiting", .Live => "Live" }
+}
+
+priv fn incident_name(i: Incident) -> str {
+    match i { .Quiet => "Quiet", .Bad => "Bad", .RollingBack => "RollingBack", .Other => "Other" }
+}
+
+/// One `[atom, value]` pair per Feature, as a recorded run writes a map.
+priv fn per_feature(m: Rules, value: (u8) -> std.json.Value) -> std.json.Value {
+    let pairs: buf<std.json.Value> = std.buf.new()
+    for f in 0..m.features {
+        let pair: buf<std.json.Value> = std.buf.new()
+        pair.push(models.json_str(atom(f)))
+        pair.push(value(f))
+        pairs.push(.List { items: pair })
+    }
+    .List { items: pairs }
+}
+
+/// The player's moves and the Step's events are logged; `drift` is not. `broke` is not observed.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Build { f } => .{ name: "build", args: [models.json_str(atom(f))] }
+            .Propagate { f } => .{ name: "propagate", args: [models.json_str(atom(f))] }
+            .Drift { f } => .{ name: "drift", args: [models.json_str(atom(f))], hidden: true }
+            .Adopt { f } => .{ name: "adopt", args: [models.json_str(atom(f))] }
+            .Remove { f } => .{ name: "remove", args: [models.json_str(atom(f))] }
+            .SetRollout { f, level } => .{ name: "set_rollout", args: [models.json_str(atom(f)), models.json_int(level)] }
+            .Deploy { bad } => .{ name: "deploy", args: [models.json_bool(bad)] }
+            .RollBack => .{ name: "roll_back" }
+            .Resolve => .{ name: "resolve" }
+            .StartOther => .{ name: "start_other" }
+            .Stutter => .{ name: "stutter", hidden: true }
+        }
+    }
+
+    fn observe(m: Self, s: State) -> std.json.Value {
+        let last: buf<std.json.Value> = std.buf.new()
+        for f in 0..m.features {
+            if s.last & bit(f) != 0 { last.push(models.json_str(atom(f))) }
+        }
+        let out = std.json.object()
+        out.push("phase", per_feature(m) { f => models.json_str(phase_name(s.phase[f.to_u64()])) })
+        out.push("target", per_feature(m) { f => models.json_int(s.target[f.to_u64()]) })
+        out.push("rollout", per_feature(m) { f =>
+            let at = s.rollout[f.to_u64()]
+            if at == BETWEEN { models.json_null() } else { models.json_int(at) }
+        })
+        out.push("adopted", per_feature(m) { f => models.json_bool(s.adopted[f.to_u64()]) })
+        out.push("last", .List { items: last })
+        out.push("incident", models.json_str(incident_name(s.incident)))
+        out.finish()
+    }
+}

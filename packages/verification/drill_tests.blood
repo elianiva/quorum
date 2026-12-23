@@ -1,0 +1,58 @@
+namespace models.drill
+
+priv fn explored(m: Rules) -> verify.Explored<State, Act, verify.Exact<Rules, State>> {
+    verify.spec<Rules, State, Act>(m).try_explore(.{ name: "drill" })
+}
+
+priv fn verdict(m: Rules) -> str { models.verdict_name(explored(m).verdict) }
+
+/// `drill_ends`: a running drill recovers or fails, under the fairness `fair`.
+priv fn ends(fair: Vec<verify.Fairness<Law>>) -> str {
+    let sp = verify.spec<Rules, State, Act>(Rules { stutters: true })
+    let space = sp.try_explore(.{ name: "drill" }).space
+    let props: Vec<verify.Property<Pred>> = [.LeadsTo { trigger: .Running, response: .Finished }]
+    models.verdict_name(sp.try_liveness_of(space, props, fair, .{ name: "drill" }))
+}
+
+test "drill: the code keeps every rule" {
+    let sp = verify.spec<Rules, State, Act>(Rules {})
+    let space = sp.explore(.{ name: "drill" })
+    assert space.states_len() == 8
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+test "drill: the played model, with a limit of 12 Steps, keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules { limit: 12 }).explore(.{ name: "drill" })
+    assert space.states_len() == 26
+}
+
+test "drill: without the limit a drill runs past it" {
+    assert verdict(Rules { timeout: false }) == "ends_by_limit"
+}
+
+test "drill: the Step clock keeps ticking, so a running drill ends" {
+    assert ends([.Weak { law: .Clock }]) == "proved"
+}
+
+test "drill: without the ticking clock, a drill may run forever" {
+    assert ends([]) == "~>"
+}
+
+// Checks each step over every state of a bounded limit up to 60, with the count up to the limit
+// plus one, reachable or not. Larger limits are not checked.
+test "drill: each step keeps the rules, for every state up to limit 60 (bounded)" {
+    let top: u8 = 60
+    for limit in 1..=top {
+        let domain: Vec<State> = []
+        for phase in [Phase.Idle, .Running, .Recovered, .Failed] {
+            for elapsed in 0..=limit + 1 {
+                for reason in [Reason.None, .Timeout, .DataLoss] {
+                    domain.push(State { phase, elapsed, reason })
+                }
+            }
+        }
+        let m = Rules { limit }
+        assert models.broken_induction<Rules, State, Act>(m, domain) == .None
+        assert models.broken_step_over<Rules, State, Act>(m, domain) == .None
+    }
+}

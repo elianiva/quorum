@@ -5,10 +5,11 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/qmc/src/**",
-        "$TURBO_ROOT$/packages/qmc/Cargo.*",
-        "$TURBO_ROOT$/packages/qmc/rust-toolchain.toml"
+        "$TURBO_ROOT$/packages/qmc/package.*",
+        "$TURBO_ROOT$/packages/qmc/run.sh",
+        "$TURBO_ROOT$/scripts/install-blood.sh"
       ],
-      "outputs": ["src/generated/**", "src/solver.wasm", "solver/src/catalog.rs"]
+      "outputs": ["src/generated/**", "src/solver.wasm", "solver/src/catalog.blood"]
     },
     "build": {
       "dependsOn": ["^build", "^content", "content"],
@@ -17,8 +18,16 @@
     "typecheck": {
       "dependsOn": ["^typecheck", "^content", "content"]
     },
+    "trace": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/install-blood.sh"],
+      "outputs": ["trace.wasm"]
+    },
+    "verify": {
+      "dependsOn": ["trace"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/install-blood.sh"]
+    },
     "test": {
-      "dependsOn": ["transit", "^content", "content"],
+      "dependsOn": ["transit", "^content", "content", "^trace"],
       "env": ["SLOW_TESTS", "FULL_TESTS"]
     },
     "transit": {

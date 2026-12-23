@@ -1,0 +1,660 @@
+/// Lowering of the forms that declare data: `def`, `table`, `records`, `constants`, and `type`.
+///
+/// `(def NAME :type "T" value)` annotates the declaration, `:type const` writes `as const`,
+/// `:satisfies "T"` writes `satisfies T`, and `:doc "…"` writes a doc comment. A def lands in the
+/// generated file named after its content file: `content/team.qm` writes `generated/team.ts`.
+/// Types are declared in content with `(type NAME expression)`; qmc does not import TypeScript
+/// types from the catalog.
+namespace qmc
+
+pub struct TypeDef { pub name: Name, pub ty: str, pub span: Span }
+
+/// A column whose cells are keys of another table.
+pub struct Reference { pub column: Name, pub table: Name }
+
+pub struct Def {
+    pub name: Name
+    /// The SCREAM_CASE name the generated module exports.
+    pub export: str
+    /// The content file's stem, which names the generated file.
+    pub module: str
+    pub ty: Option<str> = .None
+    pub as_const: bool = false
+    pub satisfies: Option<str> = .None
+    pub doc: Option<str> = .None
+    /// `:ids NAME`: the array of keys a keyed table or record also exports.
+    pub ids: Option<str> = .None
+    /// `:id-type NAME`: the Effect Schema a keyed table or record generates from `:ids`.
+    pub id_type: Option<str> = .None
+    /// `:key COLUMN`: the column that names a row, when this def is a keyed table or record.
+    pub key: Option<str> = .None
+    /// `:export-solver`: the Solver catalog exports this record's columns.
+    pub solver: bool = false
+    /// `:refs (:column table …)`: each row's `column` names a key of `table`, or lists keys.
+    pub refs: Vec<Reference> = []
+    pub value: Datum
+    pub span: Span
+}
+
+/// The first item of a form's arguments, when it is a name.
+priv fn first_name(items: [Sexp]) -> Option<Name> { name_of(item_at(items, 0)?) }
+
+/// The items after a form's head.
+pub fn Sexp.arguments(form: Sexp) -> Option<[Sexp]> {
+    let items = form.list()?
+    if items.is_empty() { .None } else { .Some(items[1..]) }
+}
+
+/// Refuses a name qmc writes into TypeScript as an identifier, such as a def or a type, when it
+/// cannot be one. The reader already keeps quotes and braces out of names, but `a.b` or `x?` are
+/// valid symbols and would still break the generated module.
+pub fn check_export(name: Name, mut sink: Sink) {
+    let bytes: [u8] = name.text
+    let ok = !bytes.is_empty()
+        && !std.text.is_ascii_digit(bytes[0])
+        && bytes[0] != '-'
+        && bytes.all({ c => std.text.is_ascii_alnum(c) || c == '_' || c == '$' || c == '-' })
+    if ok { return }
+    sink.push(
+        Diagnostic.error("bad-name", name.span, "`${name.text}` cannot be a TypeScript name")
+            .help("start with a letter, and use only letters, digits, -, _, and $"),
+    )
+}
+
+priv fn export_of(form: Sexp, mut sink: Sink) -> Option<Name> {
+    let name = name_of(form)?
+    check_export(name, mut sink)
+    .Some(move name)
+}
+
+/// The `:key value` arguments that `def`, `table`, and `records` share.
+priv struct Header {
+    ty: Option<str> = .None
+    as_const: bool = false
+    satisfies: Option<str> = .None
+    doc: Option<str> = .None
+    key: Option<Name> = .None
+    defaults: Option<Name> = .None
+    ids: Option<str> = .None
+    id_type: Option<str> = .None
+    refs: Vec<Reference> = []
+    solver: bool = false
+}
+
+/// Takes one argument. `.None` means the form cannot be lowered and the error is in the sink.
+priv fn Header.take(mut h: Header, key: str, value: Sexp, mut sink: Sink) -> Option<()> {
+    match key {
+        "type" => if value.is_symbol("const") { h.as_const = true } else { h.ty = type_expr(value, mut sink) }
+        "satisfies" => h.satisfies = type_expr(value, mut sink)
+        "doc" => match value.kind {
+            .Str(text) => h.doc = .Some(text.clone())
+            _ => bad_value(mut sink, value.span, ":doc takes a string")
+        }
+        "key" => h.key = name_of(value)
+        "defaults" => h.defaults = name_of(value)
+        "ids" => h.ids = if export_of(value, mut sink) is .Some(name) { .Some(constant(name.text)) } else { .None }
+        "id-type" => h.id_type = if export_of(value, mut sink) is .Some(name) { .Some(name.text.clone()) } else { .None }
+        "refs" => h.refs = lower_refs(value, mut sink)?
+        _ => {}
+    }
+    .Some(())
+}
+
+/// Lowers `(def NAME [:type T] [:satisfies T] [:doc "…"] value)`.
+pub fn lower_def(form: Sexp, module: str, mut sink: Sink) -> Option<Def> {
+    let items = form.arguments() ?? []
+    let .Some(name) = first_name(items) else {
+        bad_value(mut sink, form.span, "write (def NAME value)")
+        return .None
+    }
+    check_export(name, mut sink)
+    let header = Header {}
+    let at: u64 = 1
+    while at < items.len() && items[at].keyword() is .Some(key) {
+        if key == "export-solver" {
+            header.solver = true
+            at += 1
+            continue
+        }
+        if at + 1 >= items.len() {
+            bad_value(mut sink, items[at].span, "`:$key` needs a value")
+            return .None
+        }
+        if key == "type" || key == "satisfies" || key == "doc" {
+            header.take(key, items[at + 1], mut sink)?
+        } else {
+            sink.push(
+                Diagnostic.error("unknown-key", items[at].span, "a def has no `:$key`")
+                    .help("a def takes :type, :satisfies, :doc, and :export-solver"),
+            )
+        }
+        at += 2
+    }
+    if at >= items.len() {
+        bad_value(mut sink, form.span, "`${name.text}` has no value")
+        return .None
+    }
+    if at + 1 < items.len() {
+        bad_value(mut sink, items[at + 1].span, "a def has one value; put the keys before it")
+        return .None
+    }
+    let value = lower_datum(items[at], mut sink)?
+    if header.solver && !is_table(value) {
+        bad_value(mut sink, form.span, "`:export-solver` needs a record or an array of records")
+        return .None
+    }
+    .Some(Def {
+        export: constant(name.text), name, module: module.clone(), ty: move header.ty,
+        as_const: header.as_const, satisfies: move header.satisfies, doc: move header.doc,
+        solver: header.solver, value, span: form.span,
+    })
+}
+
+priv fn is_table(value: Datum) -> bool {
+    match value.kind {
+        .Record => true
+        .Array => !value.parts.is_empty() && value.parts.all { row => row.value.kind is .Record }
+        _ => false
+    }
+}
+
+/// A key and where it was first written.
+priv struct Row { key: str, value: Datum }
+
+/// Rows as a record by key, or as an array of what each row holds.
+priv fn rows_value(move rows: Vec<Row>, keyed: bool, span: Span) -> Datum {
+    let parts = Vec.with_capacity<Part>(rows.len())
+    for row in move rows {
+        let Row { key, value } = move row
+        let name: Option<Name> = if keyed { .Some(Name { text: key, span: value.span }) } else { .None }
+        parts.push(Part { key: name, value })
+    }
+    Datum { kind: if keyed { .Record } else { .Array }, parts, span }
+}
+
+/// Whether a key was not used by an earlier row. A repeated one is reported.
+priv fn is_new_key(key: str, span: Span, mut seen: Map<str, Span>, mut sink: Sink) -> bool {
+    if seen.get_cloned_str(key) is .Some(first) {
+        sink.push(
+            Diagnostic.error("bad-value", span, "the key `$key` appears twice").note(first, "first here"),
+        )
+        return false
+    }
+    seen.insert("$key", span)
+    true
+}
+
+/// A row's key: a name or a string, but not `-`, which means an empty cell.
+priv fn row_key(form: Sexp) -> Option<view str> {
+    let text = word_of(form)?
+    if text == "-" { .None } else { .Some(text) }
+}
+
+priv fn table_def(form: Sexp, move name: Name, module: str, move header: Header, move value: Datum) -> Def {
+    let key: Option<str> = if header.key is .Some(key) { .Some(camel(key.text)) } else { .None }
+    Def {
+        export: constant(name.text), name, module: module.clone(), as_const: header.ty.is_none(),
+        ty: move header.ty, satisfies: move header.satisfies, doc: move header.doc, ids: move header.ids,
+        id_type: move header.id_type, key, solver: header.solver, refs: move header.refs, value,
+        span: form.span,
+    }
+}
+
+/// Lowers `(table NAME [:key COLUMN] [header…] [row…] …)` to a def. Without `:key` the value is
+/// an array of records; with it, a record keyed by that column.
+pub fn lower_table(form: Sexp, module: str, mut sink: Sink) -> Option<Def> {
+    let items = form.arguments() ?? []
+    let .Some(name) = first_name(items) else {
+        bad_value(mut sink, form.span, "write (table NAME [header…] [row…] …)")
+        return .None
+    }
+    let header = Header {}
+    let keep_key = false
+    // Where each row is in `items`; the first one names the columns.
+    let rows: Vec<u64> = []
+    let i: u64 = 1
+    while i < items.len() {
+        let item = items[i]
+        let .Some(key) = item.keyword() else {
+            if !(item.kind is .Row(_)) {
+                bad_value(mut sink, item.span, "a table row is [value …], found ${item.describe()}")
+                return .None
+            }
+            rows.push(i)
+            i += 1
+            continue
+        }
+        if key == "keep-key" || key == "export-solver" {
+            if key == "keep-key" { keep_key = true } else { header.solver = true }
+            i += 1
+            continue
+        }
+        if i + 1 >= items.len() {
+            bad_value(mut sink, item.span, "`:$key` needs a value")
+            return .None
+        }
+        if is_one_of(key, ["type", "satisfies", "doc", "key", "ids", "id-type", "refs"]) {
+            header.take(key, items[i + 1], mut sink)?
+        } else {
+            bad_value(
+                mut sink, item.span,
+                "a table has no `:$key`; write :key, :ids, :id-type, :refs, :type, :satisfies, or :doc",
+            )
+        }
+        i += 2
+    }
+    if rows.is_empty() {
+        bad_value(mut sink, form.span, "a table needs a header row like [id name]")
+        return .None
+    }
+    let columns = table_columns(items[rows[0]], form.span, mut sink)?
+    let key_at: Option<u64> = .None
+    if header.key is .Some(key) {
+        let column = camel(key.text)
+        key_at = columns.find_index { name => name.text == column }
+        if key_at.is_none() {
+            bad_value(mut sink, key.span, "`:key ${key.text}` is not a column of the table")
+            return .None
+        }
+    }
+    // A cell of a `:refs` column, or of the key, is an id and not a reference to a value.
+    let holds_ids: Vec<bool> = []
+    for at in 0..columns.len() {
+        let column = columns[at]
+        holds_ids.push(key_at is .Some(k) && k == at || header.refs.any({ r => r.column.text == column.text }))
+    }
+    let records: Vec<Row> = []
+    let seen: Map<str, Span> = Map.new()
+    for at in rows.view_of()[1..] {
+        let row = items[at]
+        let cells = row.children()?
+        if cells.len() != columns.len() {
+            bad_value(
+                mut sink, row.span,
+                "the row has ${cells.len()} values but the header has ${columns.len()} columns",
+            )
+            continue
+        }
+        let parts = Vec.with_capacity<Part>(columns.len())
+        for c in 0..cells.len() {
+            let hidden = key_at is .Some(k) && k == c && !keep_key
+            if hidden || cells[c].is_symbol("-") { continue }
+            let value = if holds_ids[c] { lower_id(cells[c], mut sink)? } else { lower_datum(cells[c], mut sink)? }
+            parts.push(Part { key: .Some(columns[c].clone()), value })
+        }
+        let key = ""
+        if key_at is .Some(k) {
+            let .Some(text) = row_key(cells[k]) else {
+                bad_value(mut sink, cells[k].span, "a `:key` value is a name or string")
+                continue
+            }
+            if !is_new_key(text, cells[k].span, mut seen, mut sink) { continue }
+            key = text.to_owned()
+        }
+        records.push(Row { key, value: Datum { kind: .Record, parts, span: row.span } })
+    }
+    if header.ids.is_some() && key_at.is_none() {
+        bad_value(mut sink, form.span, "`:ids` needs `:key`")
+        return .None
+    }
+    if header.id_type.is_some() && header.ids.is_none() {
+        bad_value(mut sink, form.span, "`:id-type` needs `:ids`")
+        return .None
+    }
+    let value = rows_value(move records, key_at.is_some(), form.span)
+    .Some(table_def(form, move name, module, move header, move value))
+}
+
+priv fn table_columns(header: Sexp, table: Span, mut sink: Sink) -> Option<Vec<Name>> {
+    let columns: Vec<Name> = []
+    for cell in header.children()? {
+        let .Some(word) = word_of(cell) else {
+            bad_value(mut sink, cell.span, "a column is a name or a string")
+            return .None
+        }
+        let text = camel(word)
+        if names_have(columns, text) {
+            bad_value(mut sink, cell.span, "the column `$text` appears twice")
+            return .None
+        }
+        columns.push(Name { text, span: cell.span })
+    }
+    if columns.is_empty() {
+        bad_value(mut sink, table, "a table names at least one column")
+        return .None
+    }
+    .Some(move columns)
+}
+
+/// A key or a `:refs` cell: a bare name is the id itself, not a reference to a value, so
+/// `:language php` and `[process-per-request shared-nothing]` read like the keys they name.
+priv fn lower_id(form: Sexp, mut sink: Sink) -> Option<Datum> {
+    match form.kind {
+        .Symbol(s) if s != "null" => .Some(Datum { kind: .Str(s.clone()), span: form.span })
+        .Row(items) => {
+            let parts = Vec.with_capacity<Part>(items.len())
+            for item in items { parts.push(Part { value: lower_id(item, mut sink)? }) }
+            .Some(Datum { kind: .Array, parts, span: form.span })
+        }
+        _ => lower_datum(form, mut sink)
+    }
+}
+
+/// `(:column table …)`: the columns whose values are keys of another table.
+priv fn lower_refs(form: Sexp, mut sink: Sink) -> Option<Vec<Reference>> {
+    let items = form.list() ?? []
+    if form.list().is_none() || items.len() % 2 != 0 {
+        bad_value(mut sink, form.span, "write :refs (:column table …)")
+        return .None
+    }
+    let refs: Vec<Reference> = []
+    let at: u64 = 0
+    while at < items.len() {
+        let span = items[at].span
+        let table = name_of(items[at + 1])
+        if items[at].keyword() is .Some(column) && table is .Some(table) {
+            refs.push(Reference { column: Name { text: camel(column), span }, table: table.clone() })
+        } else {
+            bad_value(mut sink, span, "write :refs (:column table …)")
+            return .None
+        }
+        at += 2
+    }
+    .Some(move refs)
+}
+
+/// Lowers `(records NAME :key id (entry [:field value] …) …)` to a keyed record whose entries
+/// read vertically. The key column is copied into each entry, so a record keeps its own id. A
+/// `:defaults NAME` spreads a shared record into every entry.
+pub fn lower_records(form: Sexp, module: str, mut sink: Sink) -> Option<Def> {
+    let items = form.arguments() ?? []
+    let .Some(name) = first_name(items) else {
+        bad_value(mut sink, form.span, "write (records NAME :key id (entry :field value …) …)")
+        return .None
+    }
+    let header = Header {}
+    let array = false
+    let entries: Vec<u64> = []
+    let i: u64 = 1
+    while i < items.len() {
+        let item = items[i]
+        let .Some(key) = item.keyword() else {
+            if item.list().is_none() {
+                bad_value(mut sink, item.span, "a records entry is (key :field value …), found ${item.describe()}")
+                return .None
+            }
+            entries.push(i)
+            i += 1
+            continue
+        }
+        if key == "array" || key == "export-solver" {
+            if key == "array" { array = true } else { header.solver = true }
+            i += 1
+            continue
+        }
+        if i + 1 >= items.len() {
+            bad_value(mut sink, item.span, "`:$key` needs a value")
+            return .None
+        }
+        if is_one_of(key, ["type", "satisfies", "doc", "key", "defaults", "ids", "id-type", "refs"]) {
+            header.take(key, items[i + 1], mut sink)?
+        } else {
+            bad_value(
+                mut sink, item.span,
+                "records has no `:$key`; write :key, :defaults, :ids, :id-type, :refs, :type, :satisfies, or :doc",
+            )
+        }
+        i += 2
+    }
+    let .Some(key) = header.key.clone() else {
+        bad_value(mut sink, form.span, "records needs `:key id`")
+        return .None
+    }
+    if entries.is_empty() {
+        bad_value(mut sink, form.span, "`${name.text}` has no entries")
+        return .None
+    }
+    if header.id_type.is_some() && header.ids.is_none() {
+        bad_value(mut sink, form.span, "`:id-type` needs `:ids`")
+        return .None
+    }
+    let key_field = Name { text: camel(key.text), span: key.span }
+    let records: Vec<Row> = []
+    let seen: Map<str, Span> = Map.new()
+    for at in entries {
+        let entry = items[at]
+        let cells = entry.list()?
+        if cells.is_empty() {
+            bad_value(mut sink, entry.span, "a records entry needs a key")
+            return .None
+        }
+        let .Some(id) = row_key(cells[0]) else {
+            bad_value(mut sink, cells[0].span, "a records key is a name or a string")
+            return .None
+        }
+        if !is_new_key(id, cells[0].span, mut seen, mut sink) { continue }
+        let parts: Vec<Part> = [
+            Part { key: .Some(key_field.clone()), value: Datum { kind: .Str(id.to_owned()), span: cells[0].span } },
+        ]
+        if header.defaults is .Some(shared) {
+            parts.push(Part { spread: true, value: Datum { kind: .Ref(shared.clone()), span: shared.span } })
+        }
+        if add_entry_fields(entry, header.refs, mut parts, mut sink) {
+            records.push(Row { key: "$id", value: Datum { kind: .Record, parts, span: entry.span } })
+        }
+    }
+    if records.is_empty() { return .None }
+    let value = rows_value(move records, !array, form.span)
+    .Some(table_def(form, move name, module, move header, move value))
+}
+
+/// Adds an entry's `:field value` pairs, and tells whether every one was right.
+priv fn add_entry_fields(entry: Sexp, refs: Vec<Reference>, mut parts: Vec<Part>, mut sink: Sink) -> bool {
+    let cells = entry.arguments() ?? []
+    if cells.len() % 2 != 0 {
+        bad_value(mut sink, entry.span, "a records entry has :field value pairs")
+        return false
+    }
+    let ok = true
+    let at: u64 = 0
+    while at < cells.len() {
+        let .Some(field) = cells[at].keyword() else {
+            bad_value(mut sink, cells[at].span, "a records entry has :field value pairs")
+            return false
+        }
+        let text = camel(field)
+        let is_ref = refs.any { r => r.column.text == text }
+        let value = if is_ref { lower_id(cells[at + 1], mut sink) } else { lower_datum(cells[at + 1], mut sink) }
+        if value is .None { ok = false }
+        if move value is .Some(value) {
+            parts.push(Part { key: .Some(Name { text, span: cells[at].span }), value })
+        }
+        at += 2
+    }
+    ok
+}
+
+/// Lowers `(constants PREFIX (name value) …)` to one def for each entry.
+pub fn lower_constants(form: Sexp, module: str, mut sink: Sink) -> Vec<Def> {
+    let defs: Vec<Def> = []
+    let items = form.arguments() ?? []
+    let .Some(prefix) = first_name(items) else {
+        bad_value(mut sink, form.span, "write (constants PREFIX (name value) …)")
+        return defs
+    }
+    let at: u64 = 1
+    while at + 1 < items.len() && items[at].keyword() is .Some(key) {
+        if key != "type" && key != "satisfies" {
+            bad_value(mut sink, items[at].span, "a constants group has no `:$key`")
+            return defs
+        }
+        at += 2
+    }
+    if at == items.len() {
+        bad_value(mut sink, form.span, "`${prefix.text}` has no constants")
+        return defs
+    }
+    for entry in items[at..] {
+        let parts = entry.list() ?? []
+        let .Some(suffix) = first_name(parts) else {
+            bad_value(mut sink, entry.span, "write (name value) for each constant")
+            continue
+        }
+        let full = if suffix.text == prefix.text { prefix.text.clone() } else { "${prefix.text}-${suffix.text}" }
+        // Each entry is lowered as the `(def …)` it stands for, with the group's keys first.
+        let def: Vec<Sexp> = [
+            Sexp { kind: .Symbol("def"), span: entry.span }, Sexp { kind: .Symbol(full), span: suffix.span },
+        ]
+        let shared: u64 = 1
+        while shared < at {
+            let key = items[shared].keyword() ?? ""
+            if !parts[1..].any({ part => part.is_keyword(key) }) {
+                def.push(Sexp { kind: .Keyword(key.to_owned()), span: entry.span })
+                def.push(items[shared + 1].clone())
+            }
+            shared += 2
+        }
+        for part in parts[1..] {
+            if part.is_keyword("module") {
+                bad_value(
+                    mut sink, part.span,
+                    "a constants group is local to its file; move the entry to the file that owns it",
+                )
+                continue
+            }
+            def.push(part.clone())
+        }
+        if lower_def(Sexp { kind: .List(move def), span: entry.span }, module, mut sink) is .Some(def) {
+            // A group always exports a SCREAM_CASE constant, even when the prefix is uppercase.
+            def.export = scream(def.name.text)
+            defs.push(def)
+        }
+    }
+    defs
+}
+
+/// Lowers `(type NAME expression)`: a content type name that qmc writes to `generated/types.ts`
+/// and imports wherever a `:type` or `:satisfies` names it.
+pub fn lower_type(form: Sexp, mut sink: Sink) -> Option<TypeDef> {
+    let items = form.arguments() ?? []
+    let .Some(name) = first_name(items) else {
+        bad_value(mut sink, form.span, "write (type NAME expression)")
+        return .None
+    }
+    check_export(name, mut sink)
+    if items.len() == 1 {
+        bad_value(mut sink, form.span, "`${name.text}` has no type")
+        return .None
+    }
+    if items.len() != 2 {
+        bad_value(mut sink, form.span, "a type has one expression")
+        return .None
+    }
+    .Some(TypeDef { name, ty: type_expr(items[1], mut sink)?, span: form.span })
+}
+
+/// A TypeScript type expression. A string is raw TypeScript; a name is a type; a list is a generic
+/// application. The lowercase forms are the content spelling of the common generic types.
+pub fn type_expr(form: Sexp, mut sink: Sink) -> Option<str> {
+    match form.kind {
+        .Str(text) | .Symbol(text) => return .Some(text.clone())
+        .Num(n) => return .Some("$n")
+        _ => {}
+    }
+    let .Some(head) = form.head() else {
+        bad_value(mut sink, form.span, "a type is a name, a string, or a list")
+        return .None
+    }
+    let items = form.arguments() ?? []
+    match head {
+        "object" => return object_type(items, mut sink)
+        "literal" => return literal_type(items, form.span, mut sink)
+        "keys-of" => return .Some("keyof typeof ${value_export(form, items, mut sink)?}")
+        "item-of" => return .Some("(typeof ${value_export(form, items, mut sink)?})[number]")
+        _ => {}
+    }
+    let args: Vec<str> = []
+    for item in items { args.push(type_expr(item, mut sink)?) }
+    if args.is_empty() {
+        bad_value(mut sink, form.span, match head {
+            "union" => "a union names at least one type"
+            "intersection" => "an intersection names at least one type"
+            _ => "a generic type needs at least one argument"
+        })
+        return .None
+    }
+    let applied = match (head, args.len()) {
+        ("array", 1) => "ReadonlyArray<${args[0]}>"
+        ("record", 2) => "Record<${args[0]}, ${args[1]}>"
+        ("partial", 1) => "Partial<${args[0]}>"
+        ("readonly", 1) => "Readonly<${args[0]}>"
+        ("keyof", 1) => "keyof ${args[0]}"
+        ("exclude", 2) => "Exclude<${args[0]}, ${args[1]}>"
+        ("union", _) => std.text.join(args, " | ")
+        ("intersection", _) => std.text.join(args, " & ")
+        _ => "$head<${std.text.join(args, ", ")}>"
+    }
+    .Some(applied)
+}
+
+/// The export a `(keys-of VALUE)` or `(item-of VALUE)` type names.
+priv fn value_export(form: Sexp, items: [Sexp], mut sink: Sink) -> Option<str> {
+    let head = form.head() ?? ""
+    if items.len() != 1 {
+        bad_value(mut sink, form.span, "write ($head VALUE)")
+        return .None
+    }
+    if items[0].symbol() is .Some(name) { return .Some(constant(name)) }
+    bad_value(mut sink, items[0].span, "($head …) names a value")
+    .None
+}
+
+/// `(object (field type) …)` to a TypeScript object type. A field name ending in `?` is optional.
+priv fn object_type(items: [Sexp], mut sink: Sink) -> Option<str> {
+    let fields: Vec<str> = []
+    for item in items {
+        let .Some(parts) = item.list() else {
+            bad_value(mut sink, item.span, "write (field type) in an object type")
+            return .None
+        }
+        let word: view str = if parts.is_empty() { "" } else { word_of(parts[0]) ?? "" }
+        if parts.is_empty() || word_of(parts[0]).is_none() {
+            bad_value(mut sink, item.span, "an object field needs a name and a type")
+            return .None
+        }
+        if parts.len() != 2 {
+            bad_value(mut sink, item.span, "an object field has one type")
+            return .None
+        }
+        let end = word.len()
+        while end > 0 && word.byte(end - 1) == '?' { end -= 1 }
+        if end == 0 {
+            bad_value(mut sink, item.span, "an object field needs a name")
+            return .None
+        }
+        let optional = if end < word.len() { "?" } else { "" }
+        fields.push("${ts_key(word[..end])}$optional: ${type_expr(parts[1], mut sink)?}")
+    }
+    .Some(if fields.is_empty() { "{}" } else { "{ ${std.text.join(fields, "; ")} }" })
+}
+
+/// `(literal "value")` to a TypeScript literal type.
+priv fn literal_type(items: [Sexp], span: Span, mut sink: Sink) -> Option<str> {
+    if items.is_empty() {
+        bad_value(mut sink, span, "(literal …) takes at least one value")
+        return .None
+    }
+    let values: Vec<str> = []
+    for item in items {
+        match item.kind {
+            .Str(text) => values.push(ts_string(text))
+            .Num(n) => values.push("$n")
+            .Symbol(text) if text == "true" || text == "false" || text == "null" => values.push(text.clone())
+            _ => {
+                bad_value(mut sink, item.span, "a literal is a string, a number, true, false, or null")
+                return .None
+            }
+        }
+    }
+    .Some(std.text.join(values, " | "))
+}

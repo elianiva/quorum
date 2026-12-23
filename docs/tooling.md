@@ -11,13 +11,13 @@
 | Vite                       | Web app bundler, integrated into Alchemy's website dev/deploy flow                     |
 | Alchemy                    | Local Cloudflare development and deployment through the root `alchemy.run.ts`          |
 | Vitest                     | Unit and integration tests                                                             |
-| `spock`                    | Model checker and prover (one native binary, no Java); `pnpm verify` runs every model  |
+| Blood                      | Compiler for the Solver, qmc, and the models; `pnpm verify` runs every model           |
 | Playwright                 | Browsers for the cross-engine check (`pnpm test:engines`)                              |
 | `tsrs`                     | Rust port of the TypeScript 7 compiler; type checks and type-aware lint                |
 | `effect-tsgo`              | Effect diagnostics; runs in `pnpm typecheck`                                           |
 | `@effect/language-service` | Effect diagnostics config and editor support, including per-file `allowedUnstableApis` |
 
-Use `pnpm check` for the Vite+ checks, and `pnpm verify` to model-check and prove the spock models (a few seconds; the proofs need `z3` on PATH). Use `pnpm typecheck`, `pnpm test`, and `pnpm build` for Turbo tasks. Do not add standalone Prettier or ESLint configurations alongside Vite+.
+Use `pnpm check` for the Vite+ checks, and `pnpm verify` to check the models in `packages/verification`, which `pnpm test` also runs. `scripts/install-blood.sh` pins the Blood version for orbs and CI. Blood has no formatter yet, so nothing checks the layout of `.blood` files. Use `pnpm typecheck`, `pnpm test`, and `pnpm build` for Turbo tasks. Do not add standalone Prettier or ESLint configurations alongside Vite+.
 
 Dependencies are pinned to exact versions in workspace manifests and `pnpm-lock.yaml`. Keep Effect on one version across the workspace. `effect/ui` ships inside `effect` and is unstable, so review its release notes when upgrading Effect.
 

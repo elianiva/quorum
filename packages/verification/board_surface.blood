@@ -1,0 +1,153 @@
+// The board mount (apps/web/src/game/board-surface-machine.ts) and the tick subscription
+// (subscriptions.ts).
+namespace models.board_surface
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// The tick waits for a Ready surface. Off drops the Unavailable state, a negative control for
+    /// tick_safe.
+    pub checks_surface: bool = true
+    /// The bound of the finite check: states past MAX_TICKS are checked but not explored.
+    /// A recorded run has no bound, so the trace check turns this off.
+    pub bounded: bool = true
+}
+
+const MAX_TICKS: u8 = 4
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Surface {
+    Starting
+    Ready
+    Unavailable
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Clock {
+    Running
+    Paused
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub on_board: bool = false
+    pub surface: Surface = .Starting
+    pub clock: Clock = .Running
+    pub ticks: u8 = 0
+    pub tick_ok: bool = false
+}
+
+/// Whether the finite check explores `s`.
+pub fn bounded(s: State) -> bool { s.ticks <= MAX_TICKS }
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Open
+    Ready
+    Unavailable
+    Leave
+    Pause
+    Tick
+    Quiet
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) {
+        out.push(State {})
+    }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        if m.bounded && !bounded(s) { return }
+        out.push(.Open)
+        out.push(.Ready)
+        out.push(.Unavailable)
+        out.push(.Leave)
+        out.push(.Pause)
+        out.push(.Tick)
+        out.push(.Quiet)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            .Open => {
+                if s.on_board { return .None }
+                .Some(State { on_board: true, surface: .Starting, clock: .Running, tick_ok: false, ..s })
+            }
+            .Ready => {
+                if !s.on_board || s.surface == .Ready { return .None }
+                .Some(State { surface: .Ready, tick_ok: false, ..s })
+            }
+            .Unavailable => {
+                if !s.on_board || s.surface == .Unavailable { return .None }
+                .Some(State { surface: .Unavailable, tick_ok: false, ..s })
+            }
+            .Leave => {
+                if !s.on_board { return .None }
+                .Some(State { on_board: false, tick_ok: false, ..s })
+            }
+            .Pause => {
+                if !s.on_board { return .None }
+                let clock: Clock = if s.clock == .Running { .Paused } else { .Running }
+                .Some(State { clock, tick_ok: false, ..s })
+            }
+            .Tick => {
+                if !s.on_board || s.clock != .Running { return .None }
+                if m.checks_surface && s.surface != .Ready { return .None }
+                .Some(State { ticks: s.ticks + 1, tick_ok: true, ..s })
+            }
+            .Quiet => {
+                if !s.tick_ok { return .None }
+                .Some(State { tick_ok: false, ..s })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // A tick only happens on a mounted, ready board with a running clock.
+        models.breaks(mut broken, !s.tick_ok || (s.on_board && s.surface == .Ready && s.clock == .Running), "tick_safe")
+        // An unavailable board never ticks.
+        models.breaks(mut broken, s.surface != .Unavailable || !s.tick_ok, "unavailable_stops")
+    }
+}
+
+priv fn surface_name(s: Surface) -> str {
+    match s {
+        .Starting => "Starting"
+        .Ready => "Ready"
+        .Unavailable => "Unavailable"
+    }
+}
+
+priv fn clock_name(c: Clock) -> str {
+    match c {
+        .Running => "Running"
+        .Paused => "Paused"
+    }
+}
+
+/// apps/web/src/game/board-surface.test.ts logs every move but `quiet`, which it never makes.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Open => .{ name: "open" }
+            .Ready => .{ name: "ready" }
+            .Unavailable => .{ name: "unavailable" }
+            .Leave => .{ name: "leave" }
+            .Pause => .{ name: "pause" }
+            .Tick => .{ name: "tick" }
+            .Quiet => .{ name: "quiet" }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("on_board", models.json_bool(s.on_board))
+        out.push("surface", .Str { value: surface_name(s.surface) })
+        out.push("clock", .Str { value: clock_name(s.clock) })
+        out.push("ticks", models.json_int(s.ticks))
+        out.push("tick_ok", models.json_bool(s.tick_ok))
+        out.finish()
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {}

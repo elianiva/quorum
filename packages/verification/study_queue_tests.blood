@@ -1,0 +1,26 @@
+namespace models.study_queue
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "study_queue" }).verdict)
+}
+
+priv fn inside(space: verify.Space<State, Act, verify.Exact<Rules, State>>) -> u64 {
+    let n: u64 = 0
+    for index in 0..space.states_len() {
+        if space.get_cloned(index) is .Some(s) && bounded(s) { n += 1 }
+    }
+    n
+}
+
+// The walk checks the states one cancel past the bound and explores none of them, so the test
+// counts the states inside the bound.
+test "study_queue: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "study_queue" })
+    assert inside(space) == 336
+    assert models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(Rules {}, space) is .None
+}
+
+// Without the merge, Added can queue an id the queue already holds.
+test "study_queue: without the merge Added queues an id twice" {
+    assert verdict(Rules { merge: false }) == "no_duplicates"
+}

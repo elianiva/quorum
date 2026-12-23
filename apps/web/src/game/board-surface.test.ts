@@ -1,10 +1,10 @@
 // Drives the board mount through `update` (BoardReady, BoardFailed, Ticked, PauseToggled) and the
-// session's `continued` and `leaveBoard`, and checks each run against `code` in
-// verification/board_surface.spock. A tick is a step when the Game's time moves. Each move is also
-// tried from every state the run reaches, and where the code and the model's guard disagree the
-// move is listed and not made in the run (see the expected list at the end).
+// session's `continued` and `leaveBoard`, and checks each run against
+// packages/verification/board_surface.blood. A tick is a step when the Game's time moves. Each move
+// is also tried from every state the run reaches, and where the code and the model's guard disagree
+// the move is listed and not made in the run (see the expected list at the end).
 import { expect, test } from 'vitest'
-import { seeded, traceRefusal, type TraceLine } from '../../test/spock.ts'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 import { Message } from './message.ts'
 import { TICK_MS, initialModel, update } from './update.ts'
 import { continued, leaveBoard } from './update/session.ts'
@@ -45,7 +45,7 @@ const observed = (model: Model) => ({
 
 type Seen = ReturnType<typeof observed>
 
-// board_surface.spock's guard for each move.
+// board_surface.blood's guard for each move.
 const modelAllows = (s: Seen, move: Move): boolean => {
   switch (move) {
     case 'open':
@@ -68,7 +68,7 @@ const takes = (before: Model, after: Model, move: Move): boolean =>
     ? after.board.game.time !== before.board.game.time
     : JSON.stringify(observed(after)) !== JSON.stringify(observed(before))
 
-test('the board mount follows board_surface.spock through random moves', () => {
+test('the board mount follows board_surface.blood through random moves', () => {
   const disagreements = new Set<string>()
   const seen = new Set<string>()
   for (let seed = 1; seed <= 40; seed += 1) {
@@ -103,7 +103,7 @@ test('the board mount follows board_surface.spock through random moves', () => {
       lines.push({ action: move, state: move === 'tick' ? { ...after, ticks } : after })
       model = next
     }
-    expect(traceRefusal('board_surface.spock', 'code', lines), `seed ${seed}`).toBeNull()
+    expect(traceRefusal('board_surface', lines), `seed ${seed}`).toBeNull()
   }
   expect([...seen].sort()).toEqual([...MOVES].sort())
   expect([...disagreements].sort()).toEqual([

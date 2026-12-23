@@ -1,0 +1,91 @@
+namespace models.data_move
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "data_move" }).verdict)
+}
+
+/// `item_leaves`, both leads-tos, under the fairness `fair`.
+priv fn item_leaves(fair: Vec<verify.Fairness<Law>>) -> str {
+    let sp = verify.spec<Rules, State, Act>(Rules { stutters: true })
+    let space = sp.try_explore(.{ name: "data_move" }).space
+    let props: Vec<verify.Property<Pred>> = [
+        .LeadsTo { trigger: .ReshardItem, response: .NoReshardItem },
+        .LeadsTo { trigger: .EngineItem, response: .NoEngineItem },
+    ]
+    models.verdict_name(sp.try_liveness_of(space, props, fair, .{ name: "data_move" }))
+}
+
+test "data_move: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "data_move" })
+    assert space.states_len() == 1_176
+}
+
+test "data_move: without the single-move refusal, a second move item is queued on top of the first" {
+    assert verdict(Rules { single_guard: false }) == "at_most_one_item"
+}
+
+test "data_move: without the wait, a move finishes and writes a Shut Node" {
+    assert verdict(Rules { shut_guard: false }) == "no_move_on_shut"
+}
+
+test "data_move: without the cancel on sale, a move finishes after its target was sold" {
+    assert verdict(Rules { sell_guard: false }) == "no_orphan_move"
+}
+
+// The team keeps working the backlog (work.ts `advanceTeam` every Step), so a move item is built
+// unless the player cancels it first.
+test "data_move: a queued move item leaves the backlog" {
+    assert item_leaves([.Weak { law: .BuiltReshard }, .Weak { law: .BuiltEngine }]) == "proved"
+}
+
+test "data_move: without the team at work, a move item may sit on the backlog forever" {
+    assert item_leaves([]) == "~>"
+}
+
+// Checks each step from every state of 1 to 3 Databases, with at most one item of each kind and
+// no orphan, reachable or not. More Databases are not checked.
+test "data_move: each step keeps the rules, for every state of up to 3 Databases (bounded)" {
+    let phases: Vec<Phase> = [.Idle, .Building, .Copying]
+    let services: Vec<Service> = [.InService, .Draining, .Shut]
+    let top: u8 = 3
+    for nodes in 1..=top {
+        let m = Rules { nodes }
+        let all = bit(nodes) - 1
+        let targets: Vec<u8> = [NO_NODE]
+        for n in 0..nodes { targets.push(n) }
+        let services_of: Vec<[Service; 4]> = []
+        let codes: u64 = 1
+        for _ in 0..nodes { codes *= 3 }
+        for code in 0..codes {
+            let each: [Service; 4] = [.InService, .InService, .InService, .InService]
+            let rest = code
+            for n in 0..nodes.to_u64() {
+                each[n] = services[rest % 3]
+                rest /= 3
+            }
+            services_of.push(each)
+        }
+        let domain: Vec<State> = []
+        for rphase in phases {
+            for ephase in phases {
+                for ritems in 0..=1u8 {
+                    for eitems in 0..=1u8 {
+                        for rnode in targets {
+                            for enode in targets {
+                                for present in 0..=all {
+                                    for applied in 0..=all {
+                                        for service in services_of {
+                                            domain.push(State { rphase, rnode, ritems, ephase, enode, eitems, present, service, applied })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert models.broken_induction<Rules, State, Act>(m, domain) == .None
+        assert models.broken_step_over<Rules, State, Act>(m, domain) == .None
+    }
+}

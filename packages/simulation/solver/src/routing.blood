@@ -1,0 +1,457 @@
+//! The compiled Design, and how each Node splits its calls over its Links.
+namespace solver
+
+const RETRY_NAIVE: u64 = 1
+const RETRY_BACKOFF: u64 = 2
+const LB_WEIGHTED: u64 = 0
+const LB_ROUND_ROBIN: u64 = 1
+const LB_LEAST_CONNECTIONS: u64 = 2
+pub const LB_POWER_OF_TWO_CHOICES: u64 = 3
+pub const LB_HASH: u64 = 4
+const WEIGHT_FLOOR: f64 = 1e-6
+const WEIGHT_WHEN_NOT_FINITE: f64 = 1e9
+pub const NODE_FIELDS: u64 = 14
+pub const EDGE_FIELDS: u64 = 10
+pub const LINK_FIELDS: u64 = 4
+
+@derive(Copy)
+pub struct RouteNode {
+    pub type_code: u64
+    pub down: bool
+    /// A restart is known at once; any other failure waits for a health check.
+    pub restarting: bool
+    pub down_at: f64
+    pub sticky: bool
+    pub policy: u64
+    pub ttl: f64
+    pub check_every: f64
+    pub deep_check: bool
+    pub in_rotation: bool
+    pub serves: u64
+    pub layer4: bool
+}
+
+@derive(Copy)
+pub struct RouteEdge {
+    pub from_node: u64
+    pub to_node: u64
+    pub kinds: u64
+    pub retry: u64
+    pub timeout: f64
+    pub open: bool
+    pub bulkhead: bool
+    pub hedge: bool
+    pub failure: f64
+    pub egress: u64
+}
+
+/// How long the caller waits for one attempt.
+@inline
+pub fn RouteEdge.wait_ms(e: RouteEdge) -> f64 { if e.bulkhead { e.timeout.min(BULKHEAD_MS) } else { e.timeout } }
+
+/// A Link as the player drew it. `edge` is NOTHING when no traffic follows it.
+@derive(Copy)
+pub struct Drawn {
+    pub from_node: u64
+    pub to_node: u64
+    pub edge: u64
+    pub breaker: bool
+}
+
+/// Edge indices grouped by Node: `items[starts[n]..starts[n + 1]]`.
+pub struct Groups {
+    pub starts: Vec<u64> = []
+    pub items: Vec<u64> = []
+}
+
+@inline
+pub fn Groups.of(g: Groups, node: u64) -> [u64] from { g } { g.items[g.starts[node]..g.starts[node + 1]] }
+
+pub struct Design {
+    pub nodes: Vec<RouteNode> = []
+    pub edges: Vec<RouteEdge> = []
+    pub drawn: Vec<Drawn> = []
+    pub order: Vec<u64> = []
+    pub outs: Groups = Groups {}
+    /// The routed edges that end at each Node.
+    pub ins: Groups = Groups {}
+    /// The edges that feed a CDC connector.
+    pub mirrors: Groups = Groups {}
+    pub health_checked: bool = false
+    pub time: f64 = 0.0
+    pub generation: u64 = 0
+}
+
+@inline
+pub fn accepts(type_code: u64, kind: u64) -> bool { bit_set(COMPONENT_ACCEPTS[type_code], kind) }
+
+@inline
+pub fn Design.target(d: Design, edge: u64) -> u64 { d.edges[edge].to_node }
+
+@inline
+pub fn Design.target_type(d: Design, edge: u64) -> u64 { d.nodes[d.edges[edge].to_node].type_code }
+
+/// Groups the edges by the Node in `keys`, in index order. NOTHING leaves an edge out.
+fn grouped(count: u64, keys: [u64]) -> Groups {
+    let starts: Vec<u64> = Vec.filled(count + 1, 0)
+    for node in keys { if node != NOTHING { starts[node + 1] += 1 } }
+    for node in 0..count { starts[node + 1] += starts[node] }
+    let items: Vec<u64> = Vec.filled(starts[count], 0)
+    if items.len() > 0 {
+        let filled = starts.clone()
+        for edge in 0..keys.len() {
+            let node = keys[edge]
+            if node != NOTHING {
+                items[filled[node]] = edge
+                filled[node] += 1
+            }
+        }
+    }
+    Groups { starts: move starts, items: move items }
+}
+
+/// Reads the Design, or returns the status that says what is wrong with it.
+pub fn compile(node_fields: [f64], edge_fields: [f64], starts: [i32], out_edges: [i32], links: [f64]) -> Result<Design, i32> {
+    if node_fields.len() % NODE_FIELDS != 0 || edge_fields.len() % EDGE_FIELDS != 0 { return .Err(solver.status.SHORT_BLOCK) }
+    if links.len() % LINK_FIELDS != 0 { return .Err(solver.status.BAD_EDGE) }
+    let count = node_fields.len() / NODE_FIELDS
+    let edge_count = edge_fields.len() / EDGE_FIELDS
+    let d = Design {}
+    d.nodes.reserve(count)
+    d.edges.reserve(edge_count)
+    d.drawn.reserve(links.len() / LINK_FIELDS)
+    d.order.reserve(count)
+    d.outs.starts.reserve(count + 1)
+    d.outs.items.reserve(out_edges.len())
+    for index in 0..count {
+        let row = node_fields[index * NODE_FIELDS..(index + 1) * NODE_FIELDS]
+        let replica_without_primary = row[7] != 0.0 && row[8] == 0.0
+        d.nodes.push(RouteNode {
+            type_code: row[0].to_u64()
+            down: row[1] != 0.0
+            sticky: row[2] != 0.0
+            policy: row[3].to_u64()
+            ttl: row[4]
+            check_every: row[5]
+            deep_check: row[6] != 0.0
+            in_rotation: row[9] == 0.0 && !replica_without_primary
+            down_at: row[10]
+            restarting: row[11] != 0.0
+            serves: row[12].to_u64()
+            layer4: row[13] != 0.0
+        })
+    }
+    let mirrored: Vec<u64> = Vec.filled(edge_count, NOTHING)
+    for index in 0..edge_count {
+        let row = edge_fields[index * EDGE_FIELDS..(index + 1) * EDGE_FIELDS]
+        let from_node = row[0].to_u64()
+        let to_node = row[1].to_u64()
+        if from_node >= count || to_node >= count { return .Err(solver.status.BAD_EDGE) }
+        d.edges.push(RouteEdge {
+            from_node
+            to_node
+            kinds: row[2].to_u64()
+            retry: row[3].to_u64()
+            timeout: row[4]
+            open: row[5] != 0.0
+            bulkhead: row[6] != 0.0
+            hedge: row[7] != 0.0
+            failure: row[8]
+            egress: row[9].to_u64()
+        })
+        if d.nodes[to_node].type_code == solver.component.CDC { mirrored[index] = from_node }
+    }
+    for index in 0..links.len() / LINK_FIELDS {
+        let row = links[index * LINK_FIELDS..(index + 1) * LINK_FIELDS]
+        let from_node = row[0].to_u64()
+        let to_node = row[1].to_u64()
+        if from_node >= count || to_node >= count || row[2] >= edge_count.to_f64() { return .Err(solver.status.BAD_EDGE) }
+        d.drawn.push(Drawn { from_node, to_node, edge: index_or_nothing(row[2]), breaker: row[3] != 0.0 })
+    }
+
+    if starts.len() < count + 1 { return .Err(solver.status.SHORT_BLOCK) }
+    let last: u64 = 0
+    for node in 0..count + 1 {
+        let start = starts[node]
+        if start < 0 || start.to_u64() < last { return .Err(solver.status.BAD_EDGE) }
+        last = start.to_u64()
+        d.outs.starts.push(last)
+    }
+    if out_edges.len() < last { return .Err(solver.status.SHORT_BLOCK) }
+    let callees: Vec<u64> = Vec.filled(edge_count, NOTHING)
+    for index in 0..last {
+        let edge = out_edges[index]
+        if edge < 0 || edge.to_u64() >= edge_count { return .Err(solver.status.BAD_EDGE) }
+        d.outs.items.push(edge.to_u64())
+        callees[edge.to_u64()] = d.target(edge.to_u64())
+    }
+    d.ins = grouped(count, callees)
+    d.mirrors = grouped(count, mirrored)
+
+    // Callers come before the Nodes they call. A cycle's Nodes go last, in index order.
+    let waiting: Vec<u64> = Vec.filled(count, 0)
+    for policy in d.edges { waiting[policy.to_node] += 1 }
+    for node in 0..count { if waiting[node] == 0 { d.order.push(node) } }
+    let cursor: u64 = 0
+    let ordered: Vec<bool> = Vec.filled(count, false)
+    while cursor < d.order.len() {
+        let node = d.order[cursor]
+        cursor += 1
+        ordered[node] = true
+        for pass in 0..2u64 {
+            let first = if pass == 0 { d.outs.starts[node] } else { d.mirrors.starts[node] }
+            let end = if pass == 0 { d.outs.starts[node + 1] } else { d.mirrors.starts[node + 1] }
+            for at in first..end {
+                let target = d.target(if pass == 0 { d.outs.items[at] } else { d.mirrors.items[at] })
+                waiting[target] = waiting[target].wrapping_sub(1)
+                if waiting[target] == 0 { d.order.push(target) }
+            }
+        }
+    }
+    for node in 0..count { if !ordered[node] { d.order.push(node) } }
+    .Ok(move d)
+}
+
+/// The calls one request becomes on `policy` when `failure` of them fail.
+@inline
+pub fn amplification(policy: RouteEdge, failure: f64) -> f64 {
+    if policy.open { return 0.0 }
+    if policy.retry == RETRY_NAIVE { return attempts_for(failure) }
+    if policy.retry == RETRY_BACKOFF { return 1.0 + RETRY_BUDGET.min(attempts_for(failure) - 1.0) }
+    1.0
+}
+
+/// What each Node can take. `live` follows the last pass and `nominal` is the empty Node.
+pub struct Weights {
+    pub live: [f64]
+    pub nominal: [f64]
+    pub sick: [bool]
+    pub lb_algorithms: bool
+}
+
+@derive(Copy)
+pub struct Pair {
+    pub edge: u64
+    pub share: f64
+}
+
+/// Where a split's pairs start, and how many there are.
+@derive(Copy)
+struct Span {
+    first: u32 = 0
+    count: u32 = 0
+    /// The pass it is good for, `EVERY_PASS`, or 0 before it is made.
+    pass: u32 = 0
+}
+
+/// A split that the Design alone decides stays until the Design changes.
+const EVERY_PASS: u32 = 0xffff_ffff
+
+@derive(Copy)
+pub struct Slots {
+    pub first: u64 = 0
+    pub end: u64 = 0
+}
+
+/// The splits of this pass. Each is made once, when a Node first sends a kind.
+pub struct Splits {
+    generation: u64 = 0
+    pass: u32 = 0
+    spans: Vec<Span> = []
+    /// The pairs that stay until the Design changes, then the ones made from this pass's weights.
+    lasting: Vec<Pair> = []
+    pairs: Vec<Pair> = []
+    targets: Vec<u64> = []
+    usable: Vec<u64> = []
+    weights: Vec<f64> = []
+}
+
+/// Where the indices of `Splits.pairs` start; lower ones are in `Splits.lasting`.
+const FIRST_WEIGHED: u64 = 0x8000_0000
+
+/// Starts a pass: only the splits that weights decide are made again.
+pub fn Splits.reset(mut s: Splits, design: Design) {
+    let keys = design.nodes.len() * NK
+    s.pairs.clear()
+    s.pass += 1
+    if s.generation != design.generation || s.spans.len() != keys {
+        s.generation = design.generation
+        s.pass = 1
+        refill(mut s.spans, keys, Span {})
+        s.lasting.clear()
+    }
+}
+
+@inline
+pub fn Splits.slots(mut s: Splits, design: Design, node: u64, kind: u64, weights: Weights) -> Slots {
+    let key = node * NK + kind
+    let span = s.spans[key]
+    if span.pass != EVERY_PASS && span.pass != s.pass { span = s.fill(design, node, kind, key, weights) }
+    Slots { first: span.first.to_u64(), end: (span.first + span.count).to_u64() }
+}
+
+@inline
+pub fn Splits.pair(s: Splits, at: u64) -> Pair { if at < FIRST_WEIGHED { s.lasting[at] } else { s.pairs[at - FIRST_WEIGHED] } }
+
+@inline(never)
+fn Splits.fill(mut s: Splits, design: Design, node: u64, kind: u64, key: u64, weights: Weights) -> Span {
+    let first = s.pairs.len()
+    let lasts = s.split(design, node, kind, weights)
+    let count = s.pairs.len() - first
+    let span = Span { first: (FIRST_WEIGHED + first).to_u32(), count: count.to_u32(), pass: s.pass }
+    if lasts {
+        span = Span { first: s.lasting.len().to_u32(), count: count.to_u32(), pass: EVERY_PASS }
+        for at in first..first + count { s.lasting.push(s.pairs[at]) }
+        s.pairs.truncate(first)
+    }
+    s.spans[key] = span
+    span
+}
+
+@inline
+fn listens(source: RouteNode, target: RouteNode, kind: u64) -> bool {
+    if target.type_code != solver.component.SERVER || kind >= NR { return true }
+    if target.serves == 0 { return false }
+    let reads_path = source.type_code == solver.component.GW || (source.type_code == solver.component.LB && !source.layer4)
+    !reads_path || bit_set(target.serves, kind)
+}
+
+/// Whether a server Node runs a Service that answers `kind`.
+@inline
+pub fn RouteNode.answers(n: RouteNode, kind: u64) -> bool { n.type_code != solver.component.SERVER || kind >= NR || bit_set(n.serves, kind) }
+
+/// Whether callers have noticed that `node` is down.
+@inline
+fn Design.noticed(d: Design, node: u64, after_seconds: f64) -> bool {
+    let it = d.nodes[node]
+    it.down && (it.restarting || d.time - it.down_at >= after_seconds)
+}
+
+/// Whether `node` can pass a data kind on to a store.
+fn Design.leads_on(d: Design, node: u64, kind: u64) -> bool {
+    for next in d.outs.of(node) { if accepts(d.target_type(next), kind) { return true } }
+    false
+}
+
+/// Fills `s.targets` with the edges `node` may send `kind` on.
+fn Splits.takers(mut s: Splits, design: Design, node: u64, kind: u64) {
+    let source = design.nodes[node]
+    let is_data = bit_set(DATA_KINDS_MASK, kind)
+    s.targets.clear()
+    s.usable.clear()
+    for edge in design.outs.of(node) {
+        let policy = design.edges[edge]
+        let target = design.nodes[policy.to_node]
+        let type_code = target.type_code
+        let carries = source.type_code != solver.component.GW || bit_set(policy.kinds, kind)
+        if accepts(type_code, kind) && carries && listens(source, target, kind) {
+            s.usable.push(edge)
+            let only_passes_on = type_code == solver.component.CACHE || type_code == solver.component.POOLER || type_code == solver.component.LB
+            if !only_passes_on || !is_data || design.leads_on(policy.to_node, kind) { s.targets.push(edge) }
+        }
+    }
+    if s.targets.len() > 0 { std.mem.swap(mut s.usable, mut s.targets) }
+
+    // Of the usable edges, prefer the ones built for the kind over a fallback store.
+    s.targets.clear()
+    for edge in s.usable {
+        if !bit_set(COMPONENT_FALLBACK[design.target_type(edge)], kind) { s.targets.push(edge) }
+    }
+    if kind == solver.kind.Q_SCAN {
+        let warehouses: u64 = 0
+        for at in 0..s.targets.len() {
+            let edge = s.targets[at]
+            let target = design.nodes[design.target(edge)]
+            if target.type_code == solver.component.WAREHOUSE && !target.down {
+                s.targets[warehouses] = edge
+                warehouses += 1
+            }
+        }
+        if warehouses > 0 {
+            s.targets.truncate(warehouses)
+            return
+        }
+    }
+    if s.targets.len() == 0 { std.mem.swap(mut s.usable, mut s.targets) }
+}
+
+/// Keeps the targets that callers have not noticed as down, or every target when none is left.
+fn Splits.drop_noticed(mut s: Splits, design: Design, after_seconds: f64) {
+    let kept: u64 = 0
+    for edge in s.targets { if !design.noticed(design.target(edge), after_seconds) { kept += 1 } }
+    if kept > 0 && kept < s.targets.len() {
+        s.targets.retain({ edge => !design.noticed(design.target(edge), after_seconds) })
+    }
+}
+
+@inline
+fn Splits.even(mut s: Splits, share: f64) { for edge in s.targets { s.pairs.push(Pair { edge, share }) } }
+
+/// Shares by weight: `resting` for a down Node, and `live` for the others.
+fn Splits.weighted(mut s: Splits, design: Design, live: [f64], resting: [f64]) {
+    s.weights.clear()
+    let sum: f64 = 0.0
+    for edge in s.targets {
+        let target = design.target(edge)
+        let weight = if design.nodes[target].down { resting[target] } else { live[target] }
+        let clamped: f64 = if weight.is_finite() { weight.max(WEIGHT_FLOOR) } else { WEIGHT_WHEN_NOT_FINITE }
+        s.weights.push(clamped)
+        sum += clamped
+    }
+    for at in 0..s.targets.len() { s.pairs.push(Pair { edge: s.targets[at], share: s.weights[at] / sum }) }
+}
+
+/// Appends the split of `kind` at `node` to `s.pairs`, and returns whether the Design alone decided it.
+fn Splits.split(mut s: Splits, design: Design, node: u64, kind: u64, weights: Weights) -> bool {
+    let source = design.nodes[node]
+    s.takers(design, node, kind)
+    s.targets.retain({ edge => design.nodes[design.target(edge)].in_rotation })
+    let count = s.targets.len()
+    if count == 0 { return true }
+    let balancer = source.type_code == solver.component.LB
+    if (count == 1 && !balancer) || (source.type_code == solver.component.LOG && kind == solver.kind.CHANGE) {
+        s.even(1.0)
+        return true
+    }
+    if source.type_code == solver.component.DNS {
+        if design.health_checked { s.drop_noticed(design, source.ttl) }
+        s.even(1.0 / s.targets.len().to_f64())
+        return true
+    }
+    if !balancer {
+        s.weighted(design, weights.live, weights.live)
+        return false
+    }
+
+    s.drop_noticed(design, source.check_every)
+    if source.deep_check && design.health_checked { s.targets.retain({ edge => !weights.sick[design.target(edge)] }) }
+    if s.targets.len() == 0 { return false }
+    let first = s.pairs.len()
+    let even_share = 1.0 / s.targets.len().to_f64()
+    let policy: u64 = if weights.lb_algorithms || source.policy == LB_ROUND_ROBIN { source.policy } else { LB_WEIGHTED }
+    if policy == LB_ROUND_ROBIN || policy == LB_HASH {
+        s.even(even_share)
+    } else if policy == LB_LEAST_CONNECTIONS {
+        s.weighted(design, weights.live, weights.nominal)
+    } else if policy == LB_POWER_OF_TWO_CHOICES {
+        s.weighted(design, weights.live, weights.nominal)
+        for at in first..s.pairs.len() { s.pairs[at].share = (1.0 - P2C_IMBALANCE) * s.pairs[at].share + P2C_IMBALANCE * even_share }
+    } else {
+        s.weighted(design, weights.nominal, weights.nominal)
+    }
+
+    if source.sticky {
+        let rank_sum: f64 = 0.0
+        let rank: f64 = 1.0
+        for _ in first..s.pairs.len() {
+            rank_sum += rank
+            rank *= STICKY_DECAY
+        }
+        rank = 1.0
+        for at in first..s.pairs.len() {
+            s.pairs[at].share = (1.0 - STICKY_SHARE) * s.pairs[at].share + (STICKY_SHARE * rank) / rank_sum
+            rank *= STICKY_DECAY
+        }
+    }
+    false
+}

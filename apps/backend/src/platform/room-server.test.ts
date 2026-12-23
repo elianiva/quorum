@@ -1,20 +1,19 @@
 // Drives the RoomObject (room-object.ts) through its handlers with random moves, and checks each
-// run against `played` in apps/web/verification/room_server.spock (`code` from the
-// Room `publish` leaves, with no alarm). The test plays the runtime: three
-// socket slots k1..k3 (a socket is Off while it is not in `getWebSockets()`, and closing once the
-// object called `close` on it and its `webSocketClose` has not run), the storage and its alarm, the
-// wall clock (W0 and W1, more than ROOM_IDLE_MS apart), and a restart that builds a new object on
-// the same storage with no socket attached. Seats s1 and s2 say Hello with those ids; s1 carries
-// the owner's token. A frame the object ignores or refuses is logged as nothing; an Intents frame
-// or a Ballot the object accepted is logged even when nothing the model shows changed, since the
-// model records it in `last`. A Ballot may come from a closing socket: the client sent it before
-// the server's close frame reached it. After each step the pure guards in room.ts are compared with
-// the model's guards for the same state.
+// run against packages/verification/room_server.blood (`code` from the Room `publish` leaves, with
+// no alarm). The test plays the runtime: three socket slots k1..k3 (a socket is Off while it is not
+// in `getWebSockets()`, and closing once the object called `close` on it and its `webSocketClose`
+// has not run), the storage and its alarm, the wall clock (W0 and W1, more than ROOM_IDLE_MS
+// apart), and a restart that builds a new object on the same storage with no socket attached. Seats
+// s1 and s2 say Hello with those ids; s1 carries the owner's token. A frame the object ignores or
+// refuses is logged as nothing; an Intents frame or a Ballot the object accepted is logged even
+// when nothing the model shows changed, since the model records it in `last`. A Ballot may come
+// from a closing socket: the client sent it before the server's close frame reached it. After each
+// step the pure guards in room.ts are compared with the model's guards for the same state.
 import { Result } from 'effect'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { newGame } from '@quorum/simulation/company'
 import { SIM_VERSION } from '@quorum/simulation/version'
-import { seeded, traceRefusals, type TraceLine } from '../../test/spock.ts'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 import {
   apply,
   ballot as ballotOf,
@@ -288,7 +287,7 @@ const MOVES = [
 ] as const
 type Move = (typeof MOVES)[number]
 
-test('the RoomObject follows room_server.spock through random moves', async () => {
+test('the RoomObject follows room_server.blood through random moves', async () => {
   const seen = new Set<string>()
   const disagreements = new Set<string>()
   const runs: Array<ReadonlyArray<TraceLine>> = []
@@ -430,7 +429,7 @@ test('the RoomObject follows room_server.spock through random moves', async () =
     }
     runs.push(lines)
   }
-  const refusals = await traceRefusals('room_server.spock', 'played', runs)
+  const refusals = runs.map((lines) => traceRefusal('room_server', lines))
   expect(
     refusals.flatMap((refusal, at) => (refusal === null ? [] : [`seed ${at + 1}: ${refusal}`])),
   ).toEqual([])

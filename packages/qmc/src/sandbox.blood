@@ -1,0 +1,590 @@
+/// Sandboxes: a Board, its objectives, and the Incident each one teaches.
+///
+/// A Sandbox is content, not a hand-written function. `(sandbox …)` declares the Board, the
+/// starting research and users, and one `(objective …)` per step. `(sandbox-themes …)` orders the
+/// themes the title screen groups them by, and `(sandbox-research …)` names a list of Research a
+/// Sandbox can require.
+///
+/// A `:link` is a path: `(users -> lb -> server1 server2 -> database)` draws an edge across every
+/// arrow, from each Node on one side to each Node on the other.
+///
+/// The generated data is declarative: the Simulation builds the Game and the condition functions
+/// from it.
+namespace qmc
+
+pub struct Board { pub nodes: Vec<BoardNode>, pub links: Vec<BoardLink> }
+
+pub struct Sandbox {
+    pub id: Name
+    pub name: str
+    pub theme: Name
+    pub era: Name
+    pub users: Number
+    pub research: Vec<Name>
+    pub board: Board
+    pub mix: Option<MixRef>
+    pub cash: Option<Number>
+    pub objectives: Vec<Objective>
+    pub span: Span
+}
+
+pub struct BoardNode {
+    pub id: str
+    pub component: Name
+    pub x: Number
+    pub y: Number
+    pub fields: Vec<Setting>
+    pub span: Span
+}
+
+pub struct BoardLink { pub from: str, pub to: str, pub fields: Vec<Setting>, pub span: Span }
+
+/// A Node or Link setting. The key is in camel case: `:upgraded-at` is `upgradedAt`.
+pub struct Setting { pub key: str, pub value: SettingValue, pub span: Span }
+
+pub enum SettingValue { Num(Number), Text(str), Flag(bool), List(Vec<Name>) }
+
+/// `(design …)`: a fixed Design with no objectives, such as the big board the free Sandbox loads
+/// and the title screen shows behind its menu. It places its own Users.
+pub struct Design {
+    pub id: Name
+    pub name: str
+    pub era: Name
+    pub users: Number
+    pub board: Board
+    pub boxes: Vec<DesignBox>
+}
+
+/// `:box (:id ID :name "Name" :nodes (…))`: a named group drawn around Nodes.
+pub struct DesignBox { pub id: Name, pub name: str, pub nodes: Vec<Name> }
+
+pub struct SandboxResearch { pub name: Name, pub members: Vec<Name> }
+
+pub struct Objective {
+    pub goal: str
+    pub hold: Number
+    pub users: Option<Number>
+    pub incident: Option<ForcedIncident>
+    pub condition: Condition
+    pub span: Span
+}
+
+/// The Incident an objective starts.
+pub struct ForcedIncident {
+    pub kind: Name
+    pub only: Option<Name>
+    pub survive: bool
+    pub magnitude: Option<Number>
+}
+
+/// What an objective waits for: a kind from `CONDITIONS`, and its arguments in the kind's order.
+/// An omitted optional argument is absent.
+pub struct Condition { pub kind: str, pub args: Vec<Setting> }
+
+@derive(Copy, Eq)
+priv enum ArgType {
+    /// A share from 0 to 1, written as `90%` or `0.9`.
+    Share
+    /// A plain number.
+    Number
+    /// A number that may be left out.
+    OptionalNumber
+    /// An Incident id.
+    Incident
+    /// The named game state an `answering` objective also accepts.
+    Unless
+}
+
+/// An argument of a condition: the condition's name, the argument's key, and its type.
+priv struct ConditionArg { kind: str, key: str, ty: ArgType }
+
+/// Every condition an objective can name.
+priv const CONDITIONS: [str; 21] = [
+    "apdex", "serve", "within", "draining", "fast", "checkout", "steady-reads", "fresh", "nearby",
+    "keeps-customers", "delivering", "answering", "uncompromised", "back-within", "drilled",
+    "drilled-and-quiet", "shielded", "shut-out", "no-personal-page", "connected", "kept-most",
+]
+
+/// The arguments, in the order the generated data writes them.
+priv const CONDITION_ARGS: [ConditionArg; 24] = [
+    ConditionArg { kind: "apdex", key: "target", ty: .Share },
+    ConditionArg { kind: "serve", key: "apdex", ty: .Share },
+    ConditionArg { kind: "within", key: "apdex", ty: .Share },
+    ConditionArg { kind: "within", key: "burn", ty: .Number },
+    ConditionArg { kind: "draining", key: "apdex", ty: .Share },
+    ConditionArg { kind: "draining", key: "depth", ty: .Number },
+    ConditionArg { kind: "fast", key: "p99", ty: .Number },
+    ConditionArg { kind: "checkout", key: "apdex", ty: .Share },
+    ConditionArg { kind: "steady-reads", key: "p99", ty: .Number },
+    ConditionArg { kind: "steady-reads", key: "burn", ty: .OptionalNumber },
+    ConditionArg { kind: "nearby", key: "apdex", ty: .Share },
+    ConditionArg { kind: "nearby", key: "mean", ty: .Number },
+    ConditionArg { kind: "keeps-customers", key: "apdex", ty: .Share },
+    ConditionArg { kind: "keeps-customers", key: "min-users", ty: .Number },
+    ConditionArg { kind: "answering", key: "apdex", ty: .Share },
+    ConditionArg { kind: "answering", key: "unless", ty: .Unless },
+    ConditionArg { kind: "answering", key: "tolerance", ty: .Number },
+    ConditionArg { kind: "uncompromised", key: "apdex", ty: .Share },
+    ConditionArg { kind: "back-within", key: "seconds", ty: .Number },
+    ConditionArg { kind: "shielded", key: "apdex", ty: .Share },
+    ConditionArg { kind: "shut-out", key: "incident", ty: .Incident },
+    ConditionArg { kind: "shut-out", key: "min-users", ty: .Number },
+    ConditionArg { kind: "connected", key: "apdex", ty: .Share },
+    ConditionArg { kind: "kept-most", key: "apdex", ty: .Share },
+]
+
+priv const UNLESS: [str; 2] = ["rolling-back", "config-answered"]
+
+priv fn read_string(given: Option<view Sexp>, what: str, mut sink: Sink) -> Option<str> {
+    let form = given?
+    if form.kind is .Str(text) { return .Some(text.clone()) }
+    sink.push(
+        Diagnostic.error("expected-text", form.span, "$what is a string, found ${form.describe()}")
+            .label("expected a string"),
+    )
+    .None
+}
+
+priv fn read_flag(form: Sexp, what: str, mut sink: Sink) -> Option<bool> {
+    if form.is_symbol("true") { return .Some(true) }
+    if form.is_symbol("false") { return .Some(false) }
+    sink.push(
+        Diagnostic.error("expected-flag", form.span, "$what is true or false, found ${form.describe()}")
+            .label("expected true or false"),
+    )
+    .None
+}
+
+/// A number with no unit.
+priv fn read_unitless(form: Option<view Sexp>, what: str, mut sink: Sink) -> Option<Number> {
+    let n = read_number(form, what, mut sink)?
+    if n.value.unit == .None { return .Some(n.value) }
+    sink.error("unit", n.span, "$what is a plain number, found ${n.value}")
+    .None
+}
+
+/// A whole number of at least 1.
+priv fn read_positive(given: Option<view Sexp>, what: str, mut sink: Sink) -> Option<Number> {
+    let form = given?
+    let n = read_unitless(.Some(form), what, mut sink)?
+    if n.value.is_int() && n.value >= Ratio.int(1) { return .Some(n) }
+    sink.error("range", form.span, "$what is a whole number of at least 1, found $n")
+    .None
+}
+
+/// A share, written as `90%` or `0.9`.
+priv fn read_fraction(form: Sexp, what: str, mut sink: Sink) -> Option<Number> {
+    let n = match form.kind {
+        .Num(n) => n
+        _ => {
+            sink.error("expected-share", form.span, "$what is a share, found ${form.describe()}")
+            return .None
+        }
+    }
+    if n.unit != .None && n.unit != .Percent {
+        sink.error("unit", form.span, "$what is a share, found $n")
+        return .None
+    }
+    let share = n.base()
+    if share.neg || share > Ratio.int(1) {
+        sink.error("range", form.span, "$what is between 0 and 1, found $n")
+        return .None
+    }
+    .Some(n)
+}
+
+/// Finds the `:key value` pairs of a form from `start` on. A repeated key is an error unless it is
+/// in `repeatable`, which a Board uses for its Nodes and Links. An empty `allowed` takes any key.
+priv fn find_pairs(
+    items: [Sexp], start: u64, allowed: [str], repeatable: [str], what: str, mut sink: Sink,
+) -> Option<Vec<Slot>> {
+    let slots: Vec<Slot> = []
+    let seen: Map<str, Span> = Map.new()
+    let ok = true
+    let at = start
+    while at < items.len() {
+        let span = items[at].span
+        let .Some(key) = items[at].keyword() else {
+            sink.error("expected-key", span, "expected a :key in $what, found ${items[at].describe()}")
+            ok = false
+            at += 1
+            continue
+        }
+        if !allowed.is_empty() && !is_one_of(key, allowed) {
+            let d = Diagnostic.error("unknown-key", span, "$what takes no `:$key`")
+            if suggest(key, allowed) is .Some(near) { d = d.help("did you mean `:$near`?") }
+            sink.push(move d)
+            ok = false
+        }
+        if at + 1 >= items.len() {
+            sink.error("missing-value", span, "`:$key` needs a value")
+            return .None
+        }
+        if !is_one_of(key, repeatable) && seen.replace(key.to_owned(), span) is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate-key", span, "`:$key` is given twice").note(first, "first given here"),
+            )
+            ok = false
+        }
+        slots.push(Slot { key: at, value: at + 1 })
+        at += 2
+    }
+    if ok { .Some(move slots) } else { .None }
+}
+
+/// Reports a key the form leaves out. A form stops at the first one.
+priv fn require_key(keys: Keys, key: str, what: str, span: Span, mut sink: Sink) -> Option<()> {
+    if keys.has(key) { return .Some(()) }
+    sink.push(Diagnostic.error("missing-key", span, "$what needs `:$key`").label("no :$key"))
+    .None
+}
+
+/// The name of a Sandbox or a Design.
+priv fn board_id(form: Sexp, what: str, mut sink: Sink) -> Option<Name> {
+    read_name(item_at(form.list()?, 1), what, mut sink)
+}
+
+pub fn lower_sandbox(form: Sexp, mut sink: Sink) -> Option<Sandbox> {
+    let allowed: [str; 10] = [
+        "name", "theme", "era", "users", "research", "mix", "cash", "node", "link", "objective",
+    ]
+    let .Some(id) = board_id(form, "a Sandbox id", mut sink) else {
+        sink.error("bad-form", form.span, "write (sandbox ID :name … :theme … :era … :users …)")
+        return .None
+    }
+    let what = "a Sandbox"
+    let slots = find_pairs(form.list()?, 2, allowed, ["node", "link", "objective"], what, mut sink)?
+    let keys = Keys { items: form.list()?, slots }
+    require_key(keys, "name", what, form.span, mut sink)?
+    let name = read_string(keys.get("name"), "a Sandbox name", mut sink)?
+    require_key(keys, "theme", what, form.span, mut sink)?
+    let theme = read_name(keys.get("theme"), "a Sandbox theme", mut sink)?
+    require_key(keys, "era", what, form.span, mut sink)?
+    let era = read_name(keys.get("era"), "a Sandbox Era", mut sink)?
+    require_key(keys, "users", what, form.span, mut sink)?
+    let users = read_positive(keys.get("users"), "Sandbox users", mut sink)?
+    let objectives: Vec<Objective> = []
+    for slot in keys.slots {
+        if !keys.items[slot.key].is_keyword("objective") { continue }
+        if lower_objective(keys.items[slot.value], mut sink) is .Some(objective) { objectives.push(objective) }
+    }
+    .Some(Sandbox {
+        id, name, theme, era, users,
+        research: read_name_list(keys.get("research"), "Sandbox research", mut sink),
+        board: lower_board(keys, mut sink),
+        mix: lower_board_mix(keys.get("mix"), mut sink),
+        cash: read_unitless(keys.get("cash"), "Sandbox cash", mut sink),
+        objectives, span: form.span,
+    })
+}
+
+pub fn lower_design(form: Sexp, mut sink: Sink) -> Option<Design> {
+    let .Some(id) = board_id(form, "a Design id", mut sink) else {
+        sink.error("bad-form", form.span, "write (design ID :name … :era … :users …)")
+        return .None
+    }
+    let what = "a Design"
+    let allowed: [str; 6] = ["name", "era", "users", "node", "link", "box"]
+    let slots = find_pairs(form.list()?, 2, allowed, ["node", "link", "box"], what, mut sink)?
+    let keys = Keys { items: form.list()?, slots }
+    require_key(keys, "name", what, form.span, mut sink)?
+    let name = read_string(keys.get("name"), "a Design name", mut sink)?
+    require_key(keys, "era", what, form.span, mut sink)?
+    let era = read_name(keys.get("era"), "a Design Era", mut sink)?
+    require_key(keys, "users", what, form.span, mut sink)?
+    let users = read_positive(keys.get("users"), "Design users", mut sink)?
+    let boxes: Vec<DesignBox> = []
+    for slot in keys.slots {
+        if !keys.items[slot.key].is_keyword("box") { continue }
+        if lower_box(keys.items[slot.value], mut sink) is .Some(group) { boxes.push(group) }
+    }
+    .Some(Design { id, name, era, users, board: lower_board(keys, mut sink), boxes })
+}
+
+priv fn lower_box(form: Sexp, mut sink: Sink) -> Option<DesignBox> {
+    let .Some(items) = form.list() else {
+        sink.error("bad-form", form.span, "write :box (:id ID :name \"Name\" :nodes (…))")
+        return .None
+    }
+    let what = "a box"
+    let keys = Keys { items, slots: find_pairs(items, 0, ["id", "name", "nodes"], [], what, mut sink)? }
+    require_key(keys, "id", what, form.span, mut sink)?
+    let id = read_name(keys.get("id"), "a box id", mut sink)?
+    require_key(keys, "name", what, form.span, mut sink)?
+    let name = read_string(keys.get("name"), "a box name", mut sink)?
+    require_key(keys, "nodes", what, form.span, mut sink)?
+    .Some(DesignBox { id, name, nodes: read_name_list(keys.get("nodes"), "a box's Nodes", mut sink) })
+}
+
+/// Lowers `(sandbox-themes NAME …)`.
+pub fn lower_themes(form: Sexp, mut sink: Sink) -> Vec<Name> {
+    let themes: Vec<Name> = []
+    for item in form.arguments() ?? [] {
+        if read_name(.Some(item), "a Sandbox theme", mut sink) is .Some(theme) { themes.push(theme) }
+    }
+    themes
+}
+
+/// Lowers `(sandbox-research NAME research…)`.
+pub fn lower_sandbox_research(form: Sexp, mut sink: Sink) -> Option<SandboxResearch> {
+    let items = form.arguments() ?? []
+    let .Some(name) = first_name(items) else {
+        sink.error("bad-form", form.span, "write (sandbox-research NAME research…)")
+        return .None
+    }
+    let members: Vec<Name> = []
+    for item in items[1..] {
+        if read_name(.Some(item), "a Research or research-set name", mut sink) is .Some(member) {
+            members.push(member)
+        }
+    }
+    .Some(SandboxResearch { name, members })
+}
+
+priv fn read_name_list(given: Option<view Sexp>, what: str, mut sink: Sink) -> Vec<Name> {
+    let names: Vec<Name> = []
+    let .Some(form) = given else { return names }
+    if form.list().is_none() {
+        sink.error("expected-list", form.span, "$what is a list of names, found ${form.describe()}")
+    }
+    for item in form.list() ?? [] {
+        if read_name(.Some(item), what, mut sink) is .Some(name) { names.push(name) }
+    }
+    names
+}
+
+/// A mix name, `(:kind share …)`, or `(mix :kind share …)`.
+priv fn lower_board_mix(given: Option<view Sexp>, mut sink: Sink) -> Option<MixRef> {
+    let form = given?
+    if form.symbol() is .Some(text) { return .Some(.Named(Name { text: text.to_owned(), span: form.span })) }
+    if form.list().is_none() {
+        sink.error("bad-value", form.span, "a Sandbox mix is a mix name or (:kind share …)")
+        return .None
+    }
+    let items = if form.has_head("mix") { form.arguments() ?? [] } else { form.list() ?? [] }
+    let shares: Vec<MixShare> = []
+    let ok = true
+    let at: u64 = 0
+    while at < items.len() {
+        let key = items[at]
+        if at + 1 >= items.len() || !key.is_key() {
+            sink.error("expected-key", key.span, "a mix is :kind share pairs, like :page 60%")
+            ok = false
+        } else if read_fraction(items[at + 1], "a mix share", mut sink) is .Some(value) {
+            let kind = Name { text: (key.keyword() ?? "").to_owned(), span: key.span }
+            shares.push(MixShare { kind, share: Spanned { value, span: items[at + 1].span } })
+        } else {
+            ok = false
+        }
+        at += 2
+    }
+    if ok { .Some(.Inline(Mix { name: .None, shares, span: form.span })) } else { .None }
+}
+
+/// The `:node` and `:link` entries of a Sandbox or a Design.
+priv fn lower_board(keys: Keys, mut sink: Sink) -> Board {
+    let board = Board { nodes: [], links: [] }
+    for slot in keys.slots {
+        let value = keys.items[slot.value]
+        if keys.items[slot.key].is_keyword("node") {
+            if lower_node(value, mut sink) is .Some(node) { board.nodes.push(node) }
+        } else if keys.items[slot.key].is_keyword("link") {
+            add_links(value, mut board.links, mut sink)
+        }
+    }
+    board
+}
+
+priv fn lower_node(form: Sexp, mut sink: Sink) -> Option<BoardNode> {
+    let .Some(items) = form.list() else {
+        sink.error("bad-form", form.span, "write :node (:id ID :component COMPONENT :x X :y Y :field value…)")
+        return .None
+    }
+    let what = "a Node"
+    let keys = Keys { items, slots: find_pairs(items, 0, [], [], what, mut sink)? }
+    require_key(keys, "id", what, form.span, mut sink)?
+    let id = read_name(keys.get("id"), "a Node id", mut sink)?
+    require_key(keys, "component", what, form.span, mut sink)?
+    let component = read_name(keys.get("component"), "a Node Component", mut sink)?
+    require_key(keys, "x", what, form.span, mut sink)?
+    let x = read_unitless(keys.get("x"), "a Node x", mut sink)?
+    require_key(keys, "y", what, form.span, mut sink)?
+    let y = read_unitless(keys.get("y"), "a Node y", mut sink)?
+    let fields = lower_settings(keys, ["id", "component", "x", "y"], mut sink)
+    .Some(BoardNode { id: move id.text, component, x, y, fields, span: form.span })
+}
+
+/// `:link (users -> lb -> server1 server2 -> database :timeout 1)` draws every Link along the
+/// path: every Node on the left of an arrow reaches every Node on its right. Fields apply to every
+/// Link the path draws.
+priv fn add_links(form: Sexp, mut links: Vec<BoardLink>, mut sink: Sink) {
+    let .Some(items) = form.list() else {
+        sink.error("bad-form", form.span, "write :link (FROM -> TO)")
+        return
+    }
+    let path_end: u64 = 0
+    while path_end < items.len() && !items[path_end].is_key() { path_end += 1 }
+    let .Some(slots) = find_pairs(items, path_end, [], [], "a Link", mut sink) else { return }
+    let fields = lower_settings(Keys { items, slots }, [], mut sink)
+    let steps: Vec<Vec<str>> = [[]]
+    for item in items[..path_end] {
+        if item.is_symbol("->") {
+            steps.push([])
+        } else if item.symbol() is .Some(node) {
+            steps[steps.len() - 1].push(node.to_owned())
+        } else {
+            sink.push(
+                Diagnostic.error(
+                    "expected-name", item.span,
+                    "a Link path is Node names joined with ->, found ${item.describe()}",
+                )
+                    .label("expected a Node name or ->"),
+            )
+        }
+    }
+    if steps.len() < 2 {
+        sink.push(Diagnostic.error("bad-form", form.span, "write :link (FROM -> TO)").label("no -> in the path"))
+        return
+    }
+    if steps.any({ step => step.is_empty() }) {
+        sink.push(
+            Diagnostic.error("bad-form", form.span, "every -> needs a Node on each side")
+                .label("empty part of the path"),
+        )
+        return
+    }
+    for i in 1..steps.len() {
+        for from in steps[i - 1] {
+            for to in steps[i] {
+                links.push(BoardLink { from: from.clone(), to: to.clone(), fields: fields.clone(), span: form.span })
+            }
+        }
+    }
+}
+
+/// The settings of a Node or a Link: every pair but the ones in `known`.
+priv fn lower_settings(keys: Keys, known: [str], mut sink: Sink) -> Vec<Setting> {
+    let fields: Vec<Setting> = []
+    for slot in keys.slots {
+        let key = keys.items[slot.key].keyword() ?? ""
+        if is_one_of(key, known) { continue }
+        let value = keys.items[slot.value]
+        if lower_setting(value, mut sink) is .Some(found) {
+            fields.push(Setting { key: camel(key), value: found, span: value.span })
+        }
+    }
+    fields
+}
+
+priv fn lower_setting(form: Sexp, mut sink: Sink) -> Option<SettingValue> {
+    match form.kind {
+        .Num(n) => .Some(.Num(n))
+        .Str(s) => .Some(.Text(s.clone()))
+        .Symbol(s) => match s {
+            "true" => .Some(.Flag(true))
+            "false" => .Some(.Flag(false))
+            _ => .Some(.Text(s.clone()))
+        }
+        .List(_) => .Some(.List(read_name_list(.Some(form), "a list item", mut sink)))
+        _ => {
+            sink.error("sandbox", form.span, "expected a value, found ${form.describe()}")
+            .None
+        }
+    }
+}
+
+priv fn lower_objective(form: Sexp, mut sink: Sink) -> Option<Objective> {
+    let items = form.list()?
+    let what = "an objective"
+    if !form.has_head("objective") {
+        sink.error("bad-form", form.span, "write (objective :goal … :hold … :condition …)")
+        return .None
+    }
+    let allowed: [str; 5] = ["goal", "hold", "users", "incident", "condition"]
+    let keys = Keys { items, slots: find_pairs(items, 1, allowed, [], what, mut sink)? }
+    require_key(keys, "goal", what, form.span, mut sink)?
+    let goal = read_string(keys.get("goal"), "an objective goal", mut sink)?
+    require_key(keys, "hold", what, form.span, mut sink)?
+    let hold = read_positive(keys.get("hold"), "an objective hold", mut sink)?
+    let users = read_positive(keys.get("users"), "objective users", mut sink)
+    let incident = lower_forced_incident(keys.get("incident"), mut sink)
+    require_key(keys, "condition", what, form.span, mut sink)?
+    let condition = lower_condition(keys.get("condition"), mut sink)?
+    .Some(Objective { goal, hold, users, incident, condition, span: form.span })
+}
+
+priv fn lower_forced_incident(given: Option<view Sexp>, mut sink: Sink) -> Option<ForcedIncident> {
+    let form = given?
+    let .Some(items) = form.list() else {
+        sink.error(
+            "bad-form", form.span, "write :incident (:kind KIND :only COMPONENT :survive false :magnitude 4)",
+        )
+        return .None
+    }
+    let allowed: [str; 4] = ["kind", "only", "survive", "magnitude"]
+    let keys = Keys { items, slots: find_pairs(items, 0, allowed, [], "an objective Incident", mut sink)? }
+    require_key(keys, "kind", "an Incident", form.span, mut sink)?
+    let kind = read_name(keys.get("kind"), "an Incident kind", mut sink)?
+    let only = read_name(keys.get("only"), "an Incident Component", mut sink)
+    let survive = true
+    if keys.get("survive") is .Some(value) { survive = read_flag(value, "Incident survive", mut sink)? }
+    let magnitude = read_unitless(keys.get("magnitude"), "an Incident magnitude", mut sink)
+    .Some(ForcedIncident { kind, only, survive, magnitude })
+}
+
+priv fn lower_condition(given: Option<view Sexp>, mut sink: Sink) -> Option<Condition> {
+    let form = given?
+    let items = form.list()?
+    let .Some(kind) = form.head() else {
+        sink.error("bad-form", form.span, "a condition starts with its name, like (serve :apdex 90%)")
+        return .None
+    }
+    if !is_one_of(kind, CONDITIONS) {
+        let d = Diagnostic.error("unknown-condition", form.span, "there is no condition `$kind`")
+        if suggest(kind, CONDITIONS) is .Some(near) { d = d.help("did you mean `$near`?") }
+        sink.push(move d)
+        return .None
+    }
+    let specs: Vec<ConditionArg> = []
+    for arg in CONDITION_ARGS { if arg.kind == kind { specs.push(arg.clone()) } }
+    if specs.is_empty() && items.len() > 1 {
+        sink.push(
+            Diagnostic.error("bad-args", form.span, "`$kind` takes no arguments").label("remove the values"),
+        )
+        return .None
+    }
+    let allowed = [spec.key.clone() for spec in specs]
+    let keys = Keys { items, slots: find_pairs(items, 1, allowed, [], "a condition", mut sink)? }
+    let args: Vec<Setting> = []
+    for spec in specs {
+        if spec.ty != .OptionalNumber { let _ = require_key(keys, spec.key, "a condition", form.span, mut sink) }
+        let .Some(arg) = keys.get(spec.key) else { continue }
+        let .Some(value) = lower_condition_arg(arg, spec.ty, mut sink) else { continue }
+        // The game reads the target of an `apdex` condition as its Apdex.
+        let key = if spec.key == "target" { "apdex" } else { camel(spec.key) }
+        args.push(Setting { key, value, span: arg.span })
+    }
+    .Some(Condition { kind: kind.to_owned(), args })
+}
+
+priv fn lower_condition_arg(form: Sexp, ty: ArgType, mut sink: Sink) -> Option<SettingValue> {
+    match ty {
+        .Share => .Some(.Num(read_fraction(form, "a condition apdex", mut sink)?))
+        .Number | .OptionalNumber => .Some(.Num(read_unitless(.Some(form), "a condition argument", mut sink)?))
+        .Incident => {
+            let name = read_name(.Some(form), "a condition Incident", mut sink)?
+            .Some(.Text(name.text.clone()))
+        }
+        .Unless => {
+            if form.symbol() is .Some(word) && is_one_of(word, UNLESS) { return .Some(.Text(word.to_owned())) }
+            sink.push(
+                Diagnostic.error(
+                    "unknown-value", form.span,
+                    "an answering condition unless is one of rolling-back, config-answered",
+                )
+                    .label("unknown state"),
+            )
+            .None
+        }
+    }
+}

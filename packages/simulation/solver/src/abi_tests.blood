@@ -1,0 +1,100 @@
+namespace solver
+
+priv fn zeros(count: u64) -> Vec<f64> { Vec.filled(count, 0.0) }
+
+/// Runs a board of `count` empty Nodes with the given rows, as the host does.
+priv fn run(mut s: Solver, scalars: [f64], count: u64) -> i32 {
+    let kinds = zeros(NR)
+    let queries = zeros(NB)
+    let demand = zeros(NK)
+    let intake = zeros(count)
+    let bytes: Vec<u8> = Vec.filled(26, 0)
+    s.solve(Inputs { scalars, demand, intake, routes: [], mix: kinds, value: kinds, payload: kinds, query: queries, kind_service: kinds, research: bytes })
+}
+
+priv fn open_board(count: u64) -> Solver {
+    let s = Solver {}
+    let starts: Vec<i32> = Vec.filled(count + 1, 0)
+    assert s.redesign(zeros(count * NODE_FIELDS), [], starts, [], [], false, 0.0) == solver.status.OK
+    s
+}
+
+test "a bad block gives a status and no Ledger" {
+    let empty = Solver {}
+    assert run(mut empty, zeros(0), 0) == solver.status.NO_DESIGN
+    assert empty.touch(false, 0.0) == solver.status.NO_DESIGN
+
+    let board = open_board(2)
+    assert run(mut board, zeros(2 * SCALARS), 2) == solver.status.OK
+    assert board.figures() > 0
+    assert run(mut board, zeros(SCALARS), 2) == solver.status.SHORT_BLOCK
+    assert board.figures() == 0
+    assert board.bottleneck() == NOT_SOLVED
+}
+
+test "an Edge to a Node that is not there is refused" {
+    let edge = zeros(EDGE_FIELDS)
+    edge[1] = 2.0
+    let s = Solver {}
+    assert s.redesign(zeros(2 * NODE_FIELDS), edge, [0, 0, 0], [], [], false, 0.0) == solver.status.BAD_EDGE
+}
+
+test "an Incident from a newer catalog is refused" {
+    let board = open_board(1)
+    let row = zeros(SCALARS)
+    row[solver.slot.INCIDENT] = INCIDENT_IDS.len().to_f64()
+    assert run(mut board, row, 1) == solver.status.OK
+    row[solver.slot.INCIDENT] = INCIDENT_IDS.len().to_f64() + 1.0
+    assert run(mut board, row, 1) == solver.status.UNSUPPORTED
+}
+
+test "a Node row reads its slots" {
+    let row = zeros(SCALARS)
+    row[solver.slot.TYPE_CODE] = solver.component.SERVER.to_f64()
+    row[solver.slot.DOWN] = 1.0
+    row[solver.slot.DOWN_OOM] = 1.0
+    row[solver.slot.CLUSTER] = -1.0
+    row[solver.slot.CERT_UNTIL] = 42.0
+    row[solver.slot.DEGRADE] = 1.0
+    let node = node_of(row)
+    assert node.type_code == solver.component.SERVER
+    assert node.down && node.down_oom && node.degrade && !node.shed
+    assert node.cluster == NOTHING
+    assert node.cert_until == 42.0
+    assert node.blast == 1.0
+}
+
+test "research bits arrive lowest first" {
+    let kinds = zeros(NR)
+    let bytes: Vec<u8> = Vec.filled(26, 0)
+    bytes[0] = 5
+    bytes[8] = 128
+    let .Ok(game) = move game_of(Inputs { scalars: [], demand: [], intake: [], routes: [], mix: kinds, value: kinds, payload: kinds, query: kinds, kind_service: kinds, research: bytes }) else {
+        assert false
+        return
+    }
+    assert game.has(0) && game.has(2) && game.has(71)
+    assert !game.has(1) && !game.has(3) && !game.has(70)
+}
+
+test "Users send every request kind to their load balancer" {
+    let nodes = zeros(2 * NODE_FIELDS)
+    nodes[0] = solver.component.USERS.to_f64()
+    nodes[NODE_FIELDS] = solver.component.LB.to_f64()
+    let edge = zeros(EDGE_FIELDS)
+    edge[1] = 1.0
+    let .Ok(design) = move compile(nodes, edge, [0, 1, 1], [0], []) else {
+        assert false
+        return
+    }
+    design.generation = 1
+    let splits = Splits {}
+    splits.reset(design)
+    let weights = Weights { live: [1.0, 1.0], nominal: [1.0, 1.0], sick: [false, false], lb_algorithms: false }
+    for kind in 0..NR {
+        let slots = splits.slots(design, 0, kind, weights)
+        assert slots.end - slots.first == 1
+        assert splits.pair(slots.first).edge == 0 && splits.pair(slots.first).share == 1.0
+    }
+}
+

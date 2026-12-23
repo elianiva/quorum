@@ -1,0 +1,74 @@
+namespace models.replication
+
+priv fn verdict(m: Rules) -> str { models.step_verdict<Rules, State, Act>(m) }
+
+// The walk checks the states past 3 losses and explores none of them, so the test counts the
+// states inside the bound.
+test "replication: the code keeps every rule" {
+    let m = Rules {}
+    let space = verify.spec<Rules, State, Act>(m).explore(.{ name: "replication" })
+    let inside: u64 = 0
+    for index in 0..space.states_len() {
+        if space.get_cloned(index) is .Some(s) && bounded(m, s) { inside += 1 }
+    }
+    assert inside == 6340
+    assert models.broken_step(m, space) == .None
+}
+
+// Failing over a serving Node promotes a lagging standby over a live primary and loses writes.
+test "replication: failing over a serving Node loses writes" {
+    assert verdict(Rules { down_guard: false }) == "serving_loses_nothing"
+}
+
+// Without the demotion both Nodes stay Databases: two leaders take writes.
+test "replication: without the demotion two leaders take writes" {
+    assert verdict(Rules { demote: false }) == "one_leader"
+}
+
+// Charging every standby's crash loses writes a synchronous standby held.
+test "replication: charging a synchronous standby's crash" {
+    assert verdict(Rules { sync_safe: false }) == "sync_crash_loses_nothing"
+}
+
+// Charging nothing at the crash lets an asynchronous standby take over losing nothing.
+test "replication: an asynchronous takeover that costs nothing" {
+    assert verdict(Rules { crash_rpo: false }) == "async_failover_loses_lag"
+}
+
+// An asynchronous standby charged at the crash and again by `failOver` (or by `promoteReplica`
+// of an asynchronous replica): one failure lost 2% twice. The old calls: `setStandby(db, true,
+// false)`; an Instance failure on the Database: data 98; `failOver(db)`: data 96.04.
+test "replication: one failure charged twice" {
+    assert verdict(Rules { charge_once: false }) == "loss_at_most_once"
+}
+
+// A standby turned on after the primary died took over with every write: a Zone outage over a
+// Database with no standby, `setStandby(db, true, true)`, `failOver(db)`: data 100.
+test "replication: a standby set while the primary is down" {
+    assert verdict(Rules { freeze_standby: false }) == "standby_promote_has_copy"
+}
+
+// The loss followed the sync setting at the promotion: a Zone outage over a Database linked into
+// an asynchronous replica, `setSync(replica, true)`, `promoteReplica`: data 100.
+test "replication: a replica's sync set while the primary is down" {
+    assert verdict(Rules { freeze_sync: false }) == "promotion_loses_its_lag"
+}
+
+// `disconnect(db, replica)`, `promoteReplica(replica)`: a replica that copied nothing became the
+// Database.
+test "replication: promoting an unlinked replica" {
+    assert verdict(Rules { promote_linked: false }) == "promote_needs_link"
+}
+
+// A Zone outage over the replica's zone, `promoteReplica(replica)`: a dead replica became the
+// Database and served at once.
+test "replication: promoting a replica that is down" {
+    assert verdict(Rules { promote_live: false }) == "promote_needs_live_replica"
+}
+
+// A replica linked after the primary died has copied nothing, yet it can be promoted:
+// `disconnect(db, replica)`; a Zone outage over the Database; `connect(db, replica)`;
+// `promoteReplica(replica)`. A real replica attached to a dead primary holds nothing to promote.
+test "replication: linking a replica while the primary is down" {
+    assert verdict(Rules { link_live: false }) == "replica_promote_has_copy"
+}

@@ -1,0 +1,73 @@
+namespace models.design
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "design" }).verdict)
+}
+
+/// The code without the guard `g`, checking only the rule `name` that guard protects.
+priv fn without(g: Guard, name: str) -> str { verdict(Rules { off: guard(g), checks: rule(name) }) }
+
+/// The states inside the bounds. `inside` counts only these; the states past them are checked too.
+priv fn inside(m: Rules) -> u64 needs { std.test.Asserts } {
+    let space = verify.spec<Rules, State, Act>(m).explore(.{ name: "design" })
+    assert space.states_len() == 485_536
+    let count: u64 = 0
+    for index in 0..space.states_len() {
+        if space.get_cloned(index) is .Some(s) && small(m, s) { count += 1 }
+    }
+    count
+}
+
+test "design: the code keeps every rule" {
+    assert inside(Rules {}) == 22_255
+}
+
+// Without `withSidecarsInPods`, cutting the Cluster Link after the mesh Link keeps the sidecar:
+//   connect(s, k1); connect(s, m); disconnect(s, k1)
+// and so does sell(k1).
+test "design: without withSidecarsInPods a sidecar outlives its pod" {
+    assert verdict(Rules { off: guard(.PodSidecar) }) == "sidecar_in_cluster"
+}
+
+// Without `splitsCaller`, unboxing splits a caller over two groups, and so does a second
+// Database linked into a Read Replica, which moves the replica into its group:
+//   connect(s, d1); boxNodes([d1, d2]); connect(s, d2); unboxNodes([d1])
+//   connect(s, d1); boxNodes([d1, r]); connect(s, r); connect(d2, r)
+test "design: without the regroup refusal a caller reads two groups" {
+    assert verdict(Rules { off: guard(.RegroupGuard) }) == "one_group"
+}
+
+// Without `withOneGroupPerCaller`, a Read Replica cut from its primary leaves its caller in two
+// groups (lookups.ts `dataGroupOf` follows `primaryOf`). The shortest run has three Links before
+// the cut:
+//   connect(d1, r); boxNodes([d1, d2]); connect(s, r); connect(s, d2); disconnect(d1, r)
+test "design: without withOneGroupPerCaller an orphaned replica splits its caller" {
+    assert verdict(Rules { off: guard(.OrphanReplica), max_links: 3 }) == "one_group"
+}
+
+test "design: each guard of linkRefusalOf and setLbVariant protects its rule" {
+    assert without(.ControlCaller, "one_control_each") == "one_control_each"
+    assert without(.ControlOne, "one_control_each") == "one_control_each"
+    assert without(.MeshCluster, "sidecar_in_cluster") == "sidecar_in_cluster"
+    assert without(.OnePrimary, "one_primary") == "one_primary"
+    assert without(.TapSource, "taps_sample") == "taps_sample"
+    assert without(.Declared, "links_carry") == "links_carry"
+    assert without(.Carries, "links_carry") == "links_carry"
+    assert without(.OneGroup, "one_group") == "one_group"
+    assert without(.FanOut, "fan_out") == "fan_out"
+    assert without(.NoLoop, "no_loop") == "no_loop"
+    assert without(.VariantGuard, "links_carry") == "links_carry"
+}
+
+// Four guards are backed by other checks, so dropping them breaks no rule; only the message
+// changes. Without the `from === to` check, a Load Balancer into itself is still a loop
+// (`reaches(to, from)` starts where it ends) and every other self Link is undeclared or a
+// control Link from the wrong Component. Without "Databases do not link to each other", a
+// Database sends nothing on (`maxOut` 0). Without the App Server to Worker check and the CDC
+// source check, the catalog's `outbound` lists refuse the same Links: an App Server does not
+// list Worker, and only a Database lists CDC Connector.
+test "design: four guards are backed by other checks" {
+    let off = guard(.Distinct) | guard(.DbDb) | guard(.ServerWorker) | guard(.MirrorSource)
+    let checks = rule("no_self_link") | rule("no_database_links") | rule("no_server_to_worker") | rule("cdc_reads_database")
+    assert inside(Rules { off, checks }) == 22_255
+}

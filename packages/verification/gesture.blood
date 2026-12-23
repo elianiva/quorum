@@ -1,0 +1,204 @@
+// The board's gesture (packages/ui/src/board/gesture-machine.ts) and the events pointer.ts and
+// controller.ts route into it. pointerdown sends EmptyPressed (Panning, or Boxing with Shift),
+// NodePressed (Dragging), FooterPressed (PressPending, with `since` set only when `holds` is
+// true) and PortPressed (Linking). A non-primary second touch calls controller.ts `beginPinch`,
+// which sends SecondTouch, when `pointerOf` finds the gesture's pointer (any gesture but Idle, so
+// not after a hold completes under a finger), and while Pinching when one touch is left.
+// pointermove sends PointerMoved. pointerup and pointercancel call `finish`: while Pinching it
+// sends TouchEnded, otherwise PointerReleased or PointerCancelled, and then it reads the gesture
+// it started with to fire onLink (only Linking, and only over another Node: otherwise the wire
+// springs back), onBox (only Boxing) or onNodeMove (only a moved Dragging). `advanceHold` ticks
+// PressPending and Holding and fires onFooter when a hold completes.
+// `card` is the dragged card's view: held on pointerdown, lifted once a drag moves, none
+// otherwise.
+// Zooming, the world position, and the tap and footer answers that do not move the gesture are
+// outside this model, and `links`, `boxes` and `footers` stop at one: the model checks each first
+// release, not a second one.
+namespace models.gesture
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// `beginPinch` calls `letGo` and `syncCards` after SecondTouch, so a drag card is not left held.
+    pub let_go: bool = true
+    /// HoldTicked needs a recorded press time.
+    pub hold_guard: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Gesture { Idle, Panning, Boxing, Dragging, PressPending, Holding, Linking, Pinching }
+
+/// Whether the footer press recorded a press time.
+@derive(Copy, Eq, Hash, Show)
+pub enum Since { Unset, Set }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Card { NoCard, Held, Lifted }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub gesture: Gesture = .Idle
+    pub since: Since = .Unset
+    pub touches: u8 = 0
+    pub card: Card = .NoCard
+    pub links: u8 = 0
+    pub boxes: u8 = 0
+    pub footers: u8 = 0
+    pub moved: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Press { box: bool }
+    PressNode
+    PressFooter { s: Since }
+    PressPort
+    MoveFar
+    TickStart
+    TickDone
+    Second
+    Up { over: bool }
+    Cancel
+}
+
+priv fn idle(s: State) -> bool { s.gesture == .Idle && s.touches == 0 }
+
+/// The touches and gesture left after `finish`: a pinch loses one touch, anything else all.
+priv fn released(s: State) -> State {
+    let touches = if s.gesture == .Pinching { s.touches - 1 } else { 0 }
+    let gesture: Gesture = if s.gesture == .Pinching && touches > 0 { .Pinching } else { .Idle }
+    State { touches, gesture, card: .NoCard, ..s }
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(_m: Self, _s: State, mut out: Vec<Act>) {
+        out.push(.Press { box: false })
+        out.push(.Press { box: true })
+        out.push(.PressNode)
+        out.push(.PressPort)
+        out.push(.PressFooter { s: .Unset })
+        out.push(.PressFooter { s: .Set })
+        out.push(.MoveFar)
+        out.push(.TickStart)
+        out.push(.TickDone)
+        out.push(.Second)
+        out.push(.Up { over: false })
+        out.push(.Up { over: true })
+        out.push(.Cancel)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // pointer.ts pointerdown on empty canvas: Panning, or Boxing while Shift is held.
+            .Press { box } => {
+                if !idle(s) { return .None }
+                let gesture: Gesture = if box { .Boxing } else { .Panning }
+                .Some(State { gesture, touches: 1, ..s })
+            }
+            // pointer.ts pointerdown on a node, or on the selection frame.
+            .PressNode => {
+                if !idle(s) { return .None }
+                .Some(State { gesture: .Dragging, touches: 1, card: .Held, moved: false, ..s })
+            }
+            // pointer.ts pointerdown on a footer: `since` is set only when the footer holds. The
+            // footer draws a pressed ring, not a held card, so `card` stays as it was.
+            .PressFooter { s: since } => {
+                if !idle(s) { return .None }
+                .Some(State { gesture: .PressPending, touches: 1, since, ..s })
+            }
+            // pointer.ts pointerdown on an out port.
+            .PressPort => {
+                if !idle(s) { return .None }
+                .Some(State { gesture: .Linking, touches: 1, ..s })
+            }
+            // pointer.ts pointermove past the drag threshold: PressPending, Holding and Dragging
+            // become a moved drag and lift the dragged card (`view.lifted = true`), a footer's card
+            // too. A pan that moves stays Panning, which this model does not see.
+            .MoveFar => {
+                if s.gesture != .PressPending && s.gesture != .Holding && s.gesture != .Dragging { return .None }
+                .Some(State { gesture: .Dragging, moved: true, card: .Lifted, ..s })
+            }
+            // controller.ts `advanceHold`: a PressPending with a press time becomes Holding, and a
+            // Holding whose progress reaches 1 completes into Idle and fires the footer answer.
+            .TickStart => {
+                if s.gesture != .PressPending || (m.hold_guard && s.since != .Set) { return .None }
+                .Some(State { gesture: .Holding, ..s })
+            }
+            .TickDone => {
+                if s.gesture != .Holding { return .None }
+                .Some(State { gesture: .Idle, footers: 1, card: .NoCard, ..s })
+            }
+            // controller.ts `beginPinch` from a non-primary pointerdown: SecondTouch, then `letGo`.
+            // Idle has no pointer to pinch with, and Pinching takes a touch while it has one left.
+            .Second => {
+                if s.gesture == .Idle || s.touches != 1 { return .None }
+                let card: Card = if m.let_go { .NoCard } else { s.card }
+                .Some(State { gesture: .Pinching, touches: 2, card, ..s })
+            }
+            // pointer.ts `finish` on pointerup: TouchEnded while Pinching, else PointerReleased, and
+            // the release answer that belongs to the gesture it started with. `over` is whether the
+            // pointer is over another Node: a link released elsewhere springs back without onLink.
+            .Up { over } => {
+                if s.touches == 0 { return .None }
+                let links = if s.gesture == .Linking && over { 1 } else { s.links }
+                let boxes = if s.gesture == .Boxing { 1 } else { s.boxes }
+                .Some(State { links, boxes, ..released(s) })
+            }
+            // pointer.ts `finish` on pointercancel: the same event, and the cancelled answer fires
+            // nothing.
+            .Cancel => if s.touches == 0 { .None } else { .Some(released(s)) }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // A second touch never leaves a drag card selected.
+        models.breaks(mut broken, s.gesture != .Pinching || s.card == .NoCard, "pinch_drops_the_card")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // A pointer up or cancel always returns to Idle once no pointer is left.
+        if s.touches > 0 && next.touches == 0 && next.gesture != .Idle { broken.push("up_returns_idle") }
+        // A hold cannot begin without a recorded press time.
+        if s.gesture == .PressPending && next.gesture == .Holding && s.since != .Set { broken.push("hold_needs_press") }
+        // A link release fires only from Linking, and a box release only from Boxing.
+        if next.links > s.links && s.gesture != .Linking { broken.push("link_from_linking") }
+        if next.boxes > s.boxes && s.gesture != .Boxing { broken.push("box_from_boxing") }
+        // The footer answer fires only when a hold completes.
+        if next.footers > s.footers && s.gesture != .Holding { broken.push("footer_from_holding") }
+    }
+}
+
+/// gesture-model.test.ts logs `since` and `moved` only in the gestures that hold them.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Press { box } => .{ name: "press", args: [models.json_bool(box)] }
+            .PressNode => .{ name: "press_node" }
+            .PressFooter { s } => .{ name: "press_footer", args: [models.json_variant("$s")] }
+            .PressPort => .{ name: "press_port" }
+            .MoveFar => .{ name: "move_far" }
+            .TickStart => .{ name: "tick_start" }
+            .TickDone => .{ name: "tick_done" }
+            .Second => .{ name: "second" }
+            .Up { over } => .{ name: "up", args: [models.json_bool(over)] }
+            .Cancel => .{ name: "cancel" }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("gesture", models.json_variant("${s.gesture}"))
+        out.push("since", models.json_variant("${s.since}"))
+        out.push("touches", models.json_int(s.touches))
+        out.push("card", models.json_variant("${s.card}"))
+        out.push("links", models.json_int(s.links))
+        out.push("boxes", models.json_int(s.boxes))
+        out.push("footers", models.json_int(s.footers))
+        out.push("moved", models.json_bool(s.moved))
+        out.finish()
+    }
+}

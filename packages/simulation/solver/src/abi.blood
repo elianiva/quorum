@@ -1,0 +1,143 @@
+//! The functions the host calls. `src/solver.ts` is the other side.
+namespace solver.status
+
+pub const OK: i32 = 0
+pub const NO_DESIGN: i32 = 2
+pub const SHORT_BLOCK: i32 = 3
+pub const BAD_EDGE: i32 = 4
+pub const UNSUPPORTED: i32 = 6
+
+namespace solver
+
+const NO_BOTTLENECK: i32 = -1
+const NOT_SOLVED: i32 = -2
+
+/// One Design, the last Game solved on it, and the storage every solve reuses.
+struct Solver {
+    designs: u64 = 0
+    design: Design = Design {}
+    game: Game = Game {}
+    nodes: Vec<Node> = []
+    flags: Vec<ServerFlags> = []
+    code: CodeTable = CodeTable {}
+    demand: Vec<f64> = []
+    intake: Vec<f64> = []
+    routes: Vec<Route> = []
+    run: Run = Run {}
+    solved: bool = false
+}
+
+/// `blood build` roots a library at one function and keeps every `@export` beside it.
+pub fn root() -> u32 { 1 }
+
+@export("scalar_len")
+pub fn scalar_len() -> u32 { SCALARS.to_u32() }
+
+@export("node_field_len")
+pub fn node_field_len() -> u32 { NODE_FIELDS.to_u32() }
+
+@export("catalog_hash")
+pub fn catalog_hash() -> f64 { CATALOG_HASH.to_f64() }
+
+@export("solver_open")
+pub fn solver_open() -> u64 { std.hot.box_new<Solver>(Solver {}) }
+
+@export("design_set")
+pub fn design_set(handle: u64, node_fields: [f64], edge_fields: [f64], starts: [i32], out_edges: [i32], links: [f64], health_checked: u32, time: f64) -> i32 {
+    std.hot.with_box_mut<Solver, i32>(handle) { mut s => s.redesign(node_fields, edge_fields, starts, out_edges, links, health_checked != 0, time) }
+}
+
+@export("design_touch")
+pub fn design_touch(handle: u64, health_checked: u32, time: f64) -> i32 {
+    std.hot.with_box_mut<Solver, i32>(handle) { mut s => s.touch(health_checked != 0, time) }
+}
+
+/// Solves the Game and keeps the Ledger for `ledger_take`.
+@export("solve_run")
+pub fn solve_run(handle: u64, scalars: [f64], demand: [f64], intake: [f64], routes: [f64], mix: [f64], value: [f64], payload: [f64], query: [f64], kind_service: [f64], research: [u8]) -> i32 {
+    std.hot.with_box_mut<Solver, i32>(handle) { mut s => s.solve(Inputs { scalars, demand, intake, routes, mix, value, payload, query, kind_service, research }) }
+}
+
+/// How many figures the last Ledger has; 0 before a solve.
+@export("ledger_len")
+pub fn ledger_len(handle: u64) -> u32 { std.hot.with_box<Solver, u32>(handle) { s => s.figures().to_u32() } }
+
+@export("ledger_take")
+pub fn ledger_take(handle: u64, mut out: [f64]) {
+    std.hot.with_box<Solver, ()>(handle) { s =>
+        for index in 0..at_most(out.len(), s.figures()) { out[index] = s.run.desk.wire[index] }
+    }
+}
+
+/// The slot of the last solve's Bottleneck, -1 when there is none, or -2 before a solve.
+@export("bottleneck_run")
+pub fn bottleneck_run(handle: u64) -> i32 { std.hot.with_box_mut<Solver, i32>(handle) { mut s => s.bottleneck() } }
+
+fn Solver.redesign(mut s: Solver, node_fields: [f64], edge_fields: [f64], starts: [i32], out_edges: [i32], links: [f64], health_checked: bool, time: f64) -> i32 {
+    s.solved = false
+    match move compile(node_fields, edge_fields, starts, out_edges, links) {
+        .Ok(design) => {
+            s.design = move design
+            s.designs += 1
+            s.touch(health_checked, time)
+        }
+        .Err(status) => status
+    }
+}
+
+fn Solver.touch(mut s: Solver, health_checked: bool, time: f64) -> i32 {
+    s.solved = false
+    if s.designs == 0 { return solver.status.NO_DESIGN }
+    s.designs += 1
+    s.design.generation = s.designs
+    s.design.health_checked = health_checked
+    s.design.time = time
+    solver.status.OK
+}
+
+fn Solver.solve(mut s: Solver, inputs: Inputs) -> i32 {
+    s.solved = false
+    let status = s.read(inputs)
+    if status != solver.status.OK { return status }
+    s.code.refresh(s.game, s.nodes, s.flags)
+    s.run.solve(Board { design: s.design, game: s.game, nodes: s.nodes, flags: s.flags, code: s.code, demand: s.demand, intake: s.intake }, s.routes)
+    s.solved = true
+    status
+}
+
+fn Solver.bottleneck(mut s: Solver) -> i32 {
+    if !s.solved { return NOT_SOLVED }
+    let slot = s.run.bottleneck(Board { design: s.design, game: s.game, nodes: s.nodes, flags: s.flags, code: s.code, demand: s.demand, intake: s.intake }, s.routes)
+    if slot == NOTHING { NO_BOTTLENECK } else { slot.to_i32() }
+}
+
+fn Solver.figures(s: Solver) -> u64 { if s.solved { s.run.desk.wire.len() } else { 0 } }
+
+/// Copies the figures the solve needs, or says why it cannot run.
+fn Solver.read(mut s: Solver, inputs: Inputs) -> i32 {
+    if s.designs == 0 { return solver.status.NO_DESIGN }
+    let count = s.design.nodes.len()
+    if inputs.scalars.len() < count * SCALARS || inputs.intake.len() < count || inputs.demand.len() < NK { return solver.status.SHORT_BLOCK }
+    if inputs.mix.len() < NR || inputs.value.len() < NR || inputs.payload.len() < NR || inputs.query.len() < NB || inputs.kind_service.len() < NR || inputs.research.len() * 8 < RESEARCH_COUNT { return solver.status.SHORT_BLOCK }
+    if inputs.routes.len() % ROUTE_FIELDS != 0 { return solver.status.BAD_EDGE }
+    match move game_of(inputs) {
+        .Ok(game) => { s.game = move game }
+        .Err(status) => { return status }
+    }
+    s.nodes.clear()
+    for slot in 0..count { s.nodes.push(node_of(inputs.scalars[slot * SCALARS..(slot + 1) * SCALARS])) }
+    read_links(s.design, mut s.nodes)
+    read_board(mut s.game, mut s.nodes)
+    s.flags.clear()
+    for slot in 0..count { s.flags.push(flags_of(s.game, s.nodes[slot], inputs.scalars[slot * SCALARS..(slot + 1) * SCALARS])) }
+    s.demand.clear()
+    for rate in inputs.demand { s.demand.push(rate) }
+    s.intake.clear()
+    for share in inputs.intake { s.intake.push(share) }
+    s.routes.clear()
+    for index in 0..inputs.routes.len() / ROUTE_FIELDS {
+        let row = inputs.routes[index * ROUTE_FIELDS..(index + 1) * ROUTE_FIELDS]
+        s.routes.push(Route { region_index: row[0].to_u64(), source: index_or_nothing(row[1]), share: row[2], extra_ms: row[3] })
+    }
+    solver.status.OK
+}

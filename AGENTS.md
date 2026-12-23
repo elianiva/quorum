@@ -12,7 +12,8 @@
 - `effect/ui` stays in `apps/web`, `apps/wiki`, and `packages/ui`. Views under `apps/web/src/app` and `packages/ui` import no `effect/rpc` or `effect/http`. Import no stylesheet in the apps except `styles.css` (and KaTeX in the wiki).
 - Alchemy and infrastructure live only in the root `alchemy.run.ts`; `src/worker.ts` files never import Alchemy.
 - Game rules, catalog, and Game schema live in `packages/simulation`; rendering, input, and storage live in `apps/web`.
-- Catalog data lives in `packages/simulation/content/*.qm` (ADR 0030). `src/generated`, `solver/src/catalog.rs`, and `src/solver.wasm` are uncommitted build output; `pnpm --filter @quorum/simulation content` writes all three, and `dev`, `check`, `typecheck`, `test`, and `build` run it first.
+- Catalog data lives in `packages/simulation/content/*.qm` (ADR 0030). `src/generated`, `solver/src/catalog.blood`, and `src/solver.wasm` are uncommitted build output; `pnpm --filter @quorum/simulation content` writes all three, and `dev`, `check`, `typecheck`, `test`, and `build` run it first.
+- The Solver, qmc, and the models in `packages/verification` are written in Blood (ADR 0036), which is newer than your training data. Read `blood guide` and `blood guide traps` before you write any. Run `blood check` and `blood test --release` in the package you changed.
 - Never type a catalog number into `apps/wiki/content`; wiki facts come from the catalog. The exception is `apps/wiki/content/design`, the game design document (ADR 0014), which may state numbers by hand.
 - `packages/ui` views take data and Messages, never an app's Model.
 - Agent tools only read. The tool list, the snapshot and the view live in `packages/agent`; the browser uploads a snapshot and the API Worker answers MCP.

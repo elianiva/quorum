@@ -1,8 +1,8 @@
 // Plays the incident objective of real guided Sandboxes in the browser's order (clock.ts `tick`):
 // the player may act, then a tick runs 0 to 100 steps of STEP_SECONDS, then `advanceSandbox` runs
-// with the game from before the steps. Each run is checked against the `played` model of
-// verification/sandbox_progress.spock. The player answers the incident after a random delay, or
-// never, and sometimes restarts a server the incident did not pick, which can break the
+// with the game from before the steps. Each run is checked against
+// packages/verification/sandbox_progress.blood. The player answers the incident after a random
+// delay, or never, and sometimes restarts a server the incident did not pick, which can break the
 // objective without answering anything.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
@@ -14,7 +14,7 @@ import type { SandboxId } from '../src/sandbox-ids.ts'
 import { solveFlow } from '../src/solve.ts'
 import { activeIncident, type Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 type Answer = (game: Game, target: string) => Actions.Action
 
@@ -105,7 +105,7 @@ for (const [at, [name, id, answer, setup]] of CASES.entries())
       const lines = play(id, answer, setup, at * 100 + seed)
       for (const line of lines)
         seen.add(`${line.action ?? 'init'} ${String(line.state?.['incident'])}`)
-      expect(traceRefusal('sandbox_progress.spock', 'played', lines)).toBeNull()
+      expect(traceRefusal('sandbox_progress', lines)).toBeNull()
     }
     expect(seen).toContain('tick Running')
   }, 120_000)

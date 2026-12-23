@@ -1,0 +1,85 @@
+namespace models.sandbox_progress
+
+priv fn verdict(m: Rules) -> str { models.step_verdict<Rules, State, Act>(m) }
+
+priv fn passes(m: Rules, fair: Vec<verify.Fairness<Law>>) -> str {
+    let sp = verify.spec<Rules, State, Act>(Rules { stutters: true, ..m })
+    let space = sp.try_explore(.{ name: "sandbox_progress" }).space
+    let props: Vec<verify.Property<Pred>> = [.Eventually { pred: .Passed }]
+    models.property_verdict(sp.try_liveness_of(space, props, fair, .{ name: "passes" }))
+}
+
+test "sandbox_progress: the code keeps every rule" {
+    assert bounds(Rules {})
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "sandbox_progress" })
+    assert space.states_len() == 27
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+// An objective whose incident need not be survived (`:survive false`).
+test "sandbox_progress: an incident that need not be survived stays fired" {
+    let m = Rules { survive: false, rearm_rules: false }
+    let space = verify.spec<Rules, State, Act>(m).explore(.{ name: "sandbox_progress" })
+    assert space.states_len() == 25
+    assert models.broken_step(m, space) == .None
+}
+
+// Issue #88, the rule before e5a231e2. The incident fires and breaks the objective for a tick,
+// so `held` drops to 0. The player restarts its target, and the next tick ends the incident with
+// the objective met; `progress.held` is still 0, so the rule arms the incident again.
+test "sandbox_progress: the rule before #88 re-arms an answered incident" {
+    assert verdict(Rules { rule: .Before88 }) == "answered_stays_fired"
+}
+
+// A rule that forgives every answered incident misses a restart of the only server.
+test "sandbox_progress: a lenient rule misses a restart of the only server" {
+    assert verdict(Rules { rule: .Lenient }) == "broken_after_answer_rearms"
+}
+
+// Without `survive`, an incident that runs out on a broken objective stays fired.
+test "sandbox_progress: ignoring survive keeps a run-out incident fired" {
+    assert verdict(Rules { survive: false }) == "run_out_broken_rearms"
+}
+
+// A tick longer than the time from arming to the hold fires the incident and passes the
+// objective in one `advanceSandbox`, before the player sees the incident.
+test "sandbox_progress: a long tick passes before the incident is seen" {
+    assert !bounds(Rules { max_steps: 3 })
+    assert verdict(Rules { max_steps: 3 }) == "passes_after_fire"
+}
+
+// A player who answers every incident and leaves the design alone passes the objective: the
+// incident the player answered does not come back. `run` keeps the clock going and `answer` is
+// strongly fair, because the incident may end on its own each time before the player answers.
+test "sandbox_progress: a player who answers passes" {
+    assert passes(Rules { breaks: false }, [.Weak { law: .Run }, .Strong { law: .Answer }]) == "proved"
+}
+
+// Issue #88 as the player saw it: every answer arms the incident again, and it comes back forever.
+test "sandbox_progress: before #88 an answered incident comes back forever" {
+    assert passes(Rules { breaks: false, rule: .Before88 }, [.Weak { law: .Run }, .Strong { law: .Answer }]) == "passes"
+}
+
+// Checks the inductive step over every state of each bounded hold up to 24 units, for the delays
+// and tick lengths that keep `bounds`, reachable or not. Longer holds are not checked.
+test "sandbox_progress: the rules are inductive for every bounded hold up to 24" {
+    let checked: u64 = 0
+    for hold in 2u16..=24 {
+        for after in 1u16..hold {
+            for max_steps in 1u16..=hold - after {
+                let m = Rules { after, hold, max_steps }
+                assert models.broken_induction<Rules, State, Act>(m, domain(m)) == .None
+                assert models.broken_step_over<Rules, State, Act>(m, domain(m)) == .None
+                checked += models.inductive_count(m, domain(m))
+            }
+        }
+    }
+    assert checked > 0
+}
+
+// What test/sandbox-progress-model.test.ts plays: the incident arms after 200 steps, the objective
+// holds 120 s, and a tick runs up to 100 steps.
+test "sandbox_progress: the played model reaches 3903 states" {
+    let space = verify.spec<Rules, State, Act>(Rules { after: 200, hold: 1200, max_steps: 100 }).explore(.{ name: "sandbox_progress" })
+    assert space.states_len() == 3903
+}

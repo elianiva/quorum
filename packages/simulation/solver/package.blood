@@ -1,0 +1,6 @@
+Package {
+    name: "solver"
+    entry: "solver.root"
+    caps: []
+    ffi: Ffi { symbols: ["solver_*", "design_*", "solve_*", "ledger_*", "bottleneck_*", "scalar_len", "node_field_len", "catalog_hash"] }
+}

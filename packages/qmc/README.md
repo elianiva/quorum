@@ -1,16 +1,19 @@
 # qmc
 
 qmc compiles the content files in `packages/simulation/content/**/*.qm` into
-`packages/simulation/src/generated/*.ts`. It is written in Rust with no dependencies outside `std`.
+`packages/simulation/src/generated/*.ts`. It is written in
+[Blood](https://github.com/anomalyco/blood) and depends only on Blood's own packages.
 
 ```sh
 pnpm --filter @quorum/simulation content   # compile the content and write the generated files
-cargo run -- build <content> <out> --solver <catalog.rs>  # what `content` runs
-cargo run -- expand file.qm                 # print a file after macro expansion
-cargo run -- fmt content                    # lay out fields, tables, and records
-cargo run -- fmt --check content            # report files that would change
-cargo test
+./run.sh build <content> <out> --solver <catalog.blood>  # what `content` runs
+./run.sh expand file.qm                    # print a file after macro expansion
+./run.sh fmt content                       # lay out fields, tables, and records
+./run.sh fmt --check content               # report files that would change
+blood test --release
 ```
+
+`run.sh` builds qmc when its source changed, then runs it.
 
 ## The language
 
@@ -24,8 +27,8 @@ is never a call, and a macro cannot expand into itself, so expansion always ends
 A name uses ASCII letters, digits, and `- _ . ? * / + < > = & ! $`, and a name built with `sym`
 follows the same rule, so no name can carry a quote or a brace into the generated code. Forms nest
 at most 256 deep, and one top-level form expands to at most 100,000 nodes. Past either limit, qmc
-reports an error. `cargo test --test fuzz` compiles randomly broken copies of the content and fails on
-any panic. `QMC_FUZZ_CASES=5000` runs a longer pass.
+reports an error. A test in `src/content_tests.blood` compiles randomly broken copies of the content and fails
+when qmc traps. `blood test --seeds 0:1000 -k "broken content"` runs a longer pass.
 
 Content refers to a generated value by its content name. qmc resolves the name through the whole
 catalog and writes the import from the module that owns it. There is no hand-written import form and
@@ -253,10 +256,10 @@ and a bare name in that column is the key itself, so `:language php` and
 `:glossary [cold-start tech-debt]` need no quotes. A ref column may also hold a list of keys or
 `null`.
 
-`:export-rust` marks a table or def whose columns the Solver catalog exports. Every row of such a
-table fills every column with one type of value, because the Solver reads each column as one Rust
+`:export-solver` marks a table or def whose columns the Solver catalog exports. Every row of such a
+table fills every column with one type of value, because the Solver reads each column as one
 array. A table that also has
-`:ids` gets a Rust module named after the id array without `_IDS`, so `SEARCH_VARIANT_IDS` becomes
+`:ids` gets a namespace named after the id array without `_IDS`, so `SEARCH_VARIANT_IDS` becomes
 `search_variant`. The `(solver …)` form in `content/solver.qm` declares everything else the Solver
 reads; see [The Solver catalog](#the-solver-catalog).
 
@@ -337,8 +340,8 @@ own lines and align the keys, so a catalog reads as fields instead of one horizo
 formatter keeps comments and the source spelling of numbers and strings.
 
 ```sh
-cargo run -- fmt ../simulation/content
-cargo run -- fmt --check ../simulation/content
+./run.sh fmt ../simulation/content
+./run.sh fmt --check ../simulation/content
 ```
 
 `--check` prints every file that would change and exits with failure. Comments stay between forms;
@@ -356,31 +359,31 @@ Effect Schemas for their state values. `generated/sandbox-ids.ts` holds `SANDBOX
 
 ### The Solver catalog
 
-`--solver ../simulation/solver/src/catalog.rs` also writes the Rust Solver's catalog. The content
+`--solver ../simulation/solver/src/catalog.blood` also writes the Solver's catalog. The content
 owns that ABI: `content/solver.qm` holds one `(solver …)` form, and each clause in it names one
-Rust item and the catalog value it reads.
+Blood item and the catalog value it reads.
 
 - `(axis NAME :of LIST…)` is an ordered set of ids. `:count`, `:names`, and `:module` write its
-  length, its ids, and a `usize` constant per id. `:index` and `:test` write lookup functions.
+  length, its ids, and a `u64` constant per id. `:index` and `:test` write lookup functions.
 - `(columns SOURCE :over AXIS (NAME FIELD) …)` writes one array per field, with one value per id
   on the axis. `:default` fills a missing value, `:index AXIS` writes a value's position, and
-  `:enum E` writes a Rust enum built from the distinct values.
+  `:enum E` writes an enum built from the distinct values.
 - `(matrix NAME SOURCE :field F :rows AXIS :cols AXIS)` writes a two-dimensional array.
-- `(masks …)` and `(mask NAME LIST :bits AXIS)` write `u128` bit sets. qmc adds a compile-time
-  assertion that the axis has at most 128 ids.
+- `(masks …)` and `(mask NAME LIST :bits AXIS)` write `u64` bit sets, so an axis with more than
+  64 ids is an error.
 - `(member NAME LIST :over AXIS)` writes a flag per id. `(pairs NAME SOURCE :over AXIS :join "-")`
   writes a symmetric matrix from keys such as `a-b`.
 
-Every `:export-rust` table writes its columns, and every other scalar def, a number, flag, string,
-or list of numbers or strings, becomes a Rust constant. The file ends with `SCALAR_COUNT` and
+Every `:export-solver` table writes its columns, and every other scalar def, a number, flag, string,
+or list of numbers or strings, becomes a constant. The file ends with `SCALAR_COUNT` and
 `CATALOG_HASH`, a SHA-256 prefix that the Simulation compares with the built module.
 
-qmc evaluates the declarations from the checked catalog in `value.rs`, not from the generated
-TypeScript. `value.rs` follows JavaScript's rules: decimal literals become doubles, record keys
+qmc evaluates the declarations from the checked catalog in `value.blood`, not from the generated
+TypeScript. `value.blood` follows JavaScript's rules: decimal literals become doubles, record keys
 keep `Object.keys` order, spreads and arithmetic give the same result, and numbers print as
 `String(n)` prints them. The Solver and the Simulation therefore read the same floating-point
 values. A clause that names an unknown value, field, or axis, or a value that is not on its axis,
-is an error, and two clauses that write one Rust name are an error.
+is an error, and two clauses that write one Blood name are an error.
 
 ## The checks
 
@@ -423,10 +426,10 @@ qmc refuses content that contradicts itself and reports every problem in one run
 - a `:refs` column value that is not a key of its table, a `:refs` table that does not exist, and
   a component glossary id that is not a key of `glossary`
 - a `:research` cell in a keyed table that is not a research id or null
-- an `:export-rust` table with a row that leaves out a column, or a column that mixes numbers,
+- an `:export-solver` table with a row that leaves out a column, or a column that mixes numbers,
   flags, strings, and `null`
 - a `(solver …)` clause that names an unknown value, field, or axis, reads a value that is not on
-  its axis, or writes a Rust name another clause or scalar already writes
+  its axis, or writes a Blood name another clause or scalar already writes
 - a Sandbox id or theme declared twice, a theme no `(sandbox-themes …)` lists, or a Sandbox that
   names an unknown Era, Component, Research, Incident, mix, or request kind
 - an Incident that no guided Sandbox fires or is named for, or a forced Incident whose `:only`

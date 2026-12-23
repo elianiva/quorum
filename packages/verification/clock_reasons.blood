@@ -1,0 +1,409 @@
+// The clock with every reason that pauses it. clock_overlay.blood models only the overlay, player
+// pause, blur and Severe on a Running clock; this model adds what happens to a reason that
+// arrives while another holds the clock, plus Resumed, Exit, Room frames and leaving.
+//
+// `mode`, `causes` and `before` are clock-machine.ts ClockMode: Running, PausedByPlayer,
+// PausedByBlur, PausedByIncident, PausedByOverlay{causes, before}; `before` is PauseCause.
+// `ui` is what is on screen (palette open, menu or settings panel, boot reveal): the code calls
+// withOverlay (update/shared.ts) to tell the machine, but some paths change `panel` directly.
+// `pw`, `bw`, `iw` are not in the code. They record the reason a player, a blur or an incident
+// gave, so the promises can say "no reason holds".
+//
+// Actions and the code they stand for:
+// open_ov / close_ov  withOverlay -> overlayOpen / overlayClose (palette.ts, panels.ts PanelOpened,
+//                     shared.ts closePanel, shell.ts Connected and MenuChosen, update.ts connect).
+//                     closePanel and every PanelOpened call withOverlay(.., 'menu', ..) whatever the
+//                     panel was, so close_ov(Menu) needs no open menu.
+// toggle              clock.ts PauseToggled (Space; Easy mode): PauseToggled event.
+// blur / focus        panels.ts WindowBlurred (blurPause, on the board, no Room) and WindowFocused
+//                     (only when clockAway): Blurred and Focused events.
+// tick                clock.ts tick; Severe is its `autoPaused` branch (not clockPaused):
+//                     SevereIncident. Acknowledging an incident has no clock event: the player
+//                     resumes it with toggle.
+// era                 exit.ts RoundRaised / RoundDeclined set panel 'era' or 'offer' through `act`,
+//                     which never touches the clock.
+// easy_off            panels.ts plainClock when Easy mode goes off: Resumed unless clockAway.
+//                     Resumed on an overlay keeps the overlay and drops what it held back
+//                     (before = Running).
+// exit                exit.ts ExitTaken: Paused event, panel 'exited'. Taken from the Legacy panel,
+//                     so no overlay is open (ui = {}); toggle afterwards is the player's own choice.
+// frame               room.ts `painted` (Welcome, Snapshot): Resumed, so an open overlay keeps
+//                     holding.
+// room_leave          room.ts RoomLeaveAsked, handover, Ended, RoomChecked: panel 'none', route
+//                     Company, and withOverlay closes the menu cause.
+// leave_board         session.ts leaveBoard: withOverlay closes palette, boot and menu.
+// continue_board      session.ts continued, back on the board: Resumed.
+//
+// Assumptions: Easy mode is on (the Sandbox always has it) and blurPause is on. leave_board
+// stands for leaveExited too.
+namespace models.clock_reasons
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// The gate at the top of clock.ts `tick` (`clockPaused`: no Room and the clock not Running),
+    /// which replaces the subscription gate 3d57c7a^ game/subscriptions.ts had
+    /// (`running: onBoard && !halted`). Off is the code without it (the bug).
+    pub tick_gate: bool = true
+    /// A blur on an overlay keeps the `stronger` reason it held back. Off drops `stronger`.
+    pub blur_rank: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Cause {
+    Palette
+    Menu
+    Boot
+}
+
+const CAUSES: [Cause; 3] = [.Palette, .Menu, .Boot]
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Mode {
+    Running
+    Player
+    Blur
+    Incident
+    Overlay
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Before {
+    Running
+    Player
+    Blur
+    Incident
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub mode: Mode = .Running
+    /// One bit per Cause.
+    pub causes: u8 = 0
+    pub before: Before = .Running
+    /// One bit per Cause.
+    pub ui: u8 = 0
+    pub room: bool = false
+    pub board: bool = true
+    pub exited: bool = false
+    pub pw: bool = false
+    pub bw: bool = false
+    pub iw: bool = false
+    pub era: bool = false
+    pub tick_paused: bool = false
+    pub tick_ui: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    OpenOv(Cause)
+    CloseOv(Cause)
+    Toggle
+    Blur
+    Focus
+    /// clock.ts tick, with or without its `autoPaused` branch; `severe` takes that branch.
+    Tick { severe: bool }
+    EraStep
+    EasyOff
+    Exit
+    Frame
+    RoomLeave
+    LeaveBoard
+    ContinueBoard
+}
+
+priv fn bit(c: Cause) -> u8 {
+    match c {
+        .Palette => 1
+        .Menu => 2
+        .Boot => 4
+    }
+}
+
+priv fn release(b: Before) -> Mode {
+    match b {
+        .Player => .Player
+        .Blur => .Blur
+        .Incident => .Incident
+        .Running => .Running
+    }
+}
+
+priv fn rank(b: Before) -> u8 {
+    match b {
+        .Running => 0
+        .Blur => 1
+        .Player => 2
+        .Incident => 3
+    }
+}
+
+priv fn stronger(l: Before, r: Before) -> Before { if rank(r) > rank(l) { r } else { l } }
+
+priv fn before_of(s: State) -> Before {
+    match s.mode {
+        .Running => .Running
+        .Player => .Player
+        .Blur => .Blur
+        .Incident => .Incident
+        .Overlay => s.before
+    }
+}
+
+priv fn away(s: State) -> bool { s.mode == .Blur || (s.mode == .Overlay && s.before == .Blur) }
+
+priv fn halted(s: State) -> bool { !s.room && s.mode != .Running }
+
+/// Every step but tick clears what the tick saw.
+priv fn quiet(s: State) -> State { State { tick_paused: false, tick_ui: false, ..s } }
+
+priv fn machine(s: State, mode: Mode, causes: u8, before: Before) -> State { State { mode, causes, before, ..s } }
+
+priv fn resumed(s: State) -> State {
+    State { pw: false, bw: false, iw: false, ..machine(s, .Running, 0, .Running) }
+}
+
+priv fn close_all(s: State) -> State {
+    if s.mode == .Overlay { machine(s, release(s.before), 0, .Running) } else { s }
+}
+
+/// Closes cause `c` on the machine.
+priv fn close_cause(s: State, c: Cause) -> State {
+    if s.mode != .Overlay {
+        s
+    } else if s.causes & ~bit(c) == 0 {
+        machine(s, release(s.before), 0, .Running)
+    } else {
+        machine(s, .Overlay, s.causes & ~bit(c), s.before)
+    }
+}
+
+/// Resumed that keeps an open overlay and drops what it held back.
+priv fn resumed_keep_overlay(s: State) -> State {
+    if s.mode == .Overlay {
+        State { pw: false, bw: false, iw: false, ..machine(s, .Overlay, s.causes, .Running) }
+    } else {
+        resumed(s)
+    }
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) {
+        out.push(State {})
+    }
+
+    fn actions(_m: Self, _s: State, mut out: Vec<Act>) {
+        for c in CAUSES {
+            out.push(.OpenOv(c))
+            out.push(.CloseOv(c))
+        }
+        out.push(.Toggle)
+        out.push(.Blur)
+        out.push(.Focus)
+        out.push(.Tick { severe: false })
+        out.push(.Tick { severe: true })
+        out.push(.EraStep)
+        out.push(.EasyOff)
+        out.push(.Exit)
+        out.push(.Frame)
+        out.push(.RoomLeave)
+        out.push(.LeaveBoard)
+        out.push(.ContinueBoard)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            .OpenOv(c) => {
+                if !s.board { return .None }
+                let after = if s.mode == .Overlay {
+                    machine(s, .Overlay, s.causes | bit(c), s.before)
+                } else {
+                    machine(s, .Overlay, bit(c), before_of(s))
+                }
+                .Some(State { ui: s.ui | bit(c), ..quiet(after) })
+            }
+            .CloseOv(c) => {
+                if !s.board { return .None }
+                if s.ui & bit(c) == 0 && c != .Menu { return .None }
+                .Some(State { ui: s.ui & ~bit(c), ..quiet(close_cause(s, c)) })
+            }
+            .Toggle => {
+                if !s.board || s.mode == .Overlay { return .None }
+                let after = if s.mode == .Running {
+                    State { pw: true, ..machine(s, .Player, 0, .Running) }
+                } else {
+                    resumed(s)
+                }
+                .Some(quiet(after))
+            }
+            .Blur => {
+                if !s.board || s.room { return .None }
+                if !(s.mode == .Running || s.mode == .Overlay) { return .None }
+                let after = if s.mode == .Running {
+                    State { bw: true, ..machine(s, .Blur, 0, .Running) }
+                } else {
+                    let nb: Before = if m.blur_rank { stronger(s.before, .Blur) } else { .Blur }
+                    State { bw: nb == .Blur, ..machine(s, .Overlay, s.causes, nb) }
+                }
+                .Some(quiet(after))
+            }
+            .Focus => {
+                if !s.board || !away(s) { return .None }
+                let after = if s.mode == .Blur {
+                    machine(s, .Running, 0, .Running)
+                } else {
+                    machine(s, .Overlay, s.causes, .Running)
+                }
+                .Some(State { bw: false, ..quiet(after) })
+            }
+            .Tick { severe } => {
+                if !s.board || (m.tick_gate && halted(s)) { return .None }
+                let seen = State { tick_paused: !s.room && s.mode != .Running, tick_ui: !s.room && s.ui != 0, ..s }
+                // clock.ts tick without an incident: the clock stays as it is.
+                if !severe { return .Some(seen) }
+                // clock.ts tick's `autoPaused` branch: SevereIncident.
+                if !(!seen.room && seen.mode == .Running) { return .None }
+                .Some(State { iw: true, ..machine(seen, .Incident, 0, .Running) })
+            }
+            .EraStep => {
+                if !s.board { return .None }
+                .Some(State { era: !s.era, ..quiet(s) })
+            }
+            .EasyOff => {
+                if !s.board || away(s) { return .None }
+                .Some(quiet(resumed_keep_overlay(s)))
+            }
+            .Exit => {
+                if !(s.board && !s.room && !s.exited && s.ui == 0) { return .None }
+                let after = if s.mode == .Overlay {
+                    s
+                } else {
+                    State { pw: true, bw: false, iw: false, ..machine(s, .Player, 0, .Running) }
+                }
+                .Some(State { exited: true, ..quiet(after) })
+            }
+            .Frame => {
+                if !s.board || s.exited { return .None }
+                .Some(State { room: true, ..quiet(resumed_keep_overlay(s)) })
+            }
+            .RoomLeave => {
+                if !s.room { return .None }
+                .Some(State { room: false, ui: s.ui & ~bit(.Menu), ..quiet(close_cause(s, .Menu)) })
+            }
+            .LeaveBoard => {
+                if !s.board || s.room { return .None }
+                .Some(State { board: false, exited: false, ui: 0, ..quiet(close_all(s)) })
+            }
+            .ContinueBoard => {
+                if s.board { return .None }
+                .Some(State { board: true, exited: false, ..quiet(resumed(s)) })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // Promises the machine makes.
+        let reasons = s.pw || s.bw || s.iw || s.causes != 0
+        // The clock never runs while a reason holds.
+        models.breaks(mut broken, s.mode != .Running || !reasons, "no_early_resume")
+        // The clock is never held once every reason is gone.
+        models.breaks(mut broken, s.mode == .Running || reasons, "no_stuck_pause")
+        // A blur, a focus or a closed overlay never undoes a player pause.
+        models.breaks(mut broken, !s.pw || s.mode == .Player || (s.mode == .Overlay && s.before == .Player), "player_pause_kept")
+        // The overlay state always has a cause.
+        models.breaks(mut broken, s.mode != .Overlay || s.causes != 0, "overlay_has_cause")
+        // Promises of the code around the machine.
+        // The game never advances while the clock is paused, or behind an open overlay.
+        models.breaks(mut broken, !s.tick_paused, "no_tick_while_paused")
+        models.breaks(mut broken, !s.tick_ui, "no_tick_behind_overlay")
+        // An overlay on screen holds the clock, and a held clock has an overlay on screen.
+        models.breaks(mut broken, !(s.board && !s.room && s.ui != 0) || s.mode == .Overlay, "overlay_visible_holds")
+        models.breaks(mut broken, !(s.board && !s.room && s.mode == .Overlay) || s.ui != 0, "no_phantom_pause")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // Opening or closing the Era round changes nothing about the clock.
+        if next.era != s.era && !(next.mode == s.mode && next.causes == s.causes && next.before == s.before) {
+            broken.push("era_keeps_clock")
+        }
+    }
+}
+
+priv fn cause_name(c: Cause) -> str {
+    match c {
+        .Palette => "Palette"
+        .Menu => "Menu"
+        .Boot => "Boot"
+    }
+}
+
+priv fn causes_json(set: u8) -> std.json.Value {
+    let items: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    for c in CAUSES {
+        if set & bit(c) != 0 { items.push(.Str { value: cause_name(c) }) }
+    }
+    .List { items: move items }
+}
+
+priv fn mode_name(m: Mode) -> str {
+    match m {
+        .Running => "Running"
+        .Player => "Player"
+        .Blur => "Blur"
+        .Incident => "Incident"
+        .Overlay => "Overlay"
+    }
+}
+
+priv fn before_name(b: Before) -> str {
+    match b {
+        .Running => "Running"
+        .Player => "Player"
+        .Blur => "Blur"
+        .Incident => "Incident"
+    }
+}
+
+/// apps/web/src/game/clock-reasons.test.ts logs the clock, the overlays on screen and what the
+/// tick saw. It does not log `pw`, `bw` and `iw`, which the code does not keep.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .OpenOv(c) => .{ name: "open_ov", args: [.Str { value: cause_name(c) }] }
+            .CloseOv(c) => .{ name: "close_ov", args: [.Str { value: cause_name(c) }] }
+            .Toggle => .{ name: "toggle" }
+            .Blur => .{ name: "blur" }
+            .Focus => .{ name: "focus" }
+            .Tick { .. } => .{ name: "tick" }
+            .EraStep => .{ name: "era_step" }
+            .EasyOff => .{ name: "easy_off" }
+            .Exit => .{ name: "exit" }
+            .Frame => .{ name: "frame" }
+            .RoomLeave => .{ name: "room_leave" }
+            .LeaveBoard => .{ name: "leave_board" }
+            .ContinueBoard => .{ name: "continue_board" }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("mode", .Str { value: mode_name(s.mode) })
+        out.push("causes", causes_json(s.causes))
+        out.push("before", .Str { value: before_name(s.before) })
+        out.push("ui", causes_json(s.ui))
+        out.push("room", models.json_bool(s.room))
+        out.push("board", models.json_bool(s.board))
+        out.push("exited", models.json_bool(s.exited))
+        out.push("pw", models.json_bool(s.pw))
+        out.push("bw", models.json_bool(s.bw))
+        out.push("iw", models.json_bool(s.iw))
+        out.push("era", models.json_bool(s.era))
+        out.push("tick_paused", models.json_bool(s.tick_paused))
+        out.push("tick_ui", models.json_bool(s.tick_ui))
+        out.finish()
+    }
+
+    fn is_set(_m: Self, field: str) -> bool { field == "causes" || field == "ui" }
+}

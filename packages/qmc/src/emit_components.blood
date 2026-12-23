@@ -1,0 +1,308 @@
+/// Writes the Components, the gates on their settings, and the settings themselves as TypeScript.
+namespace qmc
+
+pub fn emit_components(catalog: Catalog, scope: Scope) -> Module {
+    let m = Module {
+        name: "components",
+        imports: [
+            Import.value("effect", "Schema"), Import.ty("./types.ts", "Kind"),
+            Import.ty("./research.ts", "ResearchId"),
+        ],
+    }
+    if !catalog.gates.is_empty() { m.imports.push(Import.ty("../state.ts", "GameNode")) }
+    // A gate's label table comes from the module that defines it.
+    for gate in catalog.gates {
+        let table = match gate.what { .Table(name) => name.text.clone(), .Text(_) => continue }
+        if scope.values.get_view_str(table) is .Some(home) && home != m.name {
+            m.imports.push(Import.value("./$home.ts", table))
+        }
+    }
+    let read: Set<str> = Set.new()
+    for c in catalog.components {
+        add_read(mut read, c.name.value)
+        add_read(mut read, c.product.value)
+        add_read(mut read, c.blurb.value)
+        add_read(mut read, c.latency.value)
+    }
+    m.import_reads(scope, read)
+    let ids = [c.id.text.clone() for c in catalog.components]
+    push_id_list(mut m.body, "COMPONENT_IDS", "ComponentId", ids)
+    push_groups(mut m.body, catalog)
+    m.body.push("""
+
+        export type ComponentDef = Readonly<{
+          id: ComponentId
+          code: string
+          name: string
+          product: string
+          group: BuildGroup
+          blurb: string
+          cost: number
+          burn: number
+          sized: boolean
+          steps: number
+          latency: number
+          accepts: ReadonlyArray<Kind>
+          sends: ReadonlyArray<Kind>
+          fallback: ReadonlyArray<Kind>
+          inbound: ReadonlyArray<ComponentId>
+          outbound: ReadonlyArray<ComponentId>
+          stack: boolean
+          limiting: boolean
+          coldStart: boolean
+          maxOut: number
+          tap: boolean
+          mirror: boolean
+          control: boolean
+          unlock: ResearchId | null
+          fixed: boolean
+        }>
+
+        export const COMPONENTS: Record<ComponentId, ComponentDef> = {
+
+        """)
+    for c in catalog.components { push_component(mut m.body, c, catalog) }
+    m.body.push("}\n")
+    push_flagged(mut m.body, catalog, "TLS_TERMINATORS", "tls")
+    push_flagged(mut m.body, catalog, "GLOBAL_COMPONENTS", "global")
+    push_flagged(mut m.body, catalog, "ZONE_SPANNING_COMPONENTS", "zone-spanning")
+    push_flagged(mut m.body, catalog, "STANDBY_TYPES", "standby")
+    m.body.push("\nexport const FLAT_CAPACITY: Readonly<Record<string, number>> = {\n")
+    for c in catalog.components {
+        let capacity = match c.capacity {
+            .Some(.Of(n)) => ts_number(n)
+            .Some(.Unlimited) => "Number.POSITIVE_INFINITY"
+            .None => continue
+        }
+        m.body.push("  ${ts_id_key(c.id.text)}: $capacity,\n")
+    }
+    m.body.push("}\nexport const COMPONENT_GLOSSARY: Partial<Record<ComponentId, ReadonlyArray<string>>> = {\n")
+    for c in catalog.components {
+        if !c.glossary.is_empty() { m.body.push("  ${ts_id_key(c.id.text)}: [${ts_list(texts(c.glossary))}],\n") }
+    }
+    m.body.push("}\n")
+    if !catalog.gates.is_empty() { push_gates(mut m.body, catalog.gates) }
+    m
+}
+
+/// The build groups, the dock groups, and the dock group of each Component.
+priv fn push_groups(mut out: str, catalog: Catalog) {
+    out.push("\nexport type BuildGroup =")
+    for group in catalog.build_groups { out.push("\n  | ${ts_string(group.key.text)}") }
+    out.push("\n\nexport const BUILD_GROUPS: ReadonlyArray<Readonly<{ key: BuildGroup; label: string }>> = [\n")
+    for group in catalog.build_groups {
+        out.push("  { key: ${ts_string(group.key.text)}, label: ${ts_string(group.label)} },\n")
+    }
+    out.push("]\n\nexport type DockGroup =")
+    for group in catalog.dock_groups { out.push("\n  | ${ts_string(group.key.text)}") }
+    out.push("""
+
+
+        export const DOCK_GROUPS: ReadonlyArray<
+          Readonly<{ key: DockGroup; label: string; family: BuildGroup }>
+        > = [
+
+        """)
+    for group in catalog.dock_groups {
+        let family = if group.family is .Some(family) { ts_string(family.text) } else { "''" }
+        out.push("  { key: ${ts_string(group.key.text)}, label: ${ts_string(group.label)}, family: $family },\n")
+    }
+    out.push("]\n\nexport const DOCK_OF: Readonly<Record<ComponentId, DockGroup>> = {\n")
+    for c in catalog.components { out.push("  ${ts_id_key(c.id.text)}: ${ts_string(c.dock.text)},\n") }
+    out.push("}\n")
+}
+
+priv fn push_component(mut out: str, c: Component, catalog: Catalog) {
+    let latency = match c.latency.value {
+        .Num(n) => "${n.in_unit(.Ms)}"
+        other => ts_value(other)
+    }
+    out.push("""
+          ${ts_id_key(c.id.text)}: {
+            id: ${ts_string(c.id.text)},
+            code: ${ts_string(c.code.text)},
+            name: ${ts_value(c.name.value)},
+            product: ${ts_value(c.product.value)},
+            group: ${ts_string(c.group.text)},
+            blurb: ${ts_value(c.blurb.value)},
+            cost: ${ts_number(c.cost)},
+            burn: ${ts_number_or(c.burn, "0")},
+            sized: ${c.has("sized")},
+            steps: ${ts_number_or(c.steps, "1")},
+            latency: $latency,
+            accepts: [${ts_list(catalog.kinds(c.accepts))}],
+            sends: [${ts_list(catalog.kinds(c.sends))}],
+            fallback: [${ts_list(catalog.kinds(c.fallback))}],
+            inbound: [${ts_list(texts(c.inbound))}],
+            outbound: [${ts_list(texts(c.outbound))}],
+            stack: ${c.has("stack")},
+            limiting: ${c.has("limiting")},
+            coldStart: ${c.has("cold-start")},
+            maxOut: ${ts_number_or(c.max_out, "99")},
+            tap: ${c.has("tap")},
+            mirror: ${c.has("mirror")},
+            control: ${c.has("control")},
+            unlock: ${ts_name_or_null(c.unlock)},
+            fixed: ${c.has("fixed")},
+          },
+
+        """)
+}
+
+priv fn push_flagged(mut out: str, catalog: Catalog, name: str, flag: str) {
+    out.push("\nexport const $name: ReadonlyArray<ComponentId> = [${ts_list(catalog.flagged(flag))}]\n")
+}
+
+/// `GATES`: each gated setting, keyed `component.field`, with the research it needs.
+priv fn push_gates(mut out: str, gates: [Gate]) {
+    out.push("""
+
+        export type GateValue = string | number | boolean
+        export type GateDef = Readonly<{
+          research: ResearchId
+          what?: string
+          labels?: Readonly<Record<string, Readonly<{ name: string }>>>
+          free?: ReadonlyArray<GateValue>
+          locked?: ReadonlyArray<GateValue>
+        }>
+        export const GATES = {
+
+        """)
+    for gate in gates {
+        let label = match gate.what {
+            .Text(text) => "what: ${ts_string(text.value)}"
+            .Table(name) => "labels: ${name.text}"
+        }
+        let values = [ts(value, 0, 0) for value in gate.open.values]
+        let key = ts_string("${gate.component.text}.${gate.field.text}")
+        let list = if gate.open.locked { "locked" } else { "free" }
+        let research = ts_string(gate.research.text)
+        out.push("  $key: { research: $research, $label, $list: [${std.text.join(values, ", ")}] },\n")
+    }
+    out.push("""
+        } as const satisfies Partial<
+          Record<`$${ComponentId}.$${Extract<keyof GameNode, string>}`, GateDef>
+        >
+        export type GateKey = keyof typeof GATES
+
+        """)
+}
+
+/// The names of the modules that hold `(state …)` forms, sorted.
+pub fn Catalog.state_modules(c: Catalog) -> Vec<str> {
+    let modules = [state.module.clone() for state in c.states]
+    modules.sort()
+    modules.dedup()
+    modules
+}
+
+/// The combined `COMPONENT_FIELDS` object. Each component's fields object stays in its own
+/// generated module; this module only spreads them in a stable order.
+pub fn emit_fields(catalog: Catalog) -> Module {
+    let m = Module { name: "fields" }
+    let modules = catalog.state_modules()
+    m.body.push("\nexport const COMPONENT_FIELDS = {\n")
+    for module in modules {
+        let object = "${camel(module)}Fields"
+        m.imports.push(Import.value("./$module.ts", object))
+        m.body.push("  ...$object,\n")
+    }
+    m.body.push("} as const\n\nexport const COMPONENT_FIELD_ORDER = [\n")
+    for state in catalog.states { for field in state.fields { m.body.push("  '${camel(field.key.text)}',\n") } }
+    m.body.push("] as const\n")
+    m
+}
+
+/// The settings a content file's `(state …)` forms declare: the tuples its fields name, the Effect
+/// Schema consts, and the fields object of each Component.
+pub fn push_states(mut out: str, catalog: Catalog, module: str, mut needs: Vec<Need>) {
+    let any = false
+    for state in catalog.states {
+        if state.module != module { continue }
+        any = true
+        out.push("\n")
+        for field in state.fields {
+            if field.values_name is .Some(name) && field.values() is .Some(values) {
+                out.push("export const ${name.text} = [${std.text.join(values, ", ")}] as const\n")
+            }
+        }
+        for field in state.fields { push_field_schema(mut out, field) }
+        out.push("export const ${state.object_name()} = {\n")
+        for field in state.fields { push_state_field(mut out, field) }
+        out.push("} as const\n")
+    }
+    if !any { return }
+    add_need(mut needs, Need { from: "effect", name: "Effect", ty: false })
+    add_need(mut needs, Need { from: "effect", name: "Schema", ty: false })
+}
+
+/// The values an enum or a one-of allows, as TypeScript.
+priv fn StateField.values(f: StateField) -> Option<Vec<str>> {
+    match f.ty {
+        .Enum(values) => .Some([ts_string(v.value) for v in values])
+        .OneOf(values) => .Some([ts_number(v) for v in values])
+        _ => .None
+    }
+}
+
+priv fn push_field_schema(mut out: str, field: StateField) {
+    if field.ty is .Number && field.schema is .Some(name) {
+        out.push("export const ${name.text} = Schema.Finite\nexport type ${name.text} = typeof ${name.text}.Type\n\n")
+    }
+    let .Some(values) = field.values() else { return }
+    let list = if field.values_name is .Some(name) { name.text.clone() } else { "[${std.text.join(values, ", ")}]" }
+    push_schema(mut out, field.schema_name(), list)
+    out.push("\n")
+}
+
+priv fn push_state_field(mut out: str, field: StateField) {
+    let schema = match field.ty {
+        .Enum(_) | .OneOf(_) => field.schema_name()
+        .Number => if field.schema is .Some(name) { name.text.clone() } else { "Schema.Finite" }
+        .Bool => "Schema.Boolean"
+        .KeyOf(_) => "Schema.Never"
+    }
+    let key = ts_id_key(camel(field.key.text))
+    if field.required {
+        out.push("  $key: $schema,\n")
+        return
+    }
+    let default = match field.default.kind {
+        .Str(s) => "${ts_string(s)} as const"
+        .Num(n) => "$n"
+        .Bool(b) => "$b"
+        _ => return
+    }
+    out.push("  $key: $schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed($default))),\n")
+}
+
+/// The setters a `(state …)` declares with `:refuse` or `:scope`, or `.None` when it declares none.
+/// Each one is a call to `fieldSetter`, so the generated file holds the field, its values, its
+/// gate, and its scope.
+pub fn emit_setters(catalog: Catalog, module: str) -> Option<Module> {
+    let m = Module { name: "$module.rule" }
+    let needs: Vec<Need> = []
+    for state in catalog.states {
+        if state.module != module { continue }
+        for field in state.fields {
+            let setter = field.setter
+            if setter.only.is_none() && setter.scope.is_none() { continue }
+            let key = camel(field.key.text)
+            let name = if setter.name is .Some(name) { name.text.clone() } else { "set${pascal(key)}" }
+            m.body.push("\nexport const $name = fieldSetter(\n  '${state.component.text}',\n  '$key',\n  {\n")
+            if setter.only is .Some(only) { m.body.push("    only: ${ts_string(only.value)},\n") }
+            if field.values_name is .Some(values) {
+                m.body.push("    values: ${values.text},\n")
+                needs.push(Need { from: "./$module.ts", name: values.text.clone(), ty: false })
+            }
+            if setter.values_what is .Some(what) { m.body.push("    what: ${ts_string(what.value)},\n") }
+            if field.research.is_some() { m.body.push("    locked: '${state.component.text}.$key',\n") }
+            if setter.scope.is_some() { m.body.push("    scope: 'all-of-type',\n") }
+            m.body.push("  },\n)\n")
+            needs.push(Need { from: "../action-kit.ts", name: "fieldSetter", ty: false })
+        }
+    }
+    if m.body.is_empty() { return .None }
+    m.merge_imports(needs)
+    .Some(move m)
+}

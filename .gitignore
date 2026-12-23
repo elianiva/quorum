@@ -25,4 +25,8 @@ apps/*/styled-system/
 # Built from packages/simulation/content by `pnpm --filter @quorum/simulation content` (ADR 0030).
 packages/simulation/src/generated/
 packages/simulation/src/solver.wasm
-packages/simulation/solver/src/catalog.rs
+packages/simulation/solver/src/catalog.blood
+
+# Blood's build caches, and the trace checker the tests load.
+.blood/
+packages/verification/trace.wasm

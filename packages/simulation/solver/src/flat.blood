@@ -1,0 +1,281 @@
+//! Every other Component's model, the cache, the CDN, and the WAF.
+namespace solver
+
+const DOC_FIXED_MS: f64 = 3.0
+const WIDE_REPLICA_MS: f64 = 2.0
+
+/// A Component with one capacity for every kind.
+pub fn flat_model(capacity: f64, arriving: [f64; 33], order: Order, fixed_ms: f64, variable_ms: f64, boost: f64) -> Model {
+    let utilization: f64 = if capacity == std.f64.INFINITY { 0.0 } else { order.sum(arriving) / (capacity * boost) }
+    let slow = variable_ms + wait_for(variable_ms, utilization, 1.0)
+    let out = Model {
+        utilization
+        share: kept_at(utilization)
+        capacity: capacity * boost
+        limit: if utilization <= 0.0 { solver.limit.NONE } else { solver.limit.THROUGHPUT }
+        service_mask: order.seen
+    }
+    for index in 0..order.len {
+        let kind = order.at(index)
+        out.service_fixed[kind] = fixed_ms
+        out.service_variable[kind] = slow
+    }
+    out
+}
+
+pub fn flat_component(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64) -> Model {
+    let scale = flat_scale(node.size)
+    let type_code = node.type_code
+    let capacity = std.f64.INFINITY
+    let fixed_ms: f64 = 0.0
+    let variable_ms: f64 = 0.0
+    if type_code == solver.component.USERS {
+        fixed_ms = 30.0
+    } else if type_code == solver.component.DNS {
+    } else if type_code == solver.component.AUTH {
+        fixed_ms = 120.0
+        variable_ms = 15.0
+    } else if type_code == solver.component.WAREHOUSE {
+        fixed_ms = 1500.0
+        variable_ms = 200.0
+    } else if type_code == solver.component.LB {
+        let two_choices = node.policy == LB_POWER_OF_TWO_CHOICES && game.has(solver.research.LB_ALGORITHMS)
+        capacity = FLAT_CAPACITY[type_code] * scale * (if node.variant == 1 { L4_CAPACITY } else { 1.0 }) * (if two_choices { P2C_CAPACITY } else { 1.0 })
+        fixed_ms = if node.variant == 1 { L4_MS } else { 1.0 }
+        variable_ms = 0.1
+    } else if type_code == solver.component.POOLER {
+        capacity = FLAT_CAPACITY[type_code] * scale
+        fixed_ms = 0.3
+    } else if type_code == solver.component.CDC {
+        capacity = CDC_RATE * scale
+        fixed_ms = CDC_MS * (if game.data_staffed { DATA_TEAM_LAG } else { 1.0 })
+        variable_ms = 0.05
+    } else if type_code == solver.component.MSGP {
+        capacity = MSGP_RATE * scale
+        fixed_ms = 100.0
+        variable_ms = 10.0
+    } else if type_code == solver.component.PSP {
+        capacity = PSP_CAPACITY * scale
+        fixed_ms = 400.0
+        variable_ms = 30.0 + (if game.incident == Incident.DoubleCharge { SLOW_CHARGE_MS } else { 0.0 })
+    } else if type_code == solver.component.LLM {
+        capacity = LLM_RATE * scale
+        fixed_ms = LLM_FIRST_TOKEN_MS
+    } else if type_code == solver.component.STORAGE {
+        fixed_ms = 40.0 + (if node.r2 && !game.cdn_on_board { R2_FIRST_BYTE_MS } else { 0.0 })
+        variable_ms = 5.0
+    } else if type_code == solver.component.GPU {
+        let batch = GPU_BATCHES_BATCH.find_index({ size => size == node.batch }) ?? 0
+        capacity = (GPU_TYPES_TOKENS[node.gpu] * scale) / TOKENS_PER_PROMPT * GPU_MODELS_SPEED[node.gpu_model] * GPU_PRECISIONS_SPEED[node.precision] * (if node.precision == solver.gpu_precision.INT4 { GPU_BATCHES_INT4[batch] } else { 1.0 }) * GPU_BATCHES_GAIN[batch] * node.warm_share.max(0.1)
+        fixed_ms = GPU_FIRST_TOKEN_MS + (if game.has(solver.research.CONTINUOUS_BATCHING) { 0.0 } else { GPU_BATCHES_TTFT[batch] })
+        variable_ms = 100.0
+    } else if type_code == solver.component.SEARCH {
+        return search_model(game, node, rates, order, boost)
+    } else if type_code == solver.component.WIDE {
+        return wide_model(game, node, rates, order, boost)
+    } else if type_code == solver.component.QUEUE {
+        capacity = QUEUE_RATE * scale
+        fixed_ms = 2.0
+        variable_ms = 0.05
+    } else if type_code == solver.component.DSQL {
+        return dsql_model(node, rates, order, boost)
+    } else if type_code == solver.component.DOC {
+        return doc_model(game, node, rates, order, boost)
+    } else if type_code == solver.component.CDN {
+        fixed_ms = 8.0
+    } else if type_code == solver.component.EDGE {
+        fixed_ms = EDGE_MS
+    } else if type_code == solver.component.WS {
+        fixed_ms = 1.0
+        capacity = hub_capacity(game, node)
+    } else if type_code == solver.component.GW {
+        capacity = FLAT_CAPACITY[type_code] * scale
+        fixed_ms = 6.0 + (if node.auth_edge { GATEWAY_AUTH_MS } else { 0.0 })
+        variable_ms = 0.1
+    } else if type_code == solver.component.LOG {
+        capacity = LOG_RATE * scale / hot_key_factor(game, node)
+        fixed_ms = LOG_ACKS_LATENCY[node.acks] * 5.0
+        variable_ms = 0.1
+    } else if type_code == solver.component.VEC {
+        capacity = VEC_QUERIES * scale * VEC_INDEXES_QUERIES[node.index_type] / hot_key_factor(game, node)
+        fixed_ms = 20.0
+        variable_ms = 2.0
+    } else if type_code == solver.component.CACHE {
+        let cores = grown(1.0, CACHE_ENGINES_GROWTH[node.cache_engine], node.size - 3.0).max(1.0)
+        capacity = CACHE_OPS * CACHE_ENGINES_SPEED[node.cache_engine] * cores / hot_key_factor(game, node)
+        fixed_ms = 0.5
+        variable_ms = 0.2
+    } else if type_code == solver.component.WAF {
+        capacity = FLAT_CAPACITY[type_code] * scale / waf_of(node, game).cpu * (if game.incident == Incident.Regex { REGEX_CAPACITY } else { 1.0 })
+        fixed_ms = 2.0 + (if node.under_attack { UNDER_ATTACK_LATENCY[0] } else { 0.0 })
+        variable_ms = 0.1
+    } else {
+        return Model { share: 1.0, capacity }
+    }
+    flat_model(capacity, rates, order, fixed_ms, variable_ms, boost)
+}
+
+/// How much busier the hottest shard is while a hot key strikes this Node.
+fn hot_key_factor(game: Game, node: Node) -> f64 {
+    if !game.strikes(.HotKey, node.id) || (node.split && game.has(solver.research.HYBRID_FANOUT)) { return 1.0 }
+    let shards = flat_scale(node.size).max(2.0)
+    HOT_KEY_SHARE * shards + 1.0 - HOT_KEY_SHARE
+}
+
+@derive(Copy)
+pub struct Waf {
+    pub block: f64
+    pub false_positive: f64
+    pub cpu: f64
+}
+
+pub fn waf_of(node: Node, game: Game) -> Waf {
+    let soften: f64 = if game.has(solver.research.BOT_MANAGEMENT) { BOT_MANAGEMENT_FALSE } else { 1.0 }
+    if node.under_attack {
+        return Waf { block: UNDER_ATTACK_BLOCK[0], false_positive: UNDER_ATTACK_FALSE_POSITIVE[0] * soften, cpu: UNDER_ATTACK_CPU[0] }
+    }
+    let level = (node.paranoia - 1.0).max(0.0).min(3.0).to_u64()
+    Waf { block: PARANOIA_BLOCK[level], false_positive: PARANOIA_FALSE_POSITIVE[level] * soften, cpu: PARANOIA_CPU[level] }
+}
+
+@inline
+pub fn Waf.stops(w: Waf, kind: u64) -> f64 { if kind == solver.kind.BOT { w.block } else { w.false_positive } }
+
+@inline
+pub fn hot_data_gb(users: f64) -> f64 { (users.min((users * HOT_BASE_USERS).sqrt()) * HOT_KB_PER_USER) / KB_PER_GIB }
+
+@inline
+pub fn ttl_row(node: Node) -> u64 { if node.ttl_seconds <= 10.0 { 0 } else if node.ttl_seconds < 3600.0 { 1 } else { 2 } }
+
+@inline
+pub fn cache_strategy_of(game: Game, node: Node) -> u64 {
+    if game.has(solver.research.CACHE_STRATEGIES) { node.cache_strategy } else { solver.cache_strategy.ASIDE }
+}
+
+fn ttl_factor(game: Game, node: Node) -> f64 {
+    let factor = CACHE_TTLS_FACTOR[ttl_row(node)]
+    if !game.has(solver.research.STAMPEDE_PROTECTION) { return factor }
+    if node.swr { return 1.0 }
+    if node.early_expiry { factor + (1.0 - factor) * EARLY_LIFT } else { factor }
+}
+
+pub fn cache_hit_ratio(game: Game, node: Node, write_share: f64, warm_share: f64) -> f64 {
+    let memory = flat_scale(node.size) * CACHE_ENGINES_MEMORY[node.cache_engine]
+    let hot = hot_data_gb(game.users)
+    let fits: f64 = if hot > 0.0 { (memory / hot).min(1.0) } else { 1.0 }
+    fits.sqrt() * ttl_factor(game, node) * (1.0 - (2.0 * write_share).min(0.5)) * warm_share
+}
+
+@inline
+pub fn refresh_row(node: Node) -> u64 { SEARCH_REFRESH_SECONDS.find_index({ seconds => seconds == node.refresh_seconds }) ?? 0 }
+
+fn search_model(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64) -> Model {
+    let variant = node.search_variant
+    let jvm = SEARCH_VARIANTS_JVM[variant]
+    let shards: f64 = if jvm { node.search_shards } else { 1.0 }
+    let heap: u64 = if jvm { node.heap } else { solver.search_heap.HALF }
+    let capacity = (SEARCH_QPS * flat_scale(node.size) * SEARCH_REFRESH_CAPACITY[refresh_row(node)] * SEARCH_VARIANTS_CAPACITY[variant] * (shards / (1.0 + SEARCH_FANOUT * (shards - 1.0))) * (1.0 + (if jvm { node.search_replicas } else { 0.0 })) * SEARCH_HEAPS_CAPACITY[heap] * node.warm_share) / game.query[solver.backend.Q_SEARCH]
+    let out = flat_model(capacity, rates, order, SEARCH_VARIANTS_FIXED_MS[variant], 2.0, boost)
+    out.tail_p = SEARCH_HEAPS_TAIL_P[heap]
+    out.tail_ms = SEARCH_HEAPS_TAIL_MS[heap]
+    out
+}
+
+@inline
+pub fn Node.replicas_n(n: Node) -> f64 { n.quorum_n.max(1.0).min(5.0) }
+
+@inline
+pub fn Node.replicas_r(n: Node) -> f64 { n.quorum_r.min(n.replicas_n()).max(1.0) }
+
+@inline
+pub fn Node.replicas_w(n: Node) -> f64 { n.quorum_w.min(n.replicas_n()).max(1.0) }
+
+/// The reads and the writes a leaderless or serverless store gets.
+@derive(Copy)
+pub struct Work2 {
+    pub reads: f64
+    pub writes: f64
+}
+
+@inline
+pub fn split_work(rates: [f64; 33]) -> Work2 {
+    Work2 { reads: rates[solver.kind.Q_READ], writes: rates[solver.kind.Q_WRITE] + rates[solver.kind.Q_TX] + rates[solver.kind.K_WRITE] }
+}
+
+fn dsql_model(node: Node, rates: [f64; 33], order: Order, boost: f64) -> Model {
+    let work = split_work(rates)
+    let cost = work.reads * DSQL_READ_COST + work.writes
+    let capacity = (DSQL_TX * flat_scale(node.size)) / (if cost > 0.0 { cost / (work.reads + work.writes) } else { 1.0 })
+    let out = flat_model(capacity, rates, order, 3.0, 1.0, boost)
+    for index in 0..order.len {
+        let kind = order.at(index)
+        if kind != solver.kind.Q_READ { out.service_fixed[kind] += node.majority_ms }
+    }
+    out
+}
+
+pub fn cdn_hit(game: Game, node: Node, kind: u64) -> f64 {
+    let factor = CDN_TTL_FACTOR[CDN_TTL_VALUES.find_index({ ttl => ttl == node.ttl_seconds }) ?? 1]
+    let page = kind == solver.kind.PAGE
+    let base: f64 = if page {
+        let esi: f64 = if game.has(solver.research.ESI) { ESI_PAGE_HIT } else { 0.0 }
+        CDN_HIT[kind] * ANONYMOUS_PAGE + (CDN_HIT[kind] + esi) * (1.0 - ANONYMOUS_PAGE)
+    } else if kind == solver.kind.MEDIA && game.has(solver.research.TIERED_CACHING) {
+        TIERED_MEDIA_HIT
+    } else if kind == solver.kind.READ && game.edge_on_board {
+        EDGE_READ_HIT
+    } else {
+        CDN_HIT[kind]
+    }
+    let hit = base * factor * CACHE_KEYS_HIT[node.cache_key] * node.warm_share
+    let regenerated: f64 = if page { game.static_pages } else { 0.0 }
+    (hit + (1.0 - hit) * regenerated * factor * node.warm_share).min(0.95)
+}
+
+/// The connections per second a realtime hub opens. A runtime that holds none has no limit here,
+/// and `Tree.hub` refuses its calls.
+fn hub_capacity(game: Game, node: Node) -> f64 {
+    let per_connection = RUNTIME_CONNECTION_KB[node.runtime]
+    if per_connection < 0.0 { return std.f64.INFINITY }
+    let clustered = node.clustering || (game.has(solver.research.DISTRIBUTED_ERLANG) && RUNTIME_LANGUAGE[node.runtime] == solver.language.ELIXIR)
+    let connections = (HUB_RAM_KB * (if clustered { flat_scale(node.size) } else { 1.0 })) / per_connection
+    (connections / RT_HOLD_SECONDS) * (if node.presence { 1.0 - PRESENCE_CPU } else { 1.0 })
+}
+
+@inline
+fn join_cost(kind: u64) -> f64 { if kind == solver.kind.Q_TX || kind == solver.kind.Q_SCAN { DOC_JOIN_COST } else { 1.0 } }
+
+fn doc_model(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64) -> Model {
+    let rate: f64 = 0.0
+    let ops: f64 = 0.0
+    for index in 0..order.len {
+        let kind = order.at(index)
+        rate += rates[kind]
+        ops += rates[kind] * join_cost(kind)
+    }
+    let per_op: f64 = if rate > 0.0 { ops / rate } else { 1.0 }
+    let capacity = DOC_OPS * flat_scale(node.size) / hot_key_factor(game, node) / per_op
+    let out = flat_model(capacity, rates, order, DOC_FIXED_MS, DOC_OP_MS, boost)
+    let read: f64 = if bit_set(out.service_mask, solver.kind.Q_READ) { out.service_variable[solver.kind.Q_READ] } else { DOC_OP_MS }
+    let wait = read - DOC_OP_MS
+    for index in 0..order.len {
+        let kind = order.at(index)
+        let slower: f64 = if node.transactions && (kind == solver.kind.Q_WRITE || kind == solver.kind.Q_TX) { 1.0 + DOC_TXN_LATENCY } else { 1.0 }
+        out.service_variable[kind] = DOC_OP_MS * join_cost(kind) * slower + wait
+    }
+    out
+}
+
+fn wide_model(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64) -> Model {
+    let work = split_work(rates)
+    let ops = work.reads * node.replicas_r() + work.writes * node.replicas_n()
+    let capacity = (WIDE_OPS * flat_scale(node.size)) / hot_key_factor(game, node) / (if ops > 0.0 { ops / (work.reads + work.writes) } else { 1.0 })
+    let out = flat_model(capacity, rates, order, 1.0, 0.0, boost)
+    let wait: f64 = if bit_set(out.service_mask, solver.kind.Q_READ) { out.service_variable[solver.kind.Q_READ] } else { 0.0 }
+    for index in 0..order.len {
+        let kind = order.at(index)
+        let quorum = if kind == solver.kind.Q_READ { node.replicas_r() } else { node.replicas_w() }
+        out.service_variable[kind] = wait + WIDE_REPLICA_MS * kth_fastest(quorum, node.replicas_n())
+    }
+    out
+}

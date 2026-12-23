@@ -1,7 +1,7 @@
 // Plays the real `runDrill`, `sell` of the App Server (which keeps errors high, so the drill runs
-// to its limit) and 10-second `step`s, and checks every run against the `played` model of
-// verification/drill.spock. A run stops once its drill has finished: a second drill is a new
-// attempt, outside the model.
+// to its limit) and 10-second `step`s, and checks every run against
+// packages/verification/drill.blood. A run stops once its drill has finished: a second drill is a
+// new attempt, outside the model.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import type { Action } from '../src/action-kit.ts'
@@ -11,7 +11,7 @@ import { nextRandom } from '../src/random.ts'
 import { activeIncident, type Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { setAutopilot } from '../src/work.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 const STEP = 10
 
@@ -76,7 +76,7 @@ test('a DR drill runs as the drill model says', () => {
   for (let seed = 1; seed <= 60; seed++) {
     const lines = play(seed, disagreements)
     for (const line of lines) seen.add(String(line.state?.['phase']))
-    expect(traceRefusal('drill.spock', 'played', lines)).toBeNull()
+    expect(traceRefusal('drill', lines)).toBeNull()
   }
   expect([...seen].sort()).toEqual(['Failed', 'Idle', 'Recovered', 'Running'])
   // The code starts a drill again once one has finished; the model follows one attempt.

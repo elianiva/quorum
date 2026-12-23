@@ -1,0 +1,73 @@
+/// Source files and byte spans into them.
+namespace qmc
+
+/// A half-open byte range in one file. `file` is the file's index in the `SourceMap`.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct Span {
+    pub file: u32
+    pub start: u32
+    pub end: u32
+}
+
+pub fn Span.new(file: u32, start: u64, end: u64) -> Span {
+    Span { file, start: start.to_u32(), end: end.to_u32() }
+}
+
+/// The span from the start of `from` to the end of `to`, in the same file.
+pub fn Span.to(from: Span, to: Span) -> Span {
+    Span { end: std.num.max(to.end, from.end), ..from }
+}
+
+pub struct SourceFile {
+    pub name: str
+    pub text: str
+    /// The byte offset where each line starts.
+    priv line_starts: Vec<u64>
+}
+
+pub fn SourceFile.new(move name: str, move text: str) -> SourceFile {
+    let line_starts: Vec<u64> = [0]
+    let bytes: [u8] = text
+    for i in 0..bytes.len() {
+        if bytes[i] == '\n' { line_starts.push(i + 1) }
+    }
+    SourceFile { name, text, line_starts }
+}
+
+/// A 1-based line and a 1-based column, counted in characters.
+@derive(Copy, Eq, Show)
+pub struct Place { pub line: u64, pub column: u64 }
+
+pub fn SourceFile.place(f: SourceFile, offset: u64) -> Place {
+    let line = f.line_starts.view_of().partition_point { start => start <= offset }
+    let before: view str = f.text[f.line_starts[line - 1]..offset]
+    Place { line, column: char_count(before) + 1 }
+}
+
+/// The text of a 1-based line, without its line break.
+pub fn SourceFile.line(f: SourceFile, line: u64) -> view str {
+    let start = f.line_starts[line - 1]
+    let end = if line < f.line_starts.len() { f.line_starts[line] - 1 } else { f.text.len() }
+    let bytes: [u8] = f.text
+    while end > start && bytes[end - 1] == '\r' { end -= 1 }
+    f.text[start..end]
+}
+
+pub struct SourceMap { pub files: Vec<SourceFile> }
+
+/// Adds a file and returns its index.
+pub fn SourceMap.add(mut m: SourceMap, move name: str, move text: str) -> u32 {
+    m.files.push(SourceFile.new(move name, move text))
+    (m.files.len() - 1).to_u32()
+}
+
+pub fn SourceMap.file(m: SourceMap, id: u32) -> view SourceFile { m.files[id] }
+
+/// The number of characters, which is what a column or an aligned cell counts.
+pub fn char_count(s: str) -> u64 {
+    let bytes: [u8] = s
+    let count: u64 = 0
+    // Every byte but a UTF-8 continuation byte starts a character.
+    for b in bytes { if b & 0xC0 != 0x80 { count += 1 } }
+    count
+}

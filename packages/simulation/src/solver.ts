@@ -63,48 +63,58 @@ import {
   servedKinds,
 } from './team.ts'
 
+/** Where a block of figures is in the Solver's memory: its address and its length. */
+type Slice = readonly [at: number, length: number]
+
 type Exports = Readonly<{
   memory: Readonly<{ buffer: ArrayBuffer }>
+  blood_alloc: (bytes: number, align: number) => number
+  blood_free: (at: number, bytes: number) => void
   scalar_len: () => number
   node_field_len: () => number
-  summary_len: () => number
-  reserve: (block: number, length: number) => number
-  ptr: (block: number) => number
-  len: (block: number) => number
-  design_set: (healthChecked: number, time: number) => number
-  design_touch: (healthChecked: number, time: number) => number
-  solve_run: (boost: number, passes: number, revenueOnly: number) => number
-  bottleneck_run: (passes: number) => number
-  forget_solve: () => number
   catalog_hash: () => number
+  solver_open: () => bigint
+  design_set: (...args: [bigint, ...ReadonlyArray<number>]) => number
+  design_touch: (handle: bigint, healthChecked: number, time: number) => number
+  solve_run: (...args: [bigint, ...ReadonlyArray<number>]) => number
+  bottleneck_run: (handle: bigint) => number
+  ledger_len: (handle: bigint) => number
+  ledger_take: (handle: bigint, at: number, length: number) => void
 }>
 
 const FUNCTIONS = [
+  'blood_alloc',
+  'blood_free',
   'scalar_len',
   'node_field_len',
-  'summary_len',
-  'reserve',
-  'ptr',
-  'len',
+  'catalog_hash',
+  'solver_open',
   'design_set',
   'design_touch',
   'solve_run',
   'bottleneck_run',
-  'forget_solve',
-  'catalog_hash',
+  'ledger_len',
+  'ledger_take',
 ] as const
 
-let solver: Exports | null = null
+/** One Solver instance, its state inside the module, and the memory the host writes to. */
+type Solver = Readonly<{
+  exports: Exports
+  handle: bigint
+  blocks: Map<Block, { at: number; bytes: number }>
+}>
+
+let solver: Solver | null = null
 let instantiate: (() => Readonly<Record<string, unknown>>) | null = null
 
 export const installSolver = (create: () => Readonly<Record<string, unknown>>): void => {
-  solver = checked(create())
+  solver = opened(create())
   instantiate = create
   converged = new WeakSet()
   compiled = null
 }
 
-const checked = (exports: Readonly<Record<string, unknown>>): Exports => {
+const opened = (exports: Readonly<Record<string, unknown>>): Solver => {
   const memory = exports['memory']
   if (typeof memory !== 'object' || memory === null || !('buffer' in memory))
     throw new Error('The solver exports no memory.')
@@ -119,23 +129,23 @@ const checked = (exports: Readonly<Record<string, unknown>>): Exports => {
     throw new Error(
       `The solver reads ${typed.node_field_len()} Node fields; the host writes ${NODE_FIELDS}.`,
     )
-  return typed
+  return { exports: typed, handle: typed.solver_open(), blocks: new Map() }
 }
 
-export const solverCatalogHash = (): number => installed().catalog_hash()
+export const solverCatalogHash = (): number => installed().exports.catalog_hash()
 
-const installed = (): Exports => {
+const installed = (): Solver => {
   if (solver === null) throw new Error('No Solver is installed. Call installSolver first.')
   return solver
 }
 
-const guarded = <T>(body: (exports: Exports) => T): T => {
-  const exports = installed()
+const guarded = <T>(body: (solver: Solver) => T): T => {
+  const current = installed()
   try {
-    return body(exports)
+    return body(current)
   } catch (error) {
     if (error instanceof Error && error.name === 'RuntimeError' && instantiate !== null) {
-      solver = checked(instantiate())
+      solver = opened(instantiate())
       converged = new WeakSet()
       compiled = null
     }
@@ -146,25 +156,23 @@ const guarded = <T>(body: (exports: Exports) => T): T => {
 const ALL: ReadonlyArray<Kind> = [...S.REQUEST_KINDS, ...S.BACKEND_KINDS]
 const NK = ALL.length
 
-const BLOCK = {
-  scalars: 1,
-  nodeFields: 2,
-  edgeFields: 3,
-  outStarts: 4,
-  outEdges: 5,
-  demand: 9,
-  intake: 10,
-  payload: 12,
-  probe: 13,
-  routes: 14,
-  value: 15,
-  research: 16,
-  query: 17,
-  links: 18,
-  kindService: 19,
-  ledger: 23,
-  summary: 24,
-} as const
+type Block =
+  | 'nodeFields'
+  | 'edgeFields'
+  | 'outStarts'
+  | 'outEdges'
+  | 'links'
+  | 'scalars'
+  | 'demand'
+  | 'intake'
+  | 'routes'
+  | 'mix'
+  | 'value'
+  | 'payload'
+  | 'query'
+  | 'kindService'
+  | 'research'
+  | 'ledger'
 
 const SLOT = {
   users: 0,
@@ -319,8 +327,6 @@ const SCALARS = Object.keys(SLOT).length
 const NODE_FIELDS = 14
 const EDGE_FIELDS = 10
 
-const SUMMARY_BOTTLENECK = 1
-
 const MODES = ['session', 'transaction', 'statement']
 const POLICIES = ['weighted', 'round-robin', 'least-conn', 'p2c', 'hash']
 const RETRIES = ['none', 'naive', 'backoff']
@@ -365,33 +371,32 @@ const kindMask = (kinds: ReadonlyArray<Kind>): number => {
 }
 const EVERY_KIND = Number((1n << BigInt(NK)) - 1n)
 
-const view = <T>(
-  exports: Exports,
-  Type: new (buffer: ArrayBuffer, offset: number, length: number) => T,
-  block: number,
-  length: number,
-): T => new Type(exports.memory.buffer, exports.ptr(block), length)
+const ALIGN = 16
 
-const reserve = (exports: Exports, block: number, length: number): void => {
-  if (exports.reserve(block, length) !== 0) throw new Error(`The solver refused block ${block}.`)
+/** The Solver's memory for `block`, at least `bytes` long. A longer block replaces a shorter one. */
+const room = ({ exports, blocks }: Solver, block: Block, bytes: number): number => {
+  const held = blocks.get(block)
+  if (held && held.bytes >= bytes) return held.at
+  if (held) exports.blood_free(held.at, held.bytes)
+  const spare = Math.max(ALIGN, bytes * 2)
+  // An address past 2 GiB comes back negative.
+  const at = exports.blood_alloc(spare, ALIGN) >>> 0
+  blocks.set(block, { at, bytes: spare })
+  return at
 }
 
-const fill = (exports: Exports, block: number, values: ArrayLike<number>): void => {
-  reserve(exports, block, values.length)
-  view(exports, Float64Array, block, values.length).set(values)
+type Figures = Float64Array | Int32Array | Uint8Array
+
+const send = (solver: Solver, block: Block, values: Figures): Slice => {
+  const at = room(solver, block, values.byteLength)
+  const { buffer } = solver.exports.memory
+  if (values instanceof Float64Array) new Float64Array(buffer, at, values.length).set(values)
+  else if (values instanceof Int32Array) new Int32Array(buffer, at, values.length).set(values)
+  else new Uint8Array(buffer, at, values.length).set(values)
+  return [at, values.length]
 }
 
-const fillInt = (exports: Exports, block: number, values: ArrayLike<number>): void => {
-  reserve(exports, block, values.length)
-  view(exports, Int32Array, block, values.length).set(values)
-}
-
-const fillBytes = (exports: Exports, block: number, values: ArrayLike<number>): void => {
-  reserve(exports, block, values.length)
-  view(exports, Uint8Array, block, values.length).set(values)
-}
-
-const writeDesign = (exports: Exports, game: Game, design: Graph): void => {
+const setDesign = (solver: Solver, game: Game, design: Graph): number => {
   const nodes = game.nodes.length
   const nodeFields = new Float64Array(nodes * NODE_FIELDS)
   game.nodes.forEach((node, index) => {
@@ -452,11 +457,16 @@ const writeDesign = (exports: Exports, game: Game, design: Graph): void => {
       index * 4,
     )
   })
-  fill(exports, BLOCK.links, links)
-  fill(exports, BLOCK.nodeFields, nodeFields)
-  fill(exports, BLOCK.edgeFields, edgeFields)
-  fillInt(exports, BLOCK.outStarts, starts)
-  fillInt(exports, BLOCK.outEdges, outEdges)
+  return solver.exports.design_set(
+    solver.handle,
+    ...send(solver, 'nodeFields', nodeFields),
+    ...send(solver, 'edgeFields', edgeFields),
+    ...send(solver, 'outStarts', starts),
+    ...send(solver, 'outEdges', Int32Array.from(outEdges)),
+    ...send(solver, 'links', links),
+    design.healthChecked ? 1 : 0,
+    design.time,
+  )
 }
 
 const researchBytes = new WeakMap<Game['researched'], Uint8Array>()
@@ -473,7 +483,7 @@ const researchBits = (ids: Game['researched']): Uint8Array => {
   return bits
 }
 
-const writeGame = (exports: Exports, game: Game, design: Graph): void => {
+const runSolve = (solver: Solver, game: Game, design: Graph): number => {
   const nodes = game.nodes.length
   const serviceIndexes = game.services.reduce((sum, service) => sum + service.indexes, 0)
   const serviceFixes = new Set(serviceOf(game).fixes)
@@ -511,11 +521,6 @@ const writeGame = (exports: Exports, game: Game, design: Graph): void => {
       ? game.links.filter((link) => link.from === poisonQueue.id).map((link) => link.to)
       : [],
   )
-  fill(
-    exports,
-    BLOCK.kindService,
-    S.REQUEST_KINDS.map((kind) => game.services.indexOf(serviceOfKind(game, kind))),
-  )
   const template = new Float64Array(SCALARS)
   template[SLOT.users] = game.users
   template[SLOT.seed] = game.seed
@@ -549,8 +554,7 @@ const writeGame = (exports: Exports, game: Game, design: Graph): void => {
   template[SLOT.insightPerk] = perk
   template[SLOT.runtimeFailure] = runtimeFailure
   template[SLOT.dataStaffed] = staffed
-  reserve(exports, BLOCK.scalars, nodes * SCALARS)
-  const scalars = view(exports, Float64Array, BLOCK.scalars, nodes * SCALARS)
+  const scalars = new Float64Array(nodes * SCALARS)
   game.nodes.forEach((node, index) => {
     const row = scalars.subarray(index * SCALARS, (index + 1) * SCALARS)
     row.set(template)
@@ -688,17 +692,7 @@ const writeGame = (exports: Exports, game: Game, design: Graph): void => {
     row[SLOT.spread] = node.spread ? 1 : 0
   })
 
-  if (scalars.length !== nodes * SCALARS)
-    throw new Error('The scalar view detached while it was written.')
-
-  fillBytes(exports, BLOCK.research, researchBits(game.researched))
-
   const rates = demandOf(game)
-  fill(
-    exports,
-    BLOCK.demand,
-    ALL.map((kind) => rates[kind as RequestKind] ?? 0),
-  )
   const routes = userRoutes(game, (node) => (design.routes.get(node.id)?.length ?? 0) > 0)
   const intake = new Float64Array(nodes)
   const routeRows = new Float64Array(routes.length * 4)
@@ -710,45 +704,45 @@ const writeGame = (exports: Exports, game: Game, design: Graph): void => {
       index * 4,
     )
   })
-  fill(exports, BLOCK.intake, intake)
-  fill(exports, BLOCK.routes, routeRows)
   const mix = mixOf(game)
-  fill(
-    exports,
-    BLOCK.probe,
-    S.REQUEST_KINDS.map((kind) => mix[kind] ?? 0),
-  )
-  fill(
-    exports,
-    BLOCK.value,
-    S.REQUEST_KINDS.map((kind) => valueFactor(game, kind)),
-  )
-  fill(
-    exports,
-    BLOCK.payload,
-    S.REQUEST_KINDS.map((kind) => payloadFactor(game, kind)),
-  )
-  fill(
-    exports,
-    BLOCK.query,
-    S.BACKEND_KINDS.map((kind) => queryFactor(game, kind)),
+  const perKind = (block: Block, figure: (kind: RequestKind) => number): Slice =>
+    send(solver, block, Float64Array.from(S.REQUEST_KINDS, figure))
+  return solver.exports.solve_run(
+    solver.handle,
+    ...send(solver, 'scalars', scalars),
+    ...send(
+      solver,
+      'demand',
+      Float64Array.from(ALL, (kind) => rates[kind as RequestKind] ?? 0),
+    ),
+    ...send(solver, 'intake', intake),
+    ...send(solver, 'routes', routeRows),
+    ...perKind('mix', (kind) => mix[kind] ?? 0),
+    ...perKind('value', (kind) => valueFactor(game, kind)),
+    ...perKind('payload', (kind) => payloadFactor(game, kind)),
+    ...send(
+      solver,
+      'query',
+      Float64Array.from(S.BACKEND_KINDS, (kind) => queryFactor(game, kind)),
+    ),
+    ...perKind('kindService', (kind) => game.services.indexOf(serviceOfKind(game, kind))),
+    ...send(solver, 'research', researchBits(game.researched)),
   )
 }
 
 let compiled: Graph['edges'] | null = null
 
-const write = (exports: Exports, game: Game): void => {
+const solve = (solver: Solver, game: Game): void => {
   const design = graphOf(game)
   if (compiled === design.edges) {
-    writeGame(exports, game, design)
-    check(exports.design_touch(design.healthChecked ? 1 : 0, design.time), 'design_touch')
-    return
+    const { exports, handle } = solver
+    check(exports.design_touch(handle, design.healthChecked ? 1 : 0, design.time), 'design_touch')
+  } else {
+    compiled = null
+    check(setDesign(solver, game, design), 'design_set')
+    compiled = design.edges
   }
-  compiled = null
-  writeDesign(exports, game, design)
-  writeGame(exports, game, design)
-  check(exports.design_set(design.healthChecked ? 1 : 0, design.time), 'design_set')
-  compiled = design.edges
+  check(runSolve(solver, game, design), 'solve_run')
 }
 
 const check = (status: number, call: string): void => {
@@ -761,28 +755,27 @@ const chaosTarget = (game: Game): string | null =>
 let converged = new WeakSet<Game>()
 
 export const solverFlow = (game: Game): Ledger =>
-  guarded((exports) => {
+  guarded((current) => {
     converged = new WeakSet()
-    write(exports, game)
-    check(exports.solve_run(-1, 0, 0), 'solve_run')
+    solve(current, game)
     converged.add(game)
-    return readLedger(exports, game)
+    return readLedger(current, game)
   })
 
 export const carrySolver = (from: Game, to: Game): void => {
   if (converged.has(from)) converged.add(to)
 }
 
+const NO_BOTTLENECK = -1
+
 export const solverBottleneck = (game: Game): string | null => {
   if (!converged.has(game)) solverFlow(game)
-  return guarded((exports) => {
-    check(exports.bottleneck_run(0), 'bottleneck_run')
-    const slot =
-      view(exports, Float64Array, BLOCK.summary, exports.summary_len())[SUMMARY_BOTTLENECK] ?? -1
-    return slot >= 0 ? (game.nodes[slot]?.id ?? null) : null
+  return guarded(({ exports, handle }) => {
+    const slot = exports.bottleneck_run(handle)
+    if (slot < NO_BOTTLENECK) throw new Error('The Bottleneck search ran before a solve.')
+    return game.nodes[slot]?.id ?? null
   })
 }
-
 const LIMITS = [
   'none',
   'cpu',
@@ -841,8 +834,12 @@ const CAUSES = [
 
 type Building<V> = Record<string, V>
 
-const readLedger = (exports: Exports, game: Game): Ledger => {
-  const block = view(exports, Float64Array, BLOCK.ledger, exports.len(BLOCK.ledger))
+const readLedger = (solver: Solver, game: Game): Ledger => {
+  const { exports, handle } = solver
+  const length = exports.ledger_len(handle)
+  const from = room(solver, 'ledger', length * Float64Array.BYTES_PER_ELEMENT)
+  exports.ledger_take(handle, from, length)
+  const block = new Float64Array(exports.memory.buffer, from, length)
   let at = 0
   const num = (): number => block[at++] as number
   const flag = (): boolean => block[at++] !== 0

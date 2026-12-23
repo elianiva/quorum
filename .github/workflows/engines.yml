@@ -38,6 +38,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @quorum/simulation exec playwright install --with-deps chromium firefox webkit
-      - uses: ./.github/actions/rust
+      - uses: ./.github/actions/blood
       - run: pnpm exec turbo run content
       - run: pnpm test:engines

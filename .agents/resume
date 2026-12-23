@@ -26,8 +26,8 @@ if [[ ! -x node_modules/.bin/tsrs || ! -x node_modules/.bin/effect-tsgo ]]; then
   exit 1
 fi
 
-if [[ ! -x "$HOME/.cargo/bin/cargo" ]]; then
-  echo 'Rust is missing. Run .agents/setup.' >&2
+if [[ ! -x "$HOME/.blood/bin/blood" ]]; then
+  echo 'Blood is missing. Run .agents/setup.' >&2
   exit 1
 fi
 
@@ -35,4 +35,4 @@ if [[ -x node_modules/.bin/lefthook ]]; then
   node_modules/.bin/lefthook install >/dev/null
 fi
 
-echo "Orb ready: Node $(node --version), pnpm $(pnpm --version), $("$HOME/.cargo/bin/rustc" --version | cut -d" " -f1-2)."
+echo "Orb ready: Node $(node --version), pnpm $(pnpm --version), $("$HOME/.blood/bin/blood" --version | cut -d" " -f1-2)."

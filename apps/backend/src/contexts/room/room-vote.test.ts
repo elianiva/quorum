@@ -1,16 +1,16 @@
 // Drives a Room's vote through room.ts (`join`, `leave`, `startVote`, `ballot`, `advance`) with
-// random moves and checks each run against `code` in apps/web/verification/room_vote.spock. One
-// seat, as in the model. `opens` and `ballots` count the calls the code accepted; `kind` is read
-// only while a vote is open, since the code keeps no kind for a closed vote. A run ends when an
-// exit vote passes: the Room then ends through RoomLifecycle, which this model leaves out. Each
-// move is also tried from every state the run reaches, and the code's answer is compared with
-// the model's guard for it.
+// random moves and checks each run against packages/verification/room_vote.blood. One seat, as in
+// the model. `opens` and `ballots` count the calls the code accepted; `kind` is read only while a
+// vote is open, since the code keeps no kind for a closed vote. A run ends when an exit vote
+// passes: the Room then ends through RoomLifecycle, which this model leaves out. Each move is also
+// tried from every state the run reaches, and the code's answer is compared with the model's guard
+// for it.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import { ERAS } from '@quorum/simulation/catalog'
 import { newGame } from '@quorum/simulation/company'
 import type { VoteKind } from '@quorum/simulation/room'
-import { seeded, traceRefusal, type TraceLine } from '../../../test/spock.ts'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 import { advance, ballot, join, leave, openRoom, startVote, type RoomState } from './room.ts'
 
 const SEAT = 'p1'
@@ -58,7 +58,7 @@ const codeStep = (state: RoomState, move: Move, kind: VoteKind, now: number): Re
   }
 }
 
-// room_vote.spock's guards, without its bounds on `opens` and `ballots`.
+// room_vote.blood's guards, without its bounds on `opens` and `ballots`.
 const modelAllows = (state: RoomState, move: Move): boolean => {
   const live = state.lifecycle._tag === 'Live'
   const seated = state.seats.length > 0
@@ -90,7 +90,7 @@ const gameFor = (random: () => number) =>
     ? newGame()
     : { ...newGame(), users: ERAS[0]!.raiseAt, round: { _tag: 'Offered' as const } }
 
-test('the Room vote follows room_vote.spock through random moves', () => {
+test('the Room vote follows room_vote.blood through random moves', () => {
   const seen = new Set<string>()
   const disagreements = new Set<string>()
   for (let seed = 1; seed <= 60; seed += 1) {
@@ -154,7 +154,7 @@ test('the Room vote follows room_vote.spock through random moves', () => {
       lines.push({ action, state: { ...after, ...extra } })
       state = result.state
     }
-    expect(traceRefusal('room_vote.spock', 'code', lines), `seed ${seed}`).toBeNull()
+    expect(traceRefusal('room_vote', lines), `seed ${seed}`).toBeNull()
   }
   expect([...seen].sort()).toEqual([
     'ballot',

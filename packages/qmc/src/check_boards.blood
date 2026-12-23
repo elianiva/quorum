@@ -1,0 +1,282 @@
+/// Rules for Sandboxes and Designs that a plain TypeScript array could not hold: a Node names a
+/// Component, a Link joins Nodes on the Board, an Incident exists, and a mix names real kinds.
+namespace qmc
+
+/// The names a Board and its objectives may use.
+priv struct BoardNames {
+    components: Vec<str>
+    research: Vec<str>
+    /// Research ids and the names of research sets.
+    requirable: Vec<str>
+    incidents: Vec<str>
+    request_kinds: Vec<str>
+    eras: Vec<str>
+}
+
+priv fn board_names(catalog: Catalog) -> BoardNames {
+    let research = [r.id.text.clone() for r in catalog.research]
+    let requirable = research.clone()
+    for group in catalog.sandbox_research { requirable.push(group.name.text.clone()) }
+    BoardNames {
+        components: [c.id.text.clone() for c in catalog.components], research, requirable,
+        incidents: [i.id.text.clone() for i in catalog.incidents],
+        request_kinds: texts(catalog.request_kinds),
+        eras: [era.id.text.clone() for era in catalog.eras],
+    }
+}
+
+pub fn check_sandboxes(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let names = board_names(catalog)
+    let themes = texts(catalog.sandbox_themes)
+    let seen_themes = Seen {}
+    for theme in catalog.sandbox_themes {
+        if seen_themes.again(theme) is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate", theme.span, "the Sandbox theme `${theme.text}` is declared twice")
+                    .note(first, "first declared here"),
+            )
+        }
+    }
+    if !catalog.sandboxes.is_empty() && themes.is_empty() {
+        sink.push(
+            Diagnostic.error(
+                "no-themes", catalog.sandboxes[0].span,
+                "Sandboxes need (sandbox-themes …) to order their themes",
+            )
+                .label("no themes declared"),
+        )
+    }
+    check_research_sets(catalog, names, mut sink)
+    let seen = Seen {}
+    for sandbox in catalog.sandboxes {
+        if seen.again(sandbox.id) is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate", sandbox.id.span, "the Sandbox `${sandbox.id.text}` is declared twice")
+                    .note(first, "first declared here"),
+            )
+        }
+        if !themes.contains(sandbox.theme.text) {
+            sink.push(unknown("unknown-theme", sandbox.theme, "Sandbox theme", themes))
+        }
+        check_known([sandbox.era.clone()], "unknown-era", "Era", names.eras, mut sink)
+        check_known(sandbox.research, "unknown-research", "Research or research set", names.requirable, mut sink)
+        let _ = check_board(sandbox.board, true, names, mut sink)
+        if sandbox.mix is .Some(mix) { check_board_mix(mix, catalog, names, mut sink) }
+        if sandbox.objectives.is_empty() {
+            sink.error("no-objectives", sandbox.span, "a Sandbox needs at least one objective")
+        }
+        for objective in sandbox.objectives { check_objective(objective, sandbox.board, names, mut sink) }
+    }
+    // A content set with no Sandboxes does not claim the mode, so only a set that has them
+    // promises that every Incident is taught. The game's own content has one per Incident.
+    if !catalog.sandboxes.is_empty() { check_incidents_taught(catalog, mut sink) }
+    sink
+}
+
+/// A research set names real Research or other sets, does not share a name with either, and never
+/// includes itself.
+priv fn check_research_sets(catalog: Catalog, names: BoardNames, mut sink: Sink) {
+    let seen = Seen {}
+    let edges: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    for group in catalog.sandbox_research {
+        let id = group.name.text
+        if seen.again(group.name) is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate", group.name.span, "the research set `$id` is declared twice")
+                    .note(first, "first declared here"),
+            )
+        }
+        if names.research.contains(id) {
+            sink.push(
+                Diagnostic.error("duplicate", group.name.span, "the research set `$id` shares its name with Research")
+                    .label("a set and a Research cannot share a name"),
+            )
+        }
+        check_known(group.members, "unknown-research", "Research or research set", names.requirable, mut sink)
+        edges.insert(id.clone(), texts(group.members))
+    }
+    // A member that is Research and not a set is no node of the graph, so it drops out.
+    for cycle in Graph.from_map(move edges).cycles() {
+        let .Some(at) = catalog.sandbox_research.find_index({ group => group.name.text == cycle[0] }) else { continue }
+        let first = catalog.sandbox_research[at].name
+        sink.push(
+            Diagnostic.error("research-cycle", first.span, "the research set `${first.text}` includes itself")
+                .label("part of a cycle")
+                .help(cycle_path(cycle)),
+        )
+    }
+}
+
+priv fn check_objective(objective: Objective, board: Board, names: BoardNames, mut sink: Sink) {
+    if objective.goal.trim().is_empty() {
+        sink.error("empty-goal", objective.span, "an objective goal is empty")
+    }
+    if objective.incident is .Some(incident) {
+        check_known([incident.kind.clone()], "unknown-incident", "Incident", names.incidents, mut sink)
+        if incident.only is .Some(only) {
+            let placed = only.text == "users" || board.nodes.any { node => node.component.text == only.text }
+            if !names.components.contains(only.text) {
+                sink.push(unknown("unknown-component", only, "Component", names.components))
+            } else if !placed {
+                sink.push(
+                    Diagnostic.error(
+                        "incident-not-on-board", only.span,
+                        "the Incident hits `${only.text}`, but this Board has no Node of that Component",
+                    )
+                        .label("the Incident would do nothing")
+                        .help("place a `${only.text}` Node on this Board, or drop `:only`"),
+                )
+            }
+        }
+    }
+    if objective.condition.kind != "shut-out" { return }
+    for arg in objective.condition.args {
+        if arg.value is .Text(word) {
+            let name = Name { text: word.clone(), span: arg.span }
+            check_known([name], "unknown-incident", "Incident", names.incidents, mut sink)
+        }
+    }
+}
+
+priv fn check_incidents_taught(catalog: Catalog, mut sink: Sink) {
+    let covered: Set<str> = Set.new()
+    for sandbox in catalog.sandboxes {
+        let _ = covered.insert(sandbox.id.text.clone())
+        for objective in sandbox.objectives {
+            if objective.incident is .Some(incident) { let _ = covered.insert(incident.kind.text.clone()) }
+        }
+    }
+    for incident in catalog.incidents {
+        let id = incident.id.text
+        if covered.contains(id) { continue }
+        sink.push(
+            Diagnostic.error(
+                "incident-without-sandbox", incident.id.span,
+                "the Incident `$id` has no guided Sandbox that fires it or is named for it",
+            )
+                .label("every Incident needs a guided Sandbox")
+                .help("add a `(sandbox $id …)` form that forces `$id`"),
+        )
+    }
+}
+
+/// The rules every Board's Nodes and Links follow: each Node is placed once and names a real
+/// Component, and each Link joins two Nodes on the Board, once. A Sandbox adds its own Users Node;
+/// a Design places it like any other. Returns the ids of the placed Nodes.
+priv fn check_board(board: Board, builtin_users: bool, names: BoardNames, mut sink: Sink) -> Set<str> {
+    let placed: Map<str, Span> = Map.new()
+    for node in board.nodes {
+        if placed.replace(node.id.clone(), node.span) is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate", node.span, "the Node `${node.id}` is placed twice on this Board")
+                    .note(first, "first placed here"),
+            )
+        }
+        if builtin_users && node.id == "users" {
+            sink.error("reserved-node", node.span, "`users` is the Sandbox's built-in Users Node")
+        }
+        check_known([node.component.clone()], "unknown-component", "Component", names.components, mut sink)
+        check_settings(node.fields, names, mut sink)
+    }
+    let drawn: Map<(str, str), Span> = Map.new()
+    for link in board.links {
+        for end in [link.from.clone(), link.to.clone()] {
+            if (builtin_users && end == "users") || placed.contains(end) { continue }
+            sink.error("unknown-endpoint", link.span, "the Link endpoint `$end` is not a Node on this Board")
+        }
+        if drawn.replace((link.from.clone(), link.to.clone()), link.span) is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate", link.span, "the Link ${link.from} → ${link.to} is drawn twice")
+                    .note(first, "first drawn here"),
+            )
+        }
+        check_settings(link.fields, names, mut sink)
+    }
+    let ids: Set<str> = Set.new()
+    for id in placed.keys() { let _ = ids.insert(id.clone()) }
+    ids
+}
+
+/// A `:kinds` setting names request kinds.
+priv fn check_settings(fields: Vec<Setting>, names: BoardNames, mut sink: Sink) {
+    for field in fields {
+        if field.key == "kinds" && field.value is .List(items) {
+            check_known(items, "unknown-kind", "request kind", names.request_kinds, mut sink)
+        }
+    }
+}
+
+priv fn check_board_mix(mix: MixRef, catalog: Catalog, names: BoardNames, mut sink: Sink) {
+    match mix {
+        .Named(name) => {
+            let known: Vec<str> = []
+            for m in catalog.mixes { if m.name is .Some(n) { known.push(n.text.clone()) } }
+            check_known([name.clone()], "unknown-mix", "mix", known, mut sink)
+        }
+        .Inline(own) => check_shares(own, names, mut sink)
+    }
+}
+
+/// The shares of a Sandbox's own mix. They may leave some traffic out, but never pass 100%.
+priv fn check_shares(mix: Mix, names: BoardNames, mut sink: Sink) {
+    let seen = Seen {}
+    let total = Ratio.int(0)
+    for entry in mix.shares {
+        let kind = entry.kind
+        if seen.again(kind) is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate", kind.span, "`${kind.text}` has two shares in one mix")
+                    .note(first, "first share here"),
+            )
+        }
+        check_known([kind.clone()], "unknown-kind", "request kind", names.request_kinds, mut sink)
+        let .Some(sum) = total.checked_add(entry.share.value.base()) else {
+            sink.error("number-range", entry.share.span, "this share is too precise to add to the others exactly")
+            return
+        }
+        total = sum
+    }
+    if total <= Ratio.int(1) { return }
+    sink.error("mix-total", mix.span, "the mix shares sum to ${total.mul(Ratio.int(100))}%, over 100%")
+}
+
+pub fn check_designs(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let names = board_names(catalog)
+    let seen = Seen {}
+    for design in catalog.designs {
+        if seen.again(design.id) is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate", design.id.span, "the Design `${design.id.text}` is declared twice")
+                    .note(first, "first declared here"),
+            )
+        }
+        check_known([design.era.clone()], "unknown-era", "Era", names.eras, mut sink)
+        let placed = check_board(design.board, false, names, mut sink)
+        let boxed = Seen {}
+        let drawn = Seen {}
+        for group in design.boxes {
+            if drawn.again(group.id) is .Some(first) {
+                sink.push(
+                    Diagnostic.error("duplicate", group.id.span, "the box `${group.id.text}` is drawn twice")
+                        .note(first, "first drawn here"),
+                )
+            }
+            for member in group.nodes {
+                if !placed.contains(member.text) {
+                    sink.push(
+                        Diagnostic.error("unknown-node", member.span, "`${member.text}` is not a Node on this Board")
+                            .label("not placed"),
+                    )
+                } else if boxed.again(member) is .Some(first) {
+                    sink.push(
+                        Diagnostic.error("duplicate", member.span, "the Node `${member.text}` is in two boxes")
+                            .note(first, "first boxed here"),
+                    )
+                }
+            }
+        }
+    }
+    sink
+}

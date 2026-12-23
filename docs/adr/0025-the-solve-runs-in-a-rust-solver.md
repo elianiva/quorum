@@ -1,5 +1,8 @@
 # The solve runs in a Rust Solver
 
+The Solver is written in Blood today, not Rust
+([ADR 0036](./0036-blood-builds-the-solver-qmc-and-the-models.md)). The rest of this record holds.
+
 The solve, the part of the Simulation that turns a Game into the Ledger and finds the Bottleneck,
 runs in a WebAssembly module built from Rust in `packages/simulation/solver`. The rest of the
 Simulation stays in TypeScript: the catalog, the Game schema, the Step, actions, and the Sandboxes.

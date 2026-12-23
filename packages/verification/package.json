@@ -1,0 +1,12 @@
+{
+  "name": "@quorum/verification",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./trace.ts"
+  },
+  "scripts": {
+    "trace": "PATH=\"$HOME/.blood/bin:$PATH\" blood build --target wasm32-unknown-unknown --emit cdylib -o trace.wasm",
+    "verify": "PATH=\"$HOME/.blood/bin:$PATH\" blood test --release"
+  }
+}

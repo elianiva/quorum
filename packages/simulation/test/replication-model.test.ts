@@ -1,6 +1,6 @@
 // Plays the real standby, failover, promotion and zone moves on a Database with one Read Replica,
-// with Zone outages and Instance failures from the director, and checks every run against the
-// `played` model of verification/replication.spock.
+// with Zone outages and Instance failures from the director, and checks every run against
+// packages/verification/replication.blood.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
@@ -13,7 +13,7 @@ import { solveFlow } from '../src/solve.ts'
 import type { Game, GameNode } from '../src/state.ts'
 import { activeIncident } from '../src/state.ts'
 import { step } from '../src/step.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 type Observed = Readonly<{
   up: boolean
@@ -232,7 +232,7 @@ test('replication follows the replication model', () => {
   for (let seed = 1; seed <= 30; seed++) {
     const lines = play(seed, 60, disagreements)
     for (const line of lines) if (line.action) seen.add(line.action)
-    expect(traceRefusal('replication.spock', 'played', lines)).toBeNull()
+    expect(traceRefusal('replication', lines)).toBeNull()
   }
   expect([...seen].sort()).toEqual(
     [

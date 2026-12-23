@@ -1,6 +1,5 @@
-// Plays the real `queueReshard`, `queueEngineChange`, `cancelItem`, `sell`, `drain` and `step` on
-// a Company with two Databases, and checks every run against the `played` model of
-// verification/data_move.spock.
+// Plays the real `queueReshard`, `queueEngineChange`, `cancelItem`, `sell`, `drain` and `step` on a
+// Company with two Databases, and checks every run against packages/verification/data_move.blood.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import type { Action } from '../src/action-kit.ts'
@@ -10,7 +9,7 @@ import { nextRandom } from '../src/random.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import * as Work from '../src/work.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 const NODES = ['n1', 'n2'] as const
 type Name = (typeof NODES)[number]
@@ -158,7 +157,7 @@ test('data moves run as the data_move model says', () => {
       seen.add(`r ${String(line.state?.['rphase'])}`)
       seen.add(`e ${String(line.state?.['ephase'])}`)
     }
-    expect(traceRefusal('data_move.spock', 'played', lines)).toBeNull()
+    expect(traceRefusal('data_move', lines)).toBeNull()
   }
   expect([...seen].sort()).toEqual(
     [...MOVES, 'r Idle', 'r Building', 'r Copying', 'e Idle', 'e Building', 'e Copying'].sort(),

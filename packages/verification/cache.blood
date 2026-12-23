@@ -1,0 +1,401 @@
+// How a Cache serves reads and comes back after it goes down, against a real cache.
+//
+// Three parts, each of small integers:
+//
+// `Herd` is one hot key read by a few concurrent readers just after it expired or after the
+// Cache came back empty, and counts the calls that reach the origin: the stampede. It holds the
+// real-world rules for request coalescing (single flight) and stale-while-revalidate, with the
+// game's choice of where coalescing applies. The solver (solver/pass.blood `cache_serve`)
+// applies COALESCED only to the misses of a cold Cache, `(warm_hit - hit) * COALESCED`, and never
+// to the misses that the TTL causes; apps/wiki/content/patterns/cache-stampede-protection.md says
+// so ("coalescing only helps while the Cache is cold").
+//
+// `Rates` is `cache_serve` and solver/flat.blood `cache::ttl_factor` / `hit_ratio` in parts per
+// million, for a Cache that holds the whole hot set and takes no writes (`fits = 1`,
+// `write_share = 0`), with Stampede protection researched. Copied constants: CACHE_TTLS factor
+// [0.6, 0.85, 0.97] for TTLs [10 s, 60 s, 1 h], EARLY_LIFT = 0.5, EARLY_REFRESH = 0.02,
+// COALESCED = 0.25, WARMED = 0.8, and `warm_share` in {0, 0.5, 0.8, 1}, the values a Cache comes
+// back at.
+//
+// `Board` is what test/cache-model.test.ts sees of the real code: the settings of one Cache, its
+// life, and its `warm` in tenths. cache.rule.ts `setCacheEngine` and `setCacheStrategy` refuse
+// Memcached with write-behind; `setCacheEngine` empties the Cache, and `setCacheStrategy` and
+// actions.ts `setTtl` empty it or leave it at WARMED when Cache warming is on. actions.ts
+// `restart` gives Restarting with lookups.ts `warmAfterRestart` (Redis 0.5, Memcached 0, from
+// content/components/cache.qm). An `instance` incident (director.ts `startIncident`) stops a Cache
+// with no standby and keeps its warm; when the incident ends `restarted` brings it back at
+// `warmAfterRestart`. step.ts `advanceNode` ends a restart at `warmAfterRestart(node, warming)`,
+// raises `warm` while Warming, and a `stampede` incident empties the Cache or leaves it at WARMED.
+namespace models.cache
+
+/// The herd's rules. A bug model turns one off.
+@derive(Copy)
+pub struct HerdRules {
+    /// The concurrent readers of the hot key.
+    pub readers: u8 = 3
+    /// The Cache's `coalesce` and `swr` switches.
+    pub coalesce: bool = true
+    pub swr: bool = false
+    /// Coalescing also merges the misses of an expired key. Off is the code: only of a cold Cache.
+    pub expiry_coalesce: bool = false
+    /// A reader that finds a fetch in flight waits for it (pass.blood COALESCED).
+    pub join_guard: bool = true
+    /// With swr an expired key is served stale (flat.blood `ttl_factor` is 1).
+    pub stale_guard: bool = true
+    /// Check the herd for one origin call whatever the switches, instead of the code's rules.
+    pub one_call: bool = false
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Key { Fresh, Expired, Cold }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Read { Idle, Waiting, Served }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Herd {
+    pub key: Key
+    /// The key started cold (the Cache came back empty) rather than expired.
+    pub cold: bool
+    pub readers: [Read; 3] = [.Idle, .Idle, .Idle]
+    pub fetching: bool = false
+    /// Calls that reached the origin.
+    pub calls: u8 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum HerdAct {
+    Read { r: u8 }
+    Land
+}
+
+priv fn joins(m: HerdRules, h: Herd) -> bool { m.join_guard && m.coalesce && (h.key == .Cold || m.expiry_coalesce) }
+
+impl verify.Model<Herd, HerdAct> for HerdRules {
+    fn init(_m: Self, mut out: Vec<Herd>) {
+        out.push(Herd { key: .Expired, cold: false })
+        out.push(Herd { key: .Cold, cold: true })
+    }
+
+    fn actions(m: Self, _h: Herd, mut out: Vec<HerdAct>) {
+        out.push(.Land)
+        for r in 0..m.readers { out.push(.Read { r }) }
+    }
+
+    fn step(m: Self, h: Herd, a: HerdAct) -> Option<Herd> {
+        match a {
+            // A reader asks the Cache for the key.
+            .Read { r } => {
+                let i = r.to_u64()
+                if h.readers[i] != .Idle { return .None }
+                let next = h
+                if h.key == .Fresh {
+                    next.readers[i] = .Served
+                } else if h.key == .Expired && m.swr && m.stale_guard {
+                    // Served stale; one background refresh.
+                    next.readers[i] = .Served
+                    next.fetching = true
+                    if !h.fetching { next.calls += 1 }
+                } else if h.fetching && joins(m, h) {
+                    next.readers[i] = .Waiting
+                } else {
+                    next.readers[i] = .Waiting
+                    next.fetching = true
+                    next.calls += 1
+                }
+                .Some(next)
+            }
+            // The origin answers: the key is fresh and every waiting reader is served.
+            .Land => {
+                if !h.fetching { return .None }
+                let next = Herd { key: .Fresh, fetching: false, ..h }
+                for i in 0..m.readers.to_u64() {
+                    if h.readers[i] == .Waiting { next.readers[i] = .Served }
+                }
+                .Some(next)
+            }
+        }
+    }
+
+    fn check(m: Self, h: Herd, mut broken: Vec<verify.FailureId>) {
+        if m.one_call {
+            models.breaks(mut broken, h.calls <= 1, "at_most_one_call")
+            return
+        }
+        // Coalescing lets one call through where the game applies it.
+        models.breaks(mut broken, !(m.coalesce && (h.cold || m.expiry_coalesce)) || h.calls <= 1, "coalesced_one_call")
+        // Stale-while-revalidate: nobody waits on an expired key, and one call refreshes it.
+        let waits = false
+        for i in 0..m.readers.to_u64() {
+            if h.readers[i] == .Waiting { waits = true }
+        }
+        models.breaks(mut broken, !(m.swr && !h.cold) || (!waits && h.calls <= 1), "swr_never_waits")
+    }
+}
+
+/// The solver's constants. A bug model changes one.
+@derive(Copy)
+pub struct RatesRules {
+    /// pass.blood COALESCED in percent.
+    pub coalesced: i64 = 25
+    /// flat.blood `ttl_factor` is 1 with swr.
+    pub swr_full: bool = true
+}
+
+const MILLION: i64 = 1_000_000
+
+priv fn factor(t: u8) -> i64 {
+    match t {
+        0 => 600_000
+        1 => 850_000
+        _ => 970_000
+    }
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Rates {
+    pub ttl: u8
+    pub warm: i64
+    pub coalesce: bool
+    pub swr: bool
+    pub early: bool
+}
+
+/// Rates take no step.
+@derive(Copy, Eq, Show)
+pub enum RatesAct { None }
+
+priv fn ttl_factor(m: RatesRules, t: u8, swr: bool, early: bool) -> i64 {
+    if swr && m.swr_full { return MILLION }
+    if early { return factor(t) + (MILLION - factor(t)) * 50 / 100 }
+    factor(t)
+}
+
+priv fn hit(m: RatesRules, t: u8, swr: bool, early: bool, warm: i64) -> i64 { ttl_factor(m, t, swr, early) * warm / 100 }
+
+/// pass.blood `cache_serve`: `missed`.
+priv fn missed(m: RatesRules, t: u8, coalesce: bool, swr: bool, early: bool, warm: i64) -> i64 {
+    if !coalesce { return MILLION - hit(m, t, swr, early, warm) }
+    let full = hit(m, t, swr, early, 100)
+    MILLION - full + (full - hit(m, t, swr, early, warm)) * m.coalesced / 100
+}
+
+/// pass.blood `cache_serve`: `early`, the refreshes early expiry spends.
+priv fn early_cost(m: RatesRules, t: u8, swr: bool, early: bool, warm: i64) -> i64 {
+    if early { hit(m, t, swr, early, warm) * 2 / 100 } else { 0 }
+}
+
+impl verify.Model<Rates, RatesAct> for RatesRules {
+    fn init(_m: Self, mut out: Vec<Rates>) {
+        let warms: Vec<i64> = [0, 50, 80, 100]
+        for ttl in 0..3u8 {
+            for warm in warms {
+                for coalesce in [false, true] {
+                    for swr in [false, true] {
+                        for early in [false, true] { out.push(Rates { ttl, warm, coalesce, swr, early }) }
+                    }
+                }
+            }
+        }
+    }
+
+    fn actions(_m: Self, _r: Rates, mut _out: Vec<RatesAct>) {}
+
+    fn step(_m: Self, _r: Rates, _a: RatesAct) -> Option<Rates> { .None }
+
+    fn check(m: Self, r: Rates, mut broken: Vec<verify.FailureId>) {
+        let missed_now = missed(m, r.ttl, r.coalesce, r.swr, r.early, r.warm)
+        let uncoalesced = missed(m, r.ttl, false, r.swr, r.early, r.warm)
+        let cost = early_cost(m, r.ttl, r.swr, r.early, r.warm)
+        // A warm Cache with stale-while-revalidate sends no expired read to the origin.
+        models.breaks(mut broken, !(r.swr && r.warm == 100) || missed_now == 0, "swr_hides_expiry")
+        // An empty Cache without coalescing sends every read to the origin.
+        models.breaks(mut broken, !(r.warm == 0 && !r.coalesce) || missed_now == MILLION, "cold_all_origin")
+        // Coalescing lets fewer misses through while the Cache is cold...
+        models.breaks(mut broken, !(r.coalesce && r.warm < 100) || missed_now < uncoalesced, "coalesce_cuts_cold")
+        // ...and none fewer once it is warm (the game's promise in the wiki).
+        models.breaks(mut broken, !(r.coalesce && r.warm == 100) || missed_now == uncoalesced, "coalesce_idle_when_warm")
+        // The guards never cost more origin calls than early expiry's refreshes.
+        let bare = missed(m, r.ttl, false, false, false, r.warm)
+        models.breaks(mut broken, missed_now + cost <= bare + cost, "guards_bounded")
+    }
+}
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// `setCacheEngine` refuses Memcached under write-behind.
+    pub engine_guard: bool = true
+    /// `setCacheStrategy` refuses write-behind on Memcached.
+    pub strategy_guard: bool = true
+    /// A Cache comes back at `warmAfterRestart`, not at the warm it had.
+    pub comeback_guard: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Engine { Redis, Memcached }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Strategy { Aside, ReadThrough, WriteThrough, WriteBehind }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Life { Up, Restarting, Stopped }
+
+/// lookups.ts `warmAfterRestart` in tenths: Redis 0.5, Memcached 0.
+priv fn comeback(e: Engine) -> u8 { if e == .Redis { 5 } else { 0 } }
+
+/// WARMED = 0.8 in tenths.
+priv fn warmed(on: bool) -> u8 { if on { 8 } else { 0 } }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Board {
+    pub engine: Engine = .Redis
+    pub strategy: Strategy = .Aside
+    /// An index in CACHE_TTLS: 10 s, 60 s, 1 h.
+    pub ttl: u8 = 1
+    pub coalesce: bool = false
+    pub swr: bool = false
+    pub early: bool = false
+    pub warming: bool = false
+    pub life: Life = .Up
+    pub warm: u8 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum BoardAct {
+    SetEngine { e: Engine }
+    SetStrategy { s: Strategy }
+    SetTtl { t: u8 }
+    SetCoalesce { on: bool }
+    SetSwr { on: bool }
+    SetEarly { on: bool }
+    SetWarming { on: bool }
+    Restart
+    Crash
+    Stampede
+    /// `warm` is the warm a tick leaves on an Up Cache; on a Stopped one, 0 keeps the incident
+    /// going and 1 ends it.
+    Tick { warm: u8 }
+}
+
+priv fn back_at(m: Rules, b: Board) -> u8 { if m.comeback_guard { comeback(b.engine) } else { b.warm } }
+
+impl verify.Model<Board, BoardAct> for Rules {
+    fn init(_m: Self, mut out: Vec<Board>) { out.push(Board {}) }
+
+    fn actions(_m: Self, _b: Board, mut out: Vec<BoardAct>) {
+        out.push(.SetEngine { e: .Redis })
+        out.push(.SetEngine { e: .Memcached })
+        for s in [Strategy.Aside, .ReadThrough, .WriteThrough, .WriteBehind] { out.push(.SetStrategy { s }) }
+        for t in 0..3u8 { out.push(.SetTtl { t }) }
+        for on in [false, true] {
+            out.push(.SetCoalesce { on })
+            out.push(.SetSwr { on })
+            out.push(.SetEarly { on })
+            out.push(.SetWarming { on })
+        }
+        out.push(.Restart)
+        out.push(.Crash)
+        out.push(.Stampede)
+        for warm in 0..=10u8 { out.push(.Tick { warm }) }
+    }
+
+    fn step(m: Self, b: Board, a: BoardAct) -> Option<Board> {
+        match a {
+            // cache.rule.ts `setCacheEngine`.
+            .SetEngine { e } => {
+                if e == b.engine || (m.engine_guard && e == .Memcached && b.strategy == .WriteBehind) { return .None }
+                .Some(Board { engine: e, warm: 0, ..b })
+            }
+            // cache.rule.ts `setCacheStrategy`.
+            .SetStrategy { s } => {
+                if s == b.strategy || (m.strategy_guard && s == .WriteBehind && b.engine == .Memcached) { return .None }
+                .Some(Board { strategy: s, warm: warmed(b.warming), ..b })
+            }
+            // actions.ts `setTtl`.
+            .SetTtl { t } => if t == b.ttl { .None } else { .Some(Board { ttl: t, warm: warmed(b.warming), ..b }) }
+            // cache.rule.ts `setCacheGuard`, one field at a time.
+            .SetCoalesce { on } => if on == b.coalesce { .None } else { .Some(Board { coalesce: on, ..b }) }
+            .SetSwr { on } => if on == b.swr { .None } else { .Some(Board { swr: on, ..b }) }
+            .SetEarly { on } => if on == b.early { .None } else { .Some(Board { early: on, ..b }) }
+            .SetWarming { on } => if on == b.warming { .None } else { .Some(Board { warming: on, ..b }) }
+            // actions.ts `restart`.
+            .Restart => if b.life == .Up { .Some(Board { life: .Restarting, warm: back_at(m, b), ..b }) } else { .None }
+            // director.ts `startIncident('instance')` on the Cache: stopped, warm kept.
+            .Crash => if b.life == .Up { .Some(Board { life: .Stopped, ..b }) } else { .None }
+            // director.ts `startIncident('stampede')`.
+            .Stampede => if b.life == .Up { .Some(Board { warm: warmed(b.warming), ..b }) } else { .None }
+            // step.ts `step`.
+            .Tick { warm } => {
+                match b.life {
+                    // The incident goes on, or ends and `restarted` restarts the Cache.
+                    .Stopped => {
+                        if warm == 0 { return .Some(b) }
+                        if warm == 1 { return .Some(Board { life: .Restarting, warm: back_at(m, b), ..b }) }
+                        .None
+                    }
+                    // `advanceNode`: RESTART_SECONDS (2) is less than a tick, so the restart ends.
+                    .Restarting => {
+                        if warm != 0 { return .None }
+                        .Some(Board { life: .Up, warm: std.num.max(back_at(m, b), warmed(b.warming)), ..b })
+                    }
+                    // Warming rises, or stalls while a stampede refills from a busy Database.
+                    .Up => if warm >= b.warm { .Some(Board { warm, ..b }) } else { .None }
+                }
+            }
+        }
+    }
+
+    fn check(_m: Self, b: Board, mut broken: Vec<verify.FailureId>) {
+        // Memcached keeps nothing on disk, so it never holds unflushed writes.
+        models.breaks(mut broken, b.engine != .Memcached || b.strategy != .WriteBehind, "memcached_never_write_behind")
+    }
+}
+
+impl models.StepRules<Board, BoardAct> for Rules {
+    fn step_check(_m: Self, b: Board, _a: BoardAct, next: Board, mut broken: Vec<str>) {
+        // A Cache that was down comes back no warmer than its engine keeps (Memcached: cold) or
+        // than Cache warming preloads.
+        let back = b.life != .Up && next.life == .Up
+        if back && next.warm > std.num.max(comeback(next.engine), warmed(next.warming)) { broken.push("comes_back_cold") }
+    }
+}
+
+priv fn engine_name(e: Engine) -> str { if e == .Redis { "Redis" } else { "Memcached" } }
+
+priv fn strategy_name(s: Strategy) -> str {
+    match s { .Aside => "Aside", .ReadThrough => "ReadThrough", .WriteThrough => "WriteThrough", .WriteBehind => "WriteBehind" }
+}
+
+/// Every step is logged; a move that changes nothing the model sees is not a step.
+impl models.Traced<Board, BoardAct> for Rules {
+    fn label(_m: Self, a: BoardAct) -> models.Label {
+        match a {
+            .SetEngine { e } => .{ name: "set_engine", args: [models.json_str(engine_name(e))] }
+            .SetStrategy { s } => .{ name: "set_strategy", args: [models.json_str(strategy_name(s))] }
+            .SetTtl { t } => .{ name: "set_ttl", args: [models.json_int(t)] }
+            .SetCoalesce { on } => .{ name: "set_coalesce", args: [models.json_bool(on)] }
+            .SetSwr { on } => .{ name: "set_swr", args: [models.json_bool(on)] }
+            .SetEarly { on } => .{ name: "set_early", args: [models.json_bool(on)] }
+            .SetWarming { on } => .{ name: "set_warming", args: [models.json_bool(on)] }
+            .Restart => .{ name: "restart" }
+            .Crash => .{ name: "crash" }
+            .Stampede => .{ name: "stampede" }
+            .Tick { .. } => .{ name: "tick" }
+        }
+    }
+
+    fn observe(_m: Self, b: Board) -> std.json.Value {
+        let out = std.json.object()
+        out.push("engine", models.json_str(engine_name(b.engine)))
+        out.push("strategy", models.json_str(strategy_name(b.strategy)))
+        out.push("ttl", models.json_int(b.ttl))
+        out.push("coalesce", models.json_bool(b.coalesce))
+        out.push("swr", models.json_bool(b.swr))
+        out.push("early", models.json_bool(b.early))
+        out.push("warming", models.json_bool(b.warming))
+        out.push("life", models.json_str(match b.life { .Up => "Up", .Restarting => "Restarting", .Stopped => "Stopped" }))
+        out.push("warm", models.json_int(b.warm))
+        out.finish()
+    }
+}

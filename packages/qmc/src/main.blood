@@ -1,0 +1,228 @@
+/// The `qmc` command.
+namespace qmc
+
+priv const USAGE: str = """
+    usage:
+      qmc build <content dir> <generated dir> [--solver <catalog.blood>]
+          compile every .qm file into the generated dir. --solver also writes the Solver's catalog.blood
+          from the content's (solver …) declarations.
+      qmc expand <file.qm>…
+          print each file after macro expansion
+      qmc fmt [--check] <file or dir>…
+          format content files, or report the files that would change
+    """
+
+/// The message is already printed.
+@derive(Copy)
+priv struct Failed { status: u8 = 1 }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try {
+            run(std.os.args())?
+            0
+        } catch {
+            Failed { status } => status
+        }
+    }
+}
+
+priv fn run(args: Vec<str>)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.tasks.Tasks }
+    fails { Failed }
+{
+    if args.len() >= 3 && args[0] == "build" {
+        let solver: Option<str> = if args.len() == 5 && args[3] == "--solver" { .Some(args[4].clone()) } else { .None }
+        if args.len() == 3 || solver.is_some() { return run_build(args[1], args[2], solver)? }
+    }
+    if args.len() >= 2 && args[0] == "expand" { return run_expand(args.view_of()[1..])? }
+    if args.len() >= 2 && args[0] == "fmt" {
+        let check = args[1] == "--check"
+        let paths = args.view_of()[if check { 2u64 } else { 1 }..]
+        if !paths.is_empty() { return run_fmt(paths, check)? }
+    }
+    std.sys.Stdio.eprintln(USAGE)
+    fail Failed { status: 2 }
+}
+
+/// The number of worker threads: `QMC_THREADS` when set, else what the machine gives the pool.
+priv fn thread_count() -> u64 needs { std.sys.Env, std.tasks.Tasks } {
+    let set = try { std.num.parse_u64(std.sys.Env.var("QMC_THREADS") ?? "")? } catch {
+        std.Malformed { .. } => 0
+        std.Overflow { .. } => 0
+    }
+    if set > 0 { set } else { std.tasks.Tasks.width() }
+}
+
+priv fn refuse(message: str) needs { std.sys.Stdio } fails { Failed } {
+    std.sys.Stdio.eprintln(message)
+    fail Failed {}
+}
+
+/// The error number the system gave, or `.None` for a failure std found itself.
+priv fn os_code(kind: std.sys.IoKind) -> Option<i32> {
+    match kind {
+        .NotFound => .Some(std.os.ENOENT)
+        .Denied => .Some(std.os.EACCES)
+        .Exists => .Some(std.os.EEXIST)
+        .NotDir => .Some(std.os.ENOTDIR)
+        .IsDir => .Some(std.os.EISDIR)
+        .Invalid => .Some(std.os.EINVAL)
+        .Other { code } => .Some(code)
+        .NotEmpty => .Some(std.os.ENOTEMPTY)
+        .TimedOut => .Some(std.os.ETIMEDOUT)
+        .BrokenPipe => .Some(std.os.EPIPE)
+        .WouldBlock => .Some(std.os.EAGAIN)
+        .UnexpectedEof => .None
+    }
+}
+
+priv fn io_text(error: std.sys.IoError) -> str {
+    let text = error.kind.message()
+    if os_code(error.kind) is .Some(code) { "$text (os error $code)" } else { text }
+}
+
+priv fn read_file(path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Failed } {
+    let why = try { return std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { path: at, kind } => io_text(std.sys.IoError { path: at, kind })
+        std.Malformed { .. } => "stream did not contain valid UTF-8"
+    }
+    refuse("error: cannot read $path: $why")?
+    ""
+}
+
+priv fn read_files(paths: [str]) -> Vec<Input> needs { std.sys.Fs, std.sys.Stdio } fails { Failed } {
+    let inputs: Vec<Input> = []
+    for path in paths { inputs.push(Input { name: path.clone(), text: read_file(path)? }) }
+    inputs
+}
+
+/// Prints diagnostics and a summary, and fails when there were errors.
+priv fn report(diagnostics: [Diagnostic], sources: SourceMap) needs { std.sys.Stdio } fails { Failed } {
+    if diagnostics.is_empty() { return }
+    let out = ""
+    let errors: u64 = 0
+    for d in diagnostics {
+        out.push("${d.render(sources)}\n")
+        if d.severity == .Error { errors += 1 }
+    }
+    out.push("qmc: $errors error(s), ${diagnostics.len() - errors} warning(s)")
+    std.sys.Stdio.eprintln(out)
+    if errors > 0 { fail Failed {} }
+}
+
+priv fn write_out(text: str) needs { std.sys.Stdio } fails { Failed } {
+    try { std.sys.Stdio.write_out(text)? } catch {
+        std.sys.IoError { .. } => fail Failed {}
+    }
+}
+
+priv fn run_build(content: str, out: str, solver: Option<str>)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.tasks.Tasks }
+    fails { Failed }
+{
+    let result = compile(read_files(qm_files(content)?)?, thread_count())
+    report(result.diagnostics, result.sources)?
+    if solver.is_some() && result.solver.is_none() {
+        refuse("error: the content declares no (solver …) and no :export-solver table")?
+    }
+    for file in result.outputs {
+        write_changed(if out.ends_with("/") { "$out${file.name}" } else { "$out/${file.name}" }, file.text)?
+    }
+    if solver is .Some(target) && result.solver is .Some(text) { write_changed(target, text)? }
+}
+
+/// Writes a file and the folders it needs. An unchanged file is not rewritten, so a dev server
+/// does not reload for nothing.
+priv fn write_changed(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { Failed } {
+    let same = try { std.sys.Fs.read_text(path)? == text } catch {
+        std.sys.IoError { .. } => false
+        std.Malformed { .. } => false
+    }
+    if same { return }
+    let slash = path.rfind("/") ?? 0
+    if slash > 0 {
+        try { std.sys.Fs.make_dir_all(path[..slash])? } catch {
+            error => refuse("error: cannot write $path: ${io_text(error)}")?
+        }
+    }
+    write_file(path, text)?
+}
+
+priv fn run_expand(paths: [str])
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.tasks.Tasks }
+    fails { Failed }
+{
+    let result = expand(read_files(paths)?, thread_count())
+    let Expanded { sources, files, sink } = move result
+    report(Sink.sorted(move sink), sources)?
+    let out = ""
+    for forms in files {
+        for form in forms { out.push("$form\n") }
+    }
+    write_out(out)?
+}
+
+/// Every `.qm` file under `dir`, sorted, so declaration order is stable across runs.
+priv fn qm_files(dir: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fails { Failed } {
+    let paths: Vec<str> = []
+    try { add_qm_files(dir, mut paths)? } catch {
+        error => refuse("error: cannot read $dir: ${io_text(error)}")?
+    }
+    // A folder sorts by its name alone, so `components/x.qm` comes before `components.qm`.
+    paths.sort_by_key { path => path.replace("/", "\0") }
+    paths
+}
+
+priv fn add_qm_files(dir: str, mut out: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for entry in std.sys.Fs.list(dir)? {
+        let path = if dir.ends_with("/") { "$dir${entry.name}" } else { "$dir/${entry.name}" }
+        if is_dir(path) {
+            add_qm_files(path, mut out)?
+        } else if entry.name.ends_with(".qm") && entry.name != ".qm" {
+            out.push(move path)
+        }
+    }
+}
+
+/// Whether `path` is a folder, or a link to one.
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.kind == .Dir } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn run_fmt(paths: [str], check: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Failed } {
+    let files: Vec<str> = []
+    for path in paths {
+        if is_dir(path) { files.append_move(qm_files(path)?) } else { files.push(path.clone()) }
+    }
+    let changed: u64 = 0
+    for path in files {
+        let text = read_file(path)?
+        let formatted = try { format(text)? } catch {
+            CannotFormat { why } => {
+                refuse("$path: $why")?
+                ""
+            }
+        }
+        if formatted == text { continue }
+        changed += 1
+        if check { write_out("$path\n")? } else { write_file(path, formatted)? }
+    }
+    if changed == 0 { return }
+    if check { refuse("qmc: $changed file(s) are not formatted")? }
+    std.sys.Stdio.eprintln("qmc: formatted $changed file(s)")
+}
+
+priv fn write_file(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { Failed } {
+    try { overwrite(path, text)? } catch {
+        error => refuse("error: cannot write $path: ${io_text(error)}")?
+    }
+}
+
+/// Writes a file in place. `std.sys.write_text` renames a new file over the old one, which would
+/// lose its mode, replace a link with a plain file, and wait for the disk once for each output.
+priv fn overwrite(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.close_quiet(move file)
+    std.sys.Fs.write_all(file, text)?
+}

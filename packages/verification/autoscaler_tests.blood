@@ -1,0 +1,64 @@
+namespace models.autoscaler
+
+priv fn explored(m: Rules) -> verify.Explored<State, Act, verify.Exact<Rules, State>> {
+    verify.spec<Rules, State, Act>(m).try_explore(.{ name: "autoscaler" })
+}
+
+priv fn verdict(m: Rules) -> str { models.verdict_name(explored(m).verdict) }
+
+/// `lands` on the small numbers of `m`, with the tick weakly fair or not.
+priv fn lands(m: Rules, fair: bool) -> str {
+    let sp = verify.spec<Rules, State, Act>(m)
+    let space = sp.try_explore(.{ name: "autoscaler" }).space
+    let props: Vec<verify.Property<Pred>> = [.LeadsTo { trigger: .Scaling, response: .Steady }]
+    let laws: Vec<verify.Fairness<Law>> = if fair { [.Weak { law: .Tick }] } else { [] }
+    models.verdict_name(sp.try_liveness_of(space, props, laws, .{ name: "autoscaler" }))
+}
+
+test "autoscaler: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "autoscaler" })
+    assert space.states_len() == 225_888
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+test "autoscaler: the small numbers keep every rule" {
+    let space = verify.spec<Rules, State, Act>(SMALL).explore(.{ name: "autoscaler" })
+    assert space.states_len() == 222
+    assert models.broken_step(SMALL, space) == .None
+}
+
+test "autoscaler: with the clock running, a launch lands" {
+    assert lands(SMALL, true) == "proved"
+}
+
+test "autoscaler: with nothing forcing a tick, time may stop with copies booting" {
+    assert lands(SMALL, false) == "~>"
+}
+
+// Pausing the countdown while the Node is down leaves a Node that is down for good Scaling forever.
+test "autoscaler: a countdown paused while down never lands" {
+    assert lands(Rules { down_guard: false, ..SMALL }, true) == "~>"
+}
+
+// Without `withinMax`, a lowered max leaves the copies a Node already runs or boots above it; under
+// load the Node kept 8 copies with max 4 for 600 s and paid for all of them.
+test "autoscaler: without withinMax a lowered max leaves copies above it" {
+    assert verdict(Rules { max_cap: false }) == "within_max"
+}
+
+test "autoscaler: a Scaling Node that decides again launches more on top of booting copies" {
+    let m = Rules { boot_guard: false }
+    assert models.broken_step(m, explored(m).space) == .Some("booting_keeps_copies")
+}
+
+test "autoscaler: landing without clearing pending counts the landed copies twice" {
+    assert verdict(Rules { land_guard: false }) == "steady_has_nothing_pending"
+}
+
+test "autoscaler: demand without the max launches past it" {
+    assert verdict(Rules { cap_guard: false }) == "within_max"
+}
+
+test "autoscaler: serving with copiesOf lets copies take traffic before they boot" {
+    assert verdict(Rules { serve_guard: false }) == "booting_not_serving"
+}

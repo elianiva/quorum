@@ -1,0 +1,174 @@
+/// Writes the Sandboxes and Designs as declarative TypeScript data.
+namespace qmc
+
+pub fn emit_sandboxes(catalog: Catalog) -> Module {
+    let m = Module { name: "sandboxes", imports: [Import.ty("../sandbox-kit.ts", "SandboxDef")], body: "\n" }
+    if !catalog.sandbox_research.is_empty() {
+        m.body.push("export const SANDBOX_RESEARCH = {\n")
+        for group in catalog.sandbox_research {
+            m.body.push("  ${ts_string(group.name.text)}: [${ts_list(catalog.research_in(group.members))}],\n")
+        }
+        m.body.push("} as const\n\n")
+    }
+    m.body.push("export const SANDBOXES = [\n")
+    for sandbox in catalog.sandboxes { push_sandbox(mut m.body, sandbox, catalog) }
+    m.body.push("] as const satisfies ReadonlyArray<SandboxDef>\n")
+    m
+}
+
+/// The Research a list names, each one once, with every research set replaced by its members.
+priv fn Catalog.research_in(c: Catalog, names: [Name]) -> Vec<str> {
+    let ids: Vec<str> = []
+    let open: Vec<str> = []
+    c.add_research(names, mut open, mut ids)
+    ids
+}
+
+/// `open` holds the sets being expanded, so a set that includes itself ends instead of looping.
+priv fn Catalog.add_research(c: Catalog, names: [Name], mut open: Vec<str>, mut ids: Vec<str>) {
+    for name in names {
+        if c.research.any({ r => r.id.text == name.text }) {
+            if !ids.contains(name.text) { ids.push(name.text.clone()) }
+            continue
+        }
+        let at: Option<u64> = .None
+        for i in 0..c.sandbox_research.len() { if c.sandbox_research[i].name.text == name.text { at = .Some(i) } }
+        let .Some(at) = at else { continue }
+        if open.contains(name.text) { continue }
+        open.push(name.text.clone())
+        c.add_research(c.sandbox_research[at].members, mut open, mut ids)
+        let _ = open.try_pop()
+    }
+}
+
+priv fn push_sandbox(mut out: str, sandbox: Sandbox, catalog: Catalog) {
+    out.push("""
+          {
+            id: ${ts_string(sandbox.id.text)},
+            name: ${ts_string(sandbox.name)},
+            theme: ${ts_string(sandbox.theme.text)},
+            era: ${catalog.era_index(sandbox.era.text) ?? 0},
+            users: ${sandbox.users.base()},
+            research: [${ts_list(catalog.research_in(sandbox.research))}],
+
+        """)
+    push_board(mut out, sandbox.board)
+    if sandbox.cash is .Some(cash) { out.push("    cash: ${cash.base()},\n") }
+    if sandbox.mix is .Some(mix) && catalog.shares_of(mix) is .Some(shares) {
+        let entries = ["${ts_id_key(entry.kind.text)}: ${ts_number(entry.share)}" for entry in shares]
+        out.push("    mix: { ${std.text.join(entries, ", ")} },\n")
+    }
+    out.push("    objectives: [\n")
+    for objective in sandbox.objectives { push_objective(mut out, objective) }
+    out.push("    ],\n  },\n")
+}
+
+/// The shares of a Sandbox's mix, or of the first mix with the name it gives.
+priv fn Catalog.shares_of(c: Catalog, mix: MixRef) -> Option<Vec<MixShare>> {
+    match mix {
+        .Inline(own) => .Some(own.shares.clone())
+        .Named(name) => {
+            for known in c.mixes {
+                if known.name is .Some(n) && n.text == name.text { return .Some(known.shares.clone()) }
+            }
+            .None
+        }
+    }
+}
+
+priv fn push_objective(mut out: str, objective: Objective) {
+    out.push("      {\n        goal: ${ts_string(objective.goal)},\n        hold: ${objective.hold.base()},\n")
+    if objective.users is .Some(users) { out.push("        users: ${users.base()},\n") }
+    if objective.incident is .Some(incident) {
+        out.push("        incident: { kind: ${ts_string(incident.kind.text)}")
+        if incident.only is .Some(only) { out.push(", only: ${ts_string(only.text)}") }
+        out.push(", survive: ${incident.survive}")
+        if incident.magnitude is .Some(magnitude) { out.push(", magnitude: ${magnitude.base()}") }
+        out.push(" },\n")
+    }
+    out.push("        condition: { kind: ${ts_string(objective.condition.kind)}")
+    for arg in objective.condition.args { out.push(", ${arg.key}: ${ts_setting(arg.value)}") }
+    out.push(" },\n      },\n")
+}
+
+priv fn ts_setting(value: SettingValue) -> str {
+    match value {
+        .Num(n) => "${n.base()}"
+        .Text(text) => ts_string(text)
+        .Flag(flag) => "$flag"
+        .List(items) => "[${ts_list(texts(items))}]"
+    }
+}
+
+/// The `nodes` and `links` properties of a Sandbox or a Design.
+priv fn push_board(mut out: str, board: Board) {
+    out.push("    nodes: [\n")
+    for node in board.nodes {
+        out.push("      { id: ${ts_string(node.id)}, type: ${ts_string(node.component.text)}")
+        out.push(", x: ${node.x.base()}, y: ${node.y.base()}")
+        push_settings(mut out, node.fields)
+    }
+    out.push("    ],\n    links: [\n")
+    for link in board.links {
+        out.push("      { from: ${ts_string(link.from)}, to: ${ts_string(link.to)}")
+        push_settings(mut out, link.fields)
+    }
+    out.push("    ],\n")
+}
+
+/// The settings of a Node or a Link, and the end of its line.
+priv fn push_settings(mut out: str, fields: [Setting]) {
+    if !fields.is_empty() {
+        let entries = ["${ts_id_key(field.key)}: ${ts_setting(field.value)}" for field in fields]
+        out.push(", fields: { ${std.text.join(entries, ", ")} }")
+    }
+    out.push(" },\n")
+}
+
+pub fn emit_designs(catalog: Catalog) -> Module {
+    let m = Module { name: "designs", imports: [Import.ty("../sandbox-kit.ts", "DesignDef")] }
+    m.body.push("\nexport const DESIGNS = {\n")
+    for design in catalog.designs {
+        m.body.push("""
+              ${ts_string(design.id.text)}: {
+                name: ${ts_string(design.name)},
+                era: ${catalog.era_index(design.era.text) ?? 0},
+                users: ${design.users.base()},
+
+            """)
+        push_board(mut m.body, design.board)
+        m.body.push("    boxes: [\n")
+        for group in design.boxes {
+            m.body.push("      { id: ${ts_string(group.id.text)}, name: ${ts_string(group.name)}")
+            m.body.push(", nodes: [${ts_list(texts(group.nodes))}] },\n")
+        }
+        m.body.push("    ],\n  },\n")
+    }
+    m.body.push("} as const satisfies Readonly<Record<string, DesignDef>>\n")
+    m
+}
+
+/// The Sandbox ids, grouped by theme in the order the themes are declared.
+pub fn emit_sandbox_ids(catalog: Catalog) -> Module {
+    let m = Module { name: "sandbox-ids" }
+    let all: Vec<str> = []
+    let themes = ""
+    for theme in catalog.sandbox_themes {
+        let ids: Vec<str> = []
+        for sandbox in catalog.sandboxes { if sandbox.theme.text == theme.text { ids.push(sandbox.id.text.clone()) } }
+        themes.push("  { key: ${ts_string(theme.text)}, sandboxes: [${ts_list(ids)}] },\n")
+        all.append_move(move ids)
+    }
+    m.body.push("""
+        export const SANDBOX_IDS = [${ts_list(all)}] as const
+        export type SandboxId = (typeof SANDBOX_IDS)[number]
+
+        export const SANDBOX_THEMES = [
+        $themes] as const satisfies ReadonlyArray<{
+          key: string
+          sandboxes: ReadonlyArray<SandboxId>
+        }>
+
+        """)
+    m
+}

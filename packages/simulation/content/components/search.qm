@@ -37,7 +37,7 @@
 (def search-qps 400)
 
 (table search-refresh
-  :export-rust
+  :export-solver
   [seconds  capacity  stale]
   [      1         1      0]
   [      5       1.1   0.05]
@@ -51,18 +51,18 @@
   (copy-minutes-per-gb 0.5))
 
 (table search-heaps
-  :key         id
-  :export-rust
-  :ids         search-heap-ids
+  :key           id
+  :export-solver
+  :ids           search-heap-ids
   [id     name          capacity  tailP  tailMs]
   [small  "25% of RAM"         1   0.05     150]
   [half   "50% of RAM"         1      0       0]
   [large  "75% of RAM"      0.85   0.02     400])
 
 (table search-variants
-  :key         id
-  :export-rust
-  :ids         search-variant-ids
+  :key           id
+  :export-solver
+  :ids           search-variant-ids
   [id             name             jvm    capacity  fixedMs  burn  relevance  cap]
   [elasticsearch  "Elasticsearch"  true          1       15     1          0     0]
   [opensearch     "OpenSearch"     true          1       15     1          0     0]

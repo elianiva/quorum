@@ -1,0 +1,321 @@
+/// The Solver catalog: `catalog.blood`, the Blood module the Solver compiles in.
+///
+/// The Solver's ABI is declared in content. `(solver …)` forms list what the Solver reads, and
+/// `:export-solver` on a table exports every column of that table. qmc evaluates each declaration
+/// against the checked catalog with `Values`, so the numbers are the doubles the TypeScript reads,
+/// and renders one Blood item per declaration. Nothing in this module names a table, a field, or
+/// a Solver constant: those all come from the declarations.
+///
+/// The forms:
+///
+/// - `(axis NAME :of LIST… [:count C] [:names N] [:module M] [:index F] [:test F])`: an ordered
+///   set of ids that other declarations index by. `:count` writes its length, `:names` its ids,
+///   `:module` a namespace with a `u64` constant per id, `:index` a `fn(str) -> u64`, and `:test`
+///   a `fn(u64) -> bool` that is true for the first `count` indices.
+/// - `(columns SOURCE [:over AXIS] (NAME [FIELD] [:default V] [:index AXIS] [:enum E]) …)`: one
+///   array per entry, with a value per row of SOURCE, or per id of AXIS. FIELD is a property path
+///   such as `gc.pauseMs`; without one, the row itself is the value. The element type follows
+///   the values: numbers, flags, or strings. `:index` writes a value's position in an axis, and
+///   `:enum` writes it as a variant of an enum declared from the distinct values.
+/// - `(matrix NAME SOURCE :field F :rows AXIS :cols AXIS :default V)`: a row per id of `:rows`,
+///   a column per id of `:cols`, read from a record keyed by the column ids.
+/// - `(masks SOURCE :over AXIS :bits AXIS (NAME FIELD) …)` and `(mask NAME LIST :bits AXIS)`:
+///   `u64` bit sets of ids of the `:bits` axis.
+/// - `(member NAME LIST :over AXIS [:type u8])`: whether each id of the axis is in LIST.
+/// - `(pairs NAME SOURCE :over AXIS :join "-" :default V)`: a square matrix read from keys
+///   `a-b` or `b-a`; the diagonal and missing pairs take the default.
+///
+/// Every scalar the catalog exports, a number, flag, string, or list of numbers or strings, is a
+/// constant too, unless a declaration writes an item of the same name.
+namespace qmc
+
+pub struct Clause { pub kind: ClauseKind, pub span: Span }
+
+pub enum ClauseKind {
+    Axis(AxisClause)
+    Columns { source: Name, over: Option<Name>, entries: Vec<SolverColumn> }
+    Matrix { name: str, source: Name, field: Vec<str>, rows: Name, cols: Name, default: Option<Datum> }
+    Masks { source: Name, over: Name, bits: Name, entries: Vec<MaskEntry> }
+    Mask { name: str, list: Name, bits: Name }
+    Member { name: str, list: Name, over: Name, byte: bool }
+    Pairs { name: str, source: Name, over: Name, join: str, default: Option<Datum> }
+}
+
+pub struct AxisClause {
+    pub name: Name
+    pub of: Vec<Name>
+    pub count: Option<str>
+    pub names: Option<str>
+    pub module: Option<str>
+    pub index: Option<str>
+    pub tester: Option<str>
+}
+
+pub struct SolverColumn {
+    pub name: str
+    pub field: Vec<str>
+    pub default: Option<Datum>
+    pub index: Option<Name>
+    pub enumeration: Option<str>
+    pub span: Span
+}
+
+pub struct MaskEntry { pub name: str, pub field: Vec<str>, pub span: Span }
+
+/// The arguments of a clause: the items without a key, and the `:key value` pairs. A key followed
+/// by another key or by nothing has itself as its value, which no reader below accepts.
+priv struct ClauseArgs { items: [Sexp], plain: Vec<u64>, keys: Keys, form: str, span: Span }
+
+priv fn clause_args(items: [Sexp], allowed: Vec<str>, form: str, span: Span, mut sink: Sink) -> ClauseArgs {
+    let plain: Vec<u64> = []
+    let slots: Vec<Slot> = []
+    let at: u64 = 0
+    while at < items.len() {
+        let .Some(key) = items[at].keyword() else {
+            plain.push(at)
+            at += 1
+            continue
+        }
+        let alone = at + 1 >= items.len() || items[at + 1].is_key()
+        // Of a repeated key only the last one counts, so an unknown one is reported once.
+        slots.retain { slot => !items[slot.key].is_keyword(key) }
+        slots.push(Slot { key: at, value: if alone { at } else { at + 1 } })
+        at += if alone { 1 } else { 2 }
+    }
+    for slot in slots {
+        let key = items[slot.key].keyword() ?? ""
+        if is_one_of(key, allowed) { continue }
+        solver_error(mut sink, items[slot.key].span, "$form has no `:$key`; it takes :${std.text.join(allowed, ", :")}")
+    }
+    ClauseArgs { items, plain, keys: Keys { items, slots }, form: form.clone(), span }
+}
+
+priv fn solver_error(mut sink: Sink, span: Span, move message: str) { sink.error("solver", span, move message) }
+
+/// The positional argument at `i`.
+priv fn ClauseArgs.item(a: ClauseArgs, i: u64) -> Option<view Sexp> {
+    if i < a.plain.len() { .Some(a.items[a.plain[i]]) } else { .None }
+}
+
+/// The symbol at a position, as a name.
+priv fn ClauseArgs.item_name(a: ClauseArgs, i: u64) -> Option<Name> { name_of(a.item(i)?) }
+
+/// The value of a key, when it has one.
+priv fn ClauseArgs.value(a: ClauseArgs, key: str) -> Option<view Sexp> {
+    let value = a.keys.get(key)?
+    if value.is_key() { .None } else { .Some(value) }
+}
+
+priv fn ClauseArgs.key_span(a: ClauseArgs, key: str) -> Option<Span> {
+    for slot in a.keys.slots { if a.items[slot.key].is_keyword(key) { return .Some(a.items[slot.key].span) } }
+    .None
+}
+
+priv fn ClauseArgs.name(a: ClauseArgs, key: str, mut sink: Sink) -> Option<Name> {
+    let span = a.key_span(key)?
+    let name: Option<Name> = if a.value(key) is .Some(value) { name_of(value) } else { .None }
+    if name.is_none() { solver_error(mut sink, span, "`:$key` takes a name") }
+    name
+}
+
+priv fn ClauseArgs.text(a: ClauseArgs, key: str, mut sink: Sink) -> Option<str> {
+    let span = a.key_span(key)?
+    if a.value(key) is .Some(value) { if word_of(value) is .Some(text) { return .Some(text.to_owned()) } }
+    solver_error(mut sink, span, "`:$key` takes a name")
+    .None
+}
+
+priv fn ClauseArgs.required(a: ClauseArgs, key: str, mut sink: Sink) -> Option<Name> {
+    if !a.keys.has(key) {
+        solver_error(mut sink, a.span, "${a.form} needs `:$key`")
+        return .None
+    }
+    a.name(key, mut sink)
+}
+
+priv fn ClauseArgs.datum(a: ClauseArgs, key: str, mut sink: Sink) -> Option<Datum> {
+    lower_datum(a.value(key)?, mut sink)
+}
+
+/// `gc.pauseMs` to `["gc", "pauseMs"]`, each part spelled as a record key.
+priv fn field_path(form: Sexp) -> Option<Vec<str>> {
+    let text = form.symbol()?.to_owned()
+    let path: Vec<str> = []
+    for part in text.split(".") { path.push(camel(part)) }
+    .Some(move path)
+}
+
+/// Lowers `(solver clause …)`.
+pub fn lower_solver(form: Sexp, mut sink: Sink) -> Vec<Clause> {
+    let clauses: Vec<Clause> = []
+    for item in form.arguments() ?? [] {
+        let .Some(items) = item.list() else {
+            solver_error(mut sink, item.span, "a solver clause is a list like (axis …)")
+            continue
+        }
+        let head = item.head() ?? ""
+        let args: [Sexp] = if items.is_empty() { items } else { items[1..] }
+        let kind = match head {
+            "axis" => lower_axis(item, args, mut sink)
+            "columns" => lower_columns(item, args, mut sink)
+            "matrix" => lower_matrix(item, args, mut sink)
+            "masks" => lower_masks(item, args, mut sink)
+            "mask" => lower_mask(item, args, mut sink)
+            "member" => lower_member(item, args, mut sink)
+            "pairs" => lower_pairs(item, args, mut sink)
+            _ => {
+                solver_error(
+                    mut sink, item.span,
+                    "`$head` is not a solver clause; write axis, columns, matrix, masks, mask, member, or pairs",
+                )
+                continue
+            }
+        }
+        if move kind is .Some(kind) { clauses.push(Clause { kind, span: item.span }) }
+    }
+    clauses
+}
+
+priv fn lower_axis(form: Sexp, items: [Sexp], mut sink: Sink) -> Option<ClauseKind> {
+    let args = clause_args(items, ["of", "count", "names", "module", "index", "test"], "an axis", form.span, mut sink)
+    let .Some(name) = args.item_name(0) else {
+        solver_error(mut sink, form.span, "write (axis NAME :of LIST …)")
+        return .None
+    }
+    let .Some(lists) = args.value("of") else {
+        solver_error(mut sink, form.span, "an axis needs `:of LIST`")
+        return .None
+    }
+    let of: Vec<Name> = []
+    if lists.list() is .Some(names) {
+        for item in names { if name_of(item) is .Some(name) { of.push(name.clone()) } }
+        if of.len() != names.len() || of.is_empty() {
+            solver_error(
+                mut sink, form.span, "`:of` names one or more values, like (request-kinds backend-kinds)",
+            )
+            return .None
+        }
+    } else if name_of(lists) is .Some(name) {
+        of.push(name.clone())
+    }
+    .Some(.Axis(AxisClause {
+        name, of, count: args.text("count", mut sink), names: args.text("names", mut sink),
+        module: args.text("module", mut sink), index: args.text("index", mut sink),
+        tester: args.text("test", mut sink),
+    }))
+}
+
+priv fn lower_columns(form: Sexp, items: [Sexp], mut sink: Sink) -> Option<ClauseKind> {
+    let args = clause_args(items, ["over"], "columns", form.span, mut sink)
+    let .Some(source) = args.item_name(0) else {
+        solver_error(mut sink, form.span, "write (columns SOURCE (NAME FIELD) …)")
+        return .None
+    }
+    let entries: Vec<SolverColumn> = []
+    for at in args.plain.view_of()[1..] {
+        if lower_column(items[at], mut sink) is .Some(column) { entries.push(column) }
+    }
+    .Some(.Columns { source, over: args.name("over", mut sink), entries })
+}
+
+priv fn lower_column(entry: Sexp, mut sink: Sink) -> Option<SolverColumn> {
+    let .Some(parts) = entry.list() else {
+        solver_error(mut sink, entry.span, "a column is (NAME [FIELD] [:default V] …)")
+        return .None
+    }
+    let args = clause_args(parts, ["default", "index", "enum"], "a column", entry.span, mut sink)
+    let .Some(name) = args.item_name(0) else {
+        solver_error(mut sink, entry.span, "a column starts with its Blood name")
+        return .None
+    }
+    let field: Vec<str> = []
+    if args.item(1) is .Some(path) {
+        if field_path(path) is .Some(parts) {
+            field = parts.clone()
+        } else {
+            solver_error(mut sink, path.span, "a field is a name like speed or gc.pauseMs")
+            return .None
+        }
+    }
+    .Some(SolverColumn {
+        name: name.text, field, default: args.datum("default", mut sink), index: args.name("index", mut sink),
+        enumeration: args.text("enum", mut sink), span: entry.span,
+    })
+}
+
+priv fn lower_matrix(form: Sexp, items: [Sexp], mut sink: Sink) -> Option<ClauseKind> {
+    let args = clause_args(items, ["field", "rows", "cols", "default"], "a matrix", form.span, mut sink)
+    let name = args.item_name(0)
+    let source = args.item_name(1)
+    if name.is_none() || source.is_none() {
+        solver_error(mut sink, form.span, "write (matrix NAME SOURCE :field F :rows A :cols B)")
+        return .None
+    }
+    let field: Vec<str> = []
+    if args.value("field") is .Some(path) { field = field_path(path) ?? [] }
+    .Some(.Matrix {
+        name: name?.text, source: source?, field, rows: args.required("rows", mut sink)?,
+        cols: args.required("cols", mut sink)?, default: args.datum("default", mut sink),
+    })
+}
+
+priv fn lower_masks(form: Sexp, items: [Sexp], mut sink: Sink) -> Option<ClauseKind> {
+    let args = clause_args(items, ["over", "bits"], "masks", form.span, mut sink)
+    let .Some(source) = args.item_name(0) else {
+        solver_error(mut sink, form.span, "write (masks SOURCE :over A :bits B (NAME FIELD) …)")
+        return .None
+    }
+    let entries: Vec<MaskEntry> = []
+    for at in args.plain.view_of()[1..] {
+        if mask_entry(items[at]) is .Some(entry) {
+            entries.push(entry)
+        } else {
+            solver_error(mut sink, items[at].span, "a mask is (NAME FIELD)")
+        }
+    }
+    .Some(.Masks {
+        source, over: args.required("over", mut sink)?, bits: args.required("bits", mut sink)?, entries,
+    })
+}
+
+/// `(NAME FIELD)`.
+priv fn mask_entry(entry: Sexp) -> Option<MaskEntry> {
+    let parts = entry.list()?
+    if parts.len() != 2 { return .None }
+    .Some(MaskEntry { name: parts[0].symbol()?.to_owned(), field: field_path(parts[1])?, span: entry.span })
+}
+
+/// The name and the source that `mask`, `member`, and `pairs` start with.
+priv fn named_source(args: ClauseArgs, mut sink: Sink) -> Option<(str, Name)> {
+    let name = args.item_name(0)
+    let source = args.item_name(1)
+    if name.is_some() && source.is_some() { return .Some((name?.text, source?)) }
+    solver_error(mut sink, args.span, "write (${args.form} NAME SOURCE …)")
+    .None
+}
+
+priv fn lower_mask(form: Sexp, items: [Sexp], mut sink: Sink) -> Option<ClauseKind> {
+    let args = clause_args(items, ["bits"], "mask", form.span, mut sink)
+    let (name, list) = named_source(args, mut sink)?
+    .Some(.Mask { name, list, bits: args.required("bits", mut sink)? })
+}
+
+priv fn lower_member(form: Sexp, items: [Sexp], mut sink: Sink) -> Option<ClauseKind> {
+    let args = clause_args(items, ["over", "type"], "member", form.span, mut sink)
+    let (name, list) = named_source(args, mut sink)?
+    let ty = args.text("type", mut sink) ?? "bool"
+    if ty != "bool" && ty != "u8" {
+        solver_error(mut sink, form.span, "a member is bool or u8, not `$ty`")
+        return .None
+    }
+    .Some(.Member { name, list, over: args.required("over", mut sink)?, byte: ty == "u8" })
+}
+
+priv fn lower_pairs(form: Sexp, items: [Sexp], mut sink: Sink) -> Option<ClauseKind> {
+    let args = clause_args(items, ["over", "join", "default"], "pairs", form.span, mut sink)
+    let (name, source) = named_source(args, mut sink)?
+    .Some(.Pairs {
+        name, source, over: args.required("over", mut sink)?, join: args.text("join", mut sink) ?? "-",
+        default: args.datum("default", mut sink),
+    })
+}

@@ -1,5 +1,5 @@
 // Drives a Server's autoscaling through random moves on the real code and checks each run against
-// verification/autoscaler.spock with `spock trace`.
+// packages/verification/autoscaler.blood.
 import { Result } from 'effect'
 import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
@@ -9,7 +9,7 @@ import { bootingOf } from '../src/lookups.ts'
 import { solveFlow } from '../src/solve.ts'
 import { step } from '../src/step.ts'
 import type { Game, GameNode } from '../src/state.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 const RUNS = 12
 const MOVES = 90
@@ -154,7 +154,7 @@ const run = (seed: number): Readonly<{ lines: TraceLine[]; disagreements: string
   return { lines, disagreements }
 }
 
-describe('a Server autoscaling against verification/autoscaler.spock', () => {
+describe('a Server autoscaling against packages/verification/autoscaler.blood', () => {
   test('random runs of the real code are behaviors of the code model', () => {
     let landed = 0
     let shrank = 0
@@ -167,7 +167,7 @@ describe('a Server autoscaling against verification/autoscaler.spock', () => {
         if (was?.['scaler'] === 'Scaling' && now?.['scaler'] === 'Steady') landed += 1
         if (Number(now?.['replicas']) < Number(was?.['replicas'])) shrank += 1
       }
-      expect(traceRefusal('autoscaler.spock', 'code', lines), `seed ${seed}`).toBeNull()
+      expect(traceRefusal('autoscaler', lines), `seed ${seed}`).toBeNull()
     }
     // The runs land booting copies and scale in, so the trace checks those steps.
     expect(landed).toBeGreaterThan(0)

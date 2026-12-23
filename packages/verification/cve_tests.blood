@@ -1,0 +1,59 @@
+namespace models.cve
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "cve" }).verdict)
+}
+
+/// The `leaves` model: three CVEs, RECENT 2, checked with the properties `props` under `fair`.
+priv fn leaves(props: Vec<verify.Property<Pred>>, fair: Vec<verify.Fairness<Law>>) -> str {
+    let sp = verify.spec<Rules, State, Act>(Rules { cves: 3, recent: 2, stutters: true })
+    let space = sp.try_explore(.{ name: "cve" }).space
+    assert space.states_len() == 220
+    models.verdict_name(sp.try_liveness_of(space, props, fair, .{ name: "cve" }))
+}
+
+/// Resolve is weakly fair; it alone is the fairness of `leaves_unfair`.
+priv fn resolves() -> Vec<verify.Fairness<Law>> { [.Weak { law: .Resolve }] }
+
+// The walk has no symmetry reduction, so the five CVEs give 17,644 states.
+test "cve: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "cve" })
+    assert space.states_len() == 17_644
+}
+
+test "cve: before 1fdba2e5, a patch outlives RECENT disclosures and its CVE is filed again" {
+    assert verdict(Rules { check_backlog: false }) == "one_patch_per_cve"
+}
+
+test "cve: a breach that does not wait starts over the running incident" {
+    assert verdict(Rules { breach_waits: false }) == "one_incident"
+}
+
+test "cve: before e7fdd046, a bad deploy starts over a running zone outage and replaces it" {
+    assert verdict(Rules { deploy_waits: false }) == "one_incident"
+}
+
+test "cve: the played model has 96,532 states" {
+    let space = verify.spec<Rules, State, Act>(Rules { cves: 6 }).explore(.{ name: "cve" })
+    assert space.states_len() == 96_532
+}
+
+// An incident ends (its clock runs out), and a breach that is due takes the free slot: step.ts
+// runs `advanceCves` after `advanceIncident` and before `directIncidents`, so only a cascade can
+// take the slot first, and cascades end.
+test "cve: every waiting patch leaves and every backdoor ends" {
+    let m = Rules { cves: 3, recent: 2 }
+    let props: Vec<verify.Property<Pred>> = []
+    patches_leave(m, mut props)
+    props.push(.LeadsTo { trigger: .Backdoor, response: .NoBackdoor })
+    let fair = resolves()
+    fair.push(.Strong { law: .BackdoorBreach })
+    for c in 0..m.cves { fair.push(.Strong { law: .Breach { c } }) }
+    assert leaves(props, fair) == "proved"
+}
+
+test "cve: if other incidents could always take the slot first, a patch would wait forever" {
+    let props: Vec<verify.Property<Pred>> = []
+    patches_leave(Rules { cves: 3 }, mut props)
+    assert leaves(props, resolves()) == "~>"
+}

@@ -1,0 +1,173 @@
+// The browser Room phase (apps/web/src/game/room-machine.ts) and the socket status that drives it
+// (apps/web/src/platform/room-socket.ts).
+namespace models.room_client
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// A socket failure moves the phase on. Off drops that transition, a negative control for the
+    /// Connecting rules.
+    pub handles_error: bool = true
+    /// The bound of the finite check: states past MAX_FAILURES are checked but not explored.
+    /// A recorded run has no bound, so the trace check turns this off.
+    pub bounded: bool = true
+}
+
+const MAX_FAILURES: u8 = 3
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase {
+    Idle
+    Connecting
+    Online
+    Reconnecting
+    Closed
+    Failed
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Status {
+    Open
+    Closed
+    Error
+    Full
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub phase: Phase = .Idle
+    pub status: Status = .Open
+    pub welcomed: bool = false
+    pub failures: u8 = 0
+}
+
+/// Whether the finite check explores `s`.
+pub fn bounded(s: State) -> bool { s.failures <= MAX_FAILURES }
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Connect
+    Welcome
+    Drop
+    Full
+    Left
+    Fail(Status)
+    SocketOpen
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) {
+        out.push(State {})
+    }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        if m.bounded && !bounded(s) { return }
+        out.push(.Connect)
+        out.push(.Welcome)
+        out.push(.Drop)
+        out.push(.Full)
+        out.push(.Left)
+        out.push(.Fail(.Closed))
+        out.push(.Fail(.Error))
+        out.push(.SocketOpen)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            .Connect => {
+                if !(s.phase == .Idle || s.phase == .Closed || s.phase == .Failed) { return .None }
+                .Some(State { phase: .Connecting, status: .Open, welcomed: false, ..s })
+            }
+            .Welcome => {
+                if !(s.phase == .Connecting || s.phase == .Reconnecting || s.phase == .Failed) { return .None }
+                .Some(State { phase: .Online, status: .Open, welcomed: true, ..s })
+            }
+            .Drop => {
+                if s.phase != .Online { return .None }
+                .Some(State { phase: .Reconnecting, status: .Closed, welcomed: false, ..s })
+            }
+            .Fail(reason) => {
+                if !(s.phase == .Connecting || s.phase == .Online || s.phase == .Reconnecting) { return .None }
+                let phase: Phase = if !m.handles_error {
+                    s.phase
+                } else if s.phase == .Connecting {
+                    .Failed
+                } else if s.phase == .Online {
+                    .Reconnecting
+                } else {
+                    s.phase
+                }
+                let welcomed = if phase == .Online { s.welcomed } else { false }
+                .Some(State { status: reason, phase, welcomed, failures: s.failures + 1, ..s })
+            }
+            .Full => {
+                if s.status != .Full { return .None }
+                let phase: Phase = if s.phase == .Connecting || s.phase == .Online { .Failed } else { s.phase }
+                .Some(State { status: .Full, phase, welcomed: false, ..s })
+            }
+            .SocketOpen => {
+                if s.status != .Open { return .None }
+                .Some(s)
+            }
+            .Left => {
+                if s.phase == .Idle { return .None }
+                .Some(State { phase: .Idle, status: .Open, welcomed: false, ..s })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // A Connecting panel can only exist while the socket is open.
+        models.breaks(mut broken, s.phase != .Connecting || s.status == .Open, "no_connecting_on_error")
+        // A full Room never leaves the panel on Online or Connecting.
+        models.breaks(mut broken, s.status != .Full || s.phase == .Idle || s.phase == .Failed, "full_is_failed")
+        // Online is only shown after a Welcome.
+        models.breaks(mut broken, s.phase != .Online || s.welcomed, "online_needs_welcome")
+    }
+}
+
+priv fn phase_name(p: Phase) -> str {
+    match p {
+        .Idle => "Idle"
+        .Connecting => "Connecting"
+        .Online => "Online"
+        .Reconnecting => "Reconnecting"
+        .Closed => "Closed"
+        .Failed => "Failed"
+    }
+}
+
+priv fn status_name(s: Status) -> str {
+    match s {
+        .Open => "Open"
+        .Closed => "Closed"
+        .Error => "Error"
+        .Full => "Full"
+    }
+}
+
+/// apps/web/src/game/room-client.test.ts logs the phase after each move, and `fail` with its status.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Connect => .{ name: "connect" }
+            .Welcome => .{ name: "welcome" }
+            .Drop => .{ name: "drop" }
+            .Full => .{ name: "full" }
+            .Left => .{ name: "left" }
+            .Fail(reason) => .{ name: "fail", args: [.Str { value: status_name(reason) }] }
+            .SocketOpen => .{ name: "socket_open" }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("phase", .Str { value: phase_name(s.phase) })
+        out.push("status", .Str { value: status_name(s.status) })
+        out.push("welcomed", models.json_bool(s.welcomed))
+        out.push("failures", models.json_int(s.failures))
+        out.finish()
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {}

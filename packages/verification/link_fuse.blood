@@ -1,0 +1,204 @@
+// One Link's call policy and its `fuse` (packages/simulation/src/breaker-machine.ts: Closed |
+// Open { until }), against a circuit breaker and retries in a real client.
+//
+// Each `tick` is one 1-second `step` (step.ts). The solver reads the Link's policy from the state
+// before the step (solve-graph.ts `policyOf`): `open` is `isOpen(fuse)` with Circuit Breakers
+// researched, `retry` is 'none', 'naive' or 'backoff'. The calls the target receives per call the
+// caller makes are `amplification` (solver/routing.blood): 0 when open, `attempts_for(f)` =
+// 1 + f + f^2 + f^3 for naive retries, and 1 + min(RETRY_BUDGET, attempts_for(f) - 1) for backoff,
+// where `f` is the target's failure per attempt. The ledger measures the Link's failure only when
+// it is watched, `retry != 0 || breaker` (solver/ledger.blood `link_failure`), and 0 when open.
+// Then step.ts `advanceLinks`: an Open fuse gets ClosedAt(time + seconds) and closes once that
+// reaches `until`; a Closed fuse with the breaker on whose measured failure is above
+// BREAKER_THRESHOLD gets Tripped(until = time + seconds + BREAKER_OPEN). actions.ts
+// `setLinkPolicy` zeroes `failure`, and closes the fuse when the change sets `breaker: false`.
+//
+// Integers: `f` and `failure` are tenths (0..=10), and `sent` is calls per 1000 calls. Copied
+// constants: BREAKER_THRESHOLD = 0.5 (5 tenths), BREAKER_OPEN = 5 seconds (5 ticks), RETRY_BUDGET
+// = 0.1 (100 per 1000), and three retries at most in `attempts_for`. `Open(left)` is `until - time`
+// after the step. Circuit Breakers and Backoff are researched; a Service Mesh, which also trips
+// the fuse, and the venture that bans naive retries are outside the model.
+//
+// The game has no half-open state: when the cool-down ends the fuse closes outright and the next
+// tick sends full traffic and its retries again, where a real breaker lets a few probe calls
+// through first. So that is not a rule here.
+namespace models.link_fuse
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// An open fuse sends no attempts (`amplification` returns 0 when open).
+    pub open_guard: bool = true
+    /// ClosedAt closes only when `at >= until`.
+    pub close_guard: bool = true
+    /// `setLinkPolicy` with `breaker: false` closes the fuse.
+    pub reset_guard: bool = true
+    /// A watched Closed fuse trips above BREAKER_THRESHOLD.
+    pub trip_guard: bool = true
+    /// Backoff caps the extra attempts at RETRY_BUDGET.
+    pub budget_guard: bool = true
+    /// A run may stop taking steps at any state: liveness checks offer a `Stutter`
+    /// that changes nothing, so only fairness forces a step.
+    pub stutters: bool = false
+}
+
+const THRESHOLD: u16 = 5
+const OPEN: u8 = 5
+const BUDGET: u16 = 100
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Retry {
+    NoRetry
+    Naive
+    Backoff
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub breaker: bool = false
+    pub retry: Retry = .NoRetry
+    /// `Open(left)` is `left` from 1 to OPEN; 0 is Closed.
+    pub open: u8 = 0
+    pub failure: u8 = 0
+    pub sent: u16 = 0
+    /// Ticks in a row, since the last policy change, that a Closed fuse sent more than
+    /// `attempts_for(threshold)` calls per call.
+    pub storm: u8 = 0
+    /// Flips on every tick, so a step property can tell a tick from a policy change.
+    pub clock: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Tick { f: u8 }
+    SetPolicy { breaker: bool, retry: Retry }
+    Stutter
+}
+
+/// routing.blood `attempts_for`, per 1000 calls, with `f` in tenths.
+fn attempts(f: u16) -> u16 { 1000 + 100 * f + 10 * f * f + f * f * f }
+
+fn amplification(m: Rules, retry: Retry, f: u16) -> u16 {
+    match retry {
+        .NoRetry => 1000,
+        .Naive => attempts(f),
+        .Backoff => if m.budget_guard { 1000 + std.num.min(BUDGET, attempts(f) - 1000) } else { attempts(f) },
+    }
+}
+
+fn is_open(s: State) -> bool { s.open > 0 }
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, _s: State, mut out: Vec<Act>) {
+        for f in 0u8..=10 { out.push(.Tick { f }) }
+        for breaker in [false, true] {
+            for retry in [Retry.NoRetry, Retry.Naive, Retry.Backoff] { out.push(.SetPolicy { breaker, retry }) }
+        }
+        if m.stutters { out.push(.Stutter) }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // step.ts `step`: the solver sends this tick's calls under the policy before the step,
+            // and `advanceLinks` moves the fuse. `f` is the target's failure per attempt this tick.
+            .Tick { f } => {
+                let open = is_open(s)
+                let sent: u16 = if open && m.open_guard { 0 } else { amplification(m, s.retry, f.to_u16()) }
+                let measured: u8 = if open || !(s.retry != .NoRetry || s.breaker) { 0 } else { f }
+                let storm: u8 = if !open && sent > attempts(THRESHOLD) { std.num.min(2, s.storm + 1) } else { 0 }
+                let moved = State { sent, storm, clock: !s.clock, ..s }
+                if open {
+                    if s.open == 1 || !m.close_guard { return .Some(State { open: 0, failure: 0, ..moved }) }
+                    return .Some(State { open: s.open - 1, ..moved })
+                }
+                if m.trip_guard && s.breaker && measured.to_u16() > THRESHOLD { return .Some(State { open: OPEN, failure: 0, ..moved }) }
+                .Some(State { failure: measured, ..moved })
+            }
+            // actions.ts `setLinkPolicy` with both `breaker` and `retries` given.
+            .SetPolicy { breaker, retry } => {
+                let open: u8 = if !breaker && m.reset_guard { 0 } else { s.open }
+                .Some(State { breaker, retry, open, failure: 0, storm: 0, ..s })
+            }
+            .Stutter => .Some(s)
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // A Link whose breaker is off never fails fast (it only trips while on, and turning it off
+        // closes it).
+        models.breaks(mut broken, s.breaker || !is_open(s), "off_means_closed")
+        // A retry storm through a breaker lasts one tick: a Link whose breaker is on never sends
+        // more than `attempts_for(threshold)` per call two ticks in a row.
+        models.breaks(mut broken, !s.breaker || s.storm <= 1, "breaker_ends_storms")
+        // The range of the field: `sent: 0..=4000`.
+        models.breaks(mut broken, s.sent <= 4000, "State.sent: 0..=4000")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        let ticked = next.clock != s.clock
+        // A breaker that is open fails fast: its target gets no calls on this Link.
+        if is_open(s) && ticked && next.sent != 0 { broken.push("open_sends_nothing") }
+        // A breaker closes only when its cool-down has run out, or when it is turned off.
+        if is_open(s) && !is_open(next) && !(s.open == 1 || !next.breaker) { broken.push("closes_after_cooldown") }
+        // Backoff with a retry budget adds at most RETRY_BUDGET extra attempts per call; naive
+        // retries at most three (the `sent: 0..=4000` range).
+        if ticked && s.retry == .Backoff && next.sent > 1000 + BUDGET { broken.push("retries_bounded") }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Pred {
+    Open
+    Closed
+}
+
+@derive(Copy, Eq)
+pub enum Law {
+    Tick
+}
+
+impl verify.Temporal<State, Act, Pred, Law> for Rules {
+    fn holds(_m: Self, p: Pred, s: State) -> bool {
+        match p {
+            .Open => is_open(s),
+            .Closed => !is_open(s),
+        }
+    }
+
+    fn law(_m: Self, a: Act) -> Option<Law> {
+        if a is .Tick { .. } { .Some(.Tick) } else { .None }
+    }
+}
+
+/// test/link-fuse-model.test.ts logs every `set_policy` and `tick`, a tick without its `f`.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Tick { f } => .{ name: "tick", args: [models.json_int(f)] }
+            .SetPolicy { breaker, retry } => .{ name: "set_policy", args: [models.json_bool(breaker), models.json_variant("$retry")] }
+            .Stutter => .{ name: "stutter", hidden: true }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("breaker", models.json_bool(s.breaker))
+        out.push("retry", models.json_variant("${s.retry}"))
+        if s.open == 0 {
+            out.push("fuse", models.json_str("Closed"))
+        } else {
+            let fuse = std.json.object()
+            fuse.push("Open", models.json_int(s.open))
+            out.push("fuse", fuse.finish())
+        }
+        out.push("failure", models.json_int(s.failure))
+        out.push("sent", models.json_u64(s.sent.to_u64()))
+        out.push("storm", models.json_int(s.storm))
+        out.push("clock", models.json_bool(s.clock))
+        out.finish()
+    }
+}

@@ -1,0 +1,135 @@
+/// Diagnostics, rendered in the rustc style with a caret under the span.
+namespace qmc
+
+@derive(Copy, Eq, Ord, Show)
+pub enum Severity { Error, Warning }
+
+pub struct Note { pub span: Span, pub text: str }
+
+pub struct Diagnostic {
+    pub severity: Severity
+    /// A short stable name, such as `research-cycle`, that `(allow …)` can name.
+    pub code: str
+    pub message: str
+    pub span: Span
+    pub label: str = ""
+    /// Secondary spans, such as "defined here".
+    pub notes: Vec<Note> = []
+    pub help: Option<str> = .None
+}
+
+pub fn Diagnostic.error(move code: str, span: Span, move message: str) -> Diagnostic {
+    Diagnostic { severity: .Error, code, message, span }
+}
+
+pub fn Diagnostic.warning(move code: str, span: Span, move message: str) -> Diagnostic {
+    Diagnostic { severity: .Warning, code, message, span }
+}
+
+pub fn Diagnostic.label(move d: Diagnostic, move label: str) -> Diagnostic {
+    d.label = move label
+    d
+}
+
+pub fn Diagnostic.note(move d: Diagnostic, span: Span, move text: str) -> Diagnostic {
+    d.notes.push(Note { span, text })
+    d
+}
+
+pub fn Diagnostic.help(move d: Diagnostic, move text: str) -> Diagnostic {
+    d.help = .Some(move text)
+    d
+}
+
+/// The order diagnostics print in: by file, then position, then code. It does not depend on which
+/// thread found them.
+pub fn Diagnostic.order(a: Diagnostic, b: Diagnostic) -> Ordering {
+    match a.span.cmp(b.span) {
+        .Equal => match a.code.cmp(b.code) {
+            .Equal => a.message.cmp(b.message)
+            other => other
+        }
+        other => other
+    }
+}
+
+pub fn Diagnostic.render(d: Diagnostic, sources: SourceMap) -> str {
+    let kind = match d.severity { .Error => "error", .Warning => "warning" }
+    let out = "$kind[${d.code}]: ${d.message}\n"
+    push_snippet(mut out, sources, d.span, d.label, "^")
+    for note in d.notes { push_snippet(mut out, sources, note.span, note.text, "-") }
+    if d.help is .Some(help) { out.push("  = help: $help\n") }
+    out
+}
+
+priv fn push_snippet(mut out: str, sources: SourceMap, span: Span, label: str, mark: str) {
+    let file = sources.file(span.file)
+    let from = file.place(span.start.to_u64())
+    let to = file.place(span.end.to_u64())
+    let text = file.line(from.line)
+    let pad = " ".repeat(std.text.decimal_len(from.line))
+    // A span that runs past its first line is underlined to the end of that line. The last file
+    // offset sits after the final line break, so the width can come out as 0 and still needs a mark.
+    let end = if to.line == from.line { to.column } else { char_count(text) + 1 }
+    let marks = mark.repeat(if end > from.column { end - from.column } else { 1 })
+    let space = " ".repeat(from.column - 1)
+    let tail = if label.is_empty() { "" } else { " $label" }
+    out.push("$pad--> ${file.name}:${from.line}:${from.column}\n$pad |\n${from.line} | $text\n$pad | $space$marks$tail\n")
+}
+
+/// The closest known name to a misspelled one, when it is close enough to be a typo.
+pub fn suggest(name: str, known: [str]) -> Option<str> {
+    let limit = std.num.max(char_count(name) / 3, 1)
+    let best: Option<u64> = .None
+    let best_distance = limit + 1
+    for i in 0..known.len() {
+        let distance = edit_distance(name, known[i])
+        // Names at the same distance go by the alphabet, so the hint does not depend on their order.
+        let closer = distance < best_distance
+            || (distance == best_distance && best is .Some(at) && known[i] < known[at])
+        if closer {
+            best = .Some(i)
+            best_distance = distance
+        }
+    }
+    let at = best?
+    .Some(known[at].clone())
+}
+
+priv fn edit_distance(a: str, b: str) -> u64 {
+    let b_chars: Vec<std.text.Char> = []
+    for c in b.chars() { b_chars.push(c) }
+    let row: Vec<u64> = [j for j in 0..b_chars.len() + 1]
+    let i: u64 = 0
+    for ca in a.chars() {
+        let diagonal = row[0]
+        i += 1
+        row[0] = i
+        for j in 0..b_chars.len() {
+            let swap = diagonal + (if ca == b_chars[j] { 0 } else { 1 })
+            let next = std.num.min(std.num.min(row[j + 1], row[j]) + 1, swap)
+            diagonal = row[j + 1]
+            row[j + 1] = next
+        }
+    }
+    row[b_chars.len()]
+}
+
+/// Diagnostics from one pass. Each pass owns its sink, so threads never share one.
+pub struct Sink { pub items: Vec<Diagnostic> = [] }
+
+pub fn Sink.push(mut s: Sink, move d: Diagnostic) { s.items.push(move d) }
+
+/// Reports an error that needs no label, note, or help.
+pub fn Sink.error(mut s: Sink, move code: str, span: Span, move message: str) {
+    s.items.push(Diagnostic.error(move code, span, move message))
+}
+
+pub fn Sink.has_errors(s: Sink) -> bool { s.items.any { d => d.severity == .Error } }
+
+pub fn Sink.extend(mut s: Sink, move other: Sink) { s.items.append_move(move other.items) }
+
+pub fn Sink.sorted(move s: Sink) -> Vec<Diagnostic> {
+    s.items.sort_by { a, b => a.order(b) }
+    s.items
+}

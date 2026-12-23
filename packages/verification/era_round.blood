@@ -1,0 +1,123 @@
+// The funding round (era-round-machine.ts). step.ts writes Offered when `canRaise` holds; actions.ts
+// `advanceEra` (raise and decline) writes Raised or Declined and moves to the next Era. `users` is
+// a level from 0 to `eras`; Era `stage` needs level stage + 1 (`raiseAt`). `eras` is 3 in the
+// finite models; the bounded check runs it up to 30.
+namespace models.era_round
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    pub eras: u8 = 3
+    /// advanceEra also needs round = Offered. Off removes the guard.
+    pub check: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Round { Waiting, Offered, Raised, Declined }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Last { Start, UsersGrow, UsersLeave, RoundOffered, AnswerOffer, AnswerNoOffer }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub stage: u8 = 0
+    pub round: Round = .Waiting
+    pub users: u8 = 0
+    pub last: Last = .Start
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Grow
+    Leave
+    Offer
+    Answer { r: Round }
+}
+
+priv fn can_raise(m: Rules, s: State) -> bool { s.stage < m.eras && s.users >= s.stage + 1 }
+
+/// Strengthens the induction: the Era and the user level stay in range, the start is the first state
+/// only, and a round once answered is never Waiting again.
+priv fn in_range(m: Rules, s: State) -> bool {
+    s.stage <= m.eras && s.users <= m.eras
+        && (s.last != .Start || (s.stage == 0 && s.users == 0 && s.round == .Waiting))
+        && (s.stage == 0 || s.round != .Waiting)
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(_m: Self, _s: State, mut out: Vec<Act>) {
+        out.push(.Grow)
+        out.push(.Leave)
+        out.push(.Offer)
+        out.push(.Answer { r: .Raised })
+        out.push(.Answer { r: .Declined })
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            .Grow => {
+                if s.users >= m.eras { return .None }
+                .Some(State { users: s.users + 1, last: .UsersGrow, ..s })
+            }
+            .Leave => {
+                if s.users == 0 { return .None }
+                .Some(State { users: s.users - 1, last: .UsersLeave, ..s })
+            }
+            // step.ts: the Era's Milestone puts its round on the table.
+            .Offer => {
+                if !can_raise(m, s) || s.round == .Offered { return .None }
+                .Some(State { round: .Offered, last: .RoundOffered, ..s })
+            }
+            // actions.ts advanceEra: checks canRaise only.
+            .Answer { r } => {
+                if !can_raise(m, s) || (m.check && s.round != .Offered) { return .None }
+                let last: Last = if s.round == .Offered { .AnswerOffer } else { .AnswerNoOffer }
+                .Some(State { stage: s.stage + 1, round: r, last, ..s })
+            }
+        }
+    }
+
+    fn check(m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // The declared ranges of `stage` and `users` are checked on every state.
+        models.breaks(mut broken, s.stage <= m.eras && s.users <= m.eras, "State.ranges")
+    }
+}
+
+impl models.Inductive<State> for Rules {
+    fn inductive(m: Self, s: State) -> bool { in_range(m, s) }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // A round is answered only when it is on the table (10-progression.md).
+        if next.stage == s.stage + 1 && s.round != .Offered { broken.push("answer_needs_offer") }
+    }
+}
+
+priv fn round_name(r: Round) -> str {
+    match r { .Waiting => "Waiting", .Offered => "Offered", .Raised => "Raised", .Declined => "Declined" }
+}
+
+/// The player's `raise` and `decline` are logged as `answer(Raised)` and `answer(Declined)`, and
+/// each Step of the game is a line without an action (its step is `offer`, or none). Users grow and
+/// leave inside a Step and between moves; that is not logged. `stage` and `round` are observed.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Grow => .{ name: "grow", hidden: true }
+            .Leave => .{ name: "leave", hidden: true }
+            .Offer => .{ name: "offer" }
+            .Answer { r } => .{ name: "answer", args: [models.json_str(round_name(r))] }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("stage", models.json_int(s.stage))
+        out.push("round", models.json_str(round_name(s.round)))
+        out.push("users", models.json_int(s.users))
+        out.finish()
+    }
+}

@@ -1,0 +1,34 @@
+namespace qmc
+
+priv fn graph(edges: [(str, Vec<str>)]) -> Graph {
+    let map: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    for edge in edges { map.insert(edge.0.clone(), edge.1.clone()) }
+    Graph.from_map(move map)
+}
+
+test "finds each loop once as a shortest path" {
+    let g = graph([
+        ("a", ["b"]),
+        ("b", ["c", "a"]),
+        ("c", ["a"]),
+        ("d", ["d"]),
+        ("e", ["a"]),
+    ])
+    assert g.cycles() == [["a", "b"], ["d"]]
+}
+
+test "an acyclic graph has no cycles and reach is transitive" {
+    let g = graph([("a", ["b"]), ("b", ["c"]), ("c", [])])
+    assert g.cycles().is_empty()
+    let reached = g.reach("a").items()
+    reached.sort()
+    assert reached == ["b", "c"]
+}
+
+test "a long chain does not overflow" {
+    let edges: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    for i in 0..200_000 { edges.insert("n$i", ["n${i + 1}"]) }
+    edges.insert("n200000", ["n0"])
+    let cycles = Graph.from_map(move edges).cycles()
+    assert cycles.len() == 1 && cycles[0].len() == 200_001
+}

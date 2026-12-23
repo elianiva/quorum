@@ -1,11 +1,11 @@
-// Drives the real clock machine (clock-machine.ts) through random moves and checks each run
-// against `code` in verification/clock_overlay.spock. That model covers the overlays, the player
-// pause, blur and Severe on a Running clock; a move it leaves to clock_reasons.spock (a blur,
-// focus or Severe behind an overlay, a second overlay, a toggle out of Blur or Incident) is not
-// made here. The palette, menu or boot panel opening is a fact on screen, so an open or a close is
-// always logged; a clock event the machine ignores is logged as nothing.
+// Drives the real clock machine (clock-machine.ts) through random moves and checks each run against
+// packages/verification/clock_overlay.blood. That model covers the overlays, the player pause, blur
+// and Severe on a Running clock; a move it leaves to clock_reasons.blood (a blur, focus or Severe
+// behind an overlay, a second overlay, a toggle out of Blur or Incident) is not made here. The
+// palette, menu or boot panel opening is a fact on screen, so an open or a close is always logged;
+// a clock event the machine ignores is logged as nothing.
 import { expect, test } from 'vitest'
-import { seeded, traceRefusal, type TraceLine } from '../../test/spock.ts'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 import {
   ClockMode,
   clockStep,
@@ -80,12 +80,12 @@ const run = (seed: number): ReadonlyArray<TraceLine> => {
   return lines
 }
 
-test('the clock machine follows clock_overlay.spock through random moves', () => {
+test('the clock machine follows clock_overlay.blood through random moves', () => {
   const seen = new Set<string>()
   for (let seed = 1; seed <= 60; seed += 1) {
     const lines = run(seed)
     for (const line of lines) if (line.action) seen.add(line.action)
-    expect(traceRefusal('clock_overlay.spock', 'code', lines), `seed ${seed}`).toBeNull()
+    expect(traceRefusal('clock_overlay', lines), `seed ${seed}`).toBeNull()
   }
   expect([...seen].sort()).toEqual([
     'blur',

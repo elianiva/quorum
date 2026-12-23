@@ -1,6 +1,5 @@
-// Plays the IPO's first quarter (`firstQuarter`, as `advanceEra` calls it), the real
-// `setGuidance` and 12-minute `step`s, and checks every run against the `played` model of
-// verification/quarter.spock.
+// Plays the IPO's first quarter (`firstQuarter`, as `advanceEra` calls it), the real `setGuidance`
+// and 12-minute `step`s, and checks every run against packages/verification/quarter.blood.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import { setGuidance } from '../src/actions.ts'
@@ -11,7 +10,7 @@ import { solveFlow } from '../src/solve.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { setAutopilot } from '../src/work.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 const observe = (game: Game): Record<string, unknown> =>
   game.quarter._tag === 'NotStarted'
@@ -59,7 +58,7 @@ test('quarters open guidance as the quarter model says', () => {
     const lines = play(seed, disagreements)
     for (const line of lines) seen.add(String(line.state?.['phase']))
     expect(lines.at(-1)?.state?.['index']).toBeGreaterThan(1)
-    expect(traceRefusal('quarter.spock', 'played', lines)).toBeNull()
+    expect(traceRefusal('quarter', lines)).toBeNull()
   }
   expect([...seen].sort()).toEqual(['AwaitingGuidance', 'NotStarted', 'Running'])
   // The model has no first-day window: the code refuses guidance once the first day is over.

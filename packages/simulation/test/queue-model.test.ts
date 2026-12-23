@@ -1,5 +1,5 @@
 // Drives a Queue and its Worker through random moves on the real code and checks each run against
-// the `code` model of verification/queue.spock with `spock trace`.
+// packages/verification/queue.blood.
 import { Result } from 'effect'
 import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
@@ -12,7 +12,7 @@ import { freeSandbox } from '../src/sandbox.ts'
 import { solveFlow } from '../src/solve.ts'
 import { step } from '../src/step.ts'
 import { activeIncident, type Game, type GameNode } from '../src/state.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 const RUNS = 10
 const MOVES = 80
@@ -165,7 +165,7 @@ const run = (seed: number): Readonly<{ lines: TraceLine[]; disagreements: string
   return { lines, disagreements }
 }
 
-describe('a Queue and its Worker against verification/queue.spock', () => {
+describe('a Queue and its Worker against packages/verification/queue.blood', () => {
   test('random runs of the real code are behaviors of the code model', () => {
     let full = 0
     let shrank = 0
@@ -181,7 +181,7 @@ describe('a Queue and its Worker against verification/queue.spock', () => {
         if (depth < Number(was?.['depth'])) shrank += 1
         if (depth > Number(was?.['depth'])) grew += 1
       }
-      expect(traceRefusal('queue.spock', 'code', lines), `seed ${seed}`).toBeNull()
+      expect(traceRefusal('queue', lines), `seed ${seed}`).toBeNull()
     }
     // The runs fill a Queue to its max length, and its depth grows and shrinks.
     expect(full).toBeGreaterThan(0)
@@ -189,7 +189,7 @@ describe('a Queue and its Worker against verification/queue.spock', () => {
     expect(grew).toBeGreaterThan(0)
   })
 
-  // verification/queue.spock `charges_every_slot`: a Worker crash once charged every slot,
+  // packages/verification/queue.blood `charges_every_slot`: a Worker crash once charged every slot,
   // `concurrency * copies`, to the incident however few tasks the Worker held.
   test('a Worker crash charges the tasks its busy slots held, not every slot', () => {
     const { game: wired, worker } = start()

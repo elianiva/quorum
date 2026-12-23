@@ -1,0 +1,170 @@
+/// Checks shared by every model: rules over one step, and the exact size of a state space.
+namespace models
+
+/// A rule over one step: what must hold between a state and the state an action leads to.
+/// `verify.Model.check` sees one state, so a rule such as "a finished drill never changes" goes here.
+pub trait StepRules<S, A> {
+    /// The name of every rule the step `s -> next` breaks, appended to `broken`.
+    /// A model with no such rule keeps this default.
+    fn step_check(_m: Self, _s: S, _a: A, _next: S, mut _broken: Vec<str>) {}
+}
+
+/// The first step rule that a reachable step breaks, or `.None`.
+pub fn broken_step<M: verify.Model<S, A> + StepRules<S, A>, S: std.Clone + std.Eq + std.Hash, A: std.Clone, C>(
+    m: M,
+    space: verify.Space<S, A, C>,
+) -> Option<str> {
+    let actions: Vec<A> = []
+    let broken: Vec<str> = []
+    for index in 0..space.states_len() {
+        let .Some(state) = space.get_cloned(index) else { return .None }
+        actions.clear()
+        verify.Model.actions(m, state, mut actions)
+        for action in actions {
+            if verify.Model.step(m, state, action) is .Some(next) {
+                StepRules.step_check(m, state, action, next, mut broken)
+                if broken.len() > 0 { return .Some(broken[0].clone()) }
+            }
+        }
+    }
+    .None
+}
+
+/// The name of the invariant a proof breaks, or a description of any other verdict.
+pub fn verdict_name<A>(proof: verify.Proof<A>) -> str {
+    match proof {
+        .Violated { id, .. } => id.op.clone(),
+        .Proved { .. } => "proved",
+        .Bounded { .. } => "bounded",
+        .Sampled { .. } => "sampled",
+        .Unknown { detail, .. } => detail.clone(),
+    }
+}
+
+/// Names a broken invariant for `verify.Model.check`.
+pub fn breaks(mut broken: Vec<verify.FailureId>, holds: bool, name: str) {
+    if !holds { broken.push(verify.FailureId.invariant(name, .Custom(name.clone()))) }
+}
+
+/// The inductive invariants of a model.
+pub trait Inductive<S> {
+    fn inductive(m: Self, s: S) -> bool
+}
+
+/// Whether `s` breaks no invariant of `m`.
+pub fn keeps_invariants<M: verify.Model<S, A>, S, A>(m: M, s: S) -> bool {
+    let broken: Vec<verify.FailureId> = []
+    verify.Model.check(m, s, mut broken)
+    broken.len() == 0
+}
+
+/// The first way the inductive invariants fail to be inductive over `domain`, or `.None`: an initial
+/// state outside them, a state of `domain` inside them that breaks an invariant, or a step from one
+/// to a state outside them. A check over a bounded domain, not a proof for every size: `domain`
+/// holds every state of a bounded type domain, reachable or not.
+pub fn broken_induction<M: verify.Model<S, A> + Inductive<S>, S: std.Clone + std.Show, A: std.Clone + std.Show>(
+    m: M,
+    domain: Vec<S>,
+) -> Option<str> {
+    let starts: Vec<S> = []
+    verify.Model.init(m, mut starts)
+    for start in starts {
+        if !Inductive.inductive(m, start) { return .Some("initial state $start") }
+    }
+    let actions: Vec<A> = []
+    let broken: Vec<verify.FailureId> = []
+    for state in domain {
+        if !Inductive.inductive(m, state) { continue }
+        verify.Model.check(m, state, mut broken)
+        if broken.len() > 0 { return .Some("${broken[0].op} in $state") }
+        actions.clear()
+        verify.Model.actions(m, state, mut actions)
+        for action in actions {
+            if verify.Model.step(m, state, action) is .Some(next) {
+                if !Inductive.inductive(m, next) { return .Some("$state -> $action -> $next") }
+            }
+        }
+    }
+    .None
+}
+
+/// How many states of `domain` the inductive invariants keep: the states a bounded check checks.
+pub fn inductive_count<M: Inductive<S>, S>(m: M, domain: Vec<S>) -> u64 {
+    let count: u64 = 0
+    for state in domain {
+        if Inductive.inductive(m, state) { count += 1 }
+    }
+    count
+}
+
+/// The name of the temporal property a liveness proof breaks (the suite name the check ran under),
+/// or `verdict_name` of any other verdict.
+pub fn property_verdict<A>(proof: verify.Proof<A>) -> str {
+    if proof is .Violated { id, .. } && id.kind == verify.FailureKind.Liveness { return id.suite_name() ?? id.op.clone() }
+    verdict_name(proof)
+}
+
+/// The first step rule broken by a step from a state of `domain` that the inductive invariants
+/// keep, or `.None`: the step properties of a model over a bounded type domain.
+pub fn broken_step_over<M: verify.Model<S, A> + StepRules<S, A> + Inductive<S>, S: std.Clone, A: std.Clone>(
+    m: M,
+    domain: Vec<S>,
+) -> Option<str> {
+    let actions: Vec<A> = []
+    let broken: Vec<str> = []
+    for state in domain {
+        if !Inductive.inductive(m, state) { continue }
+        actions.clear()
+        verify.Model.actions(m, state, mut actions)
+        for action in actions {
+            if verify.Model.step(m, state, action) is .Some(next) {
+                StepRules.step_check(m, state, action, next, mut broken)
+                if broken.len() > 0 { return .Some(broken[0].clone()) }
+            }
+        }
+    }
+    .None
+}
+
+/// A model whose step rules are checked as the walk takes each step. A state remembers the first
+/// step rule the step into it broke, and `check` reports it.
+/// A walk of a model that breaks no step rule has the same states as the model's own walk.
+pub struct Stepped<M, S, A> {
+    pub model: M
+}
+
+@derive(Eq, Hash)
+pub struct Checked<S> {
+    pub state: S
+    pub broken: Option<str> = .None
+}
+
+impl<M: verify.Model<S, A> + StepRules<S, A>, S: std.Clone, A: std.Clone> verify.Model<Checked<S>, A> for Stepped<M, S, A> {
+    fn init(m: Self, mut out: Vec<Checked<S>>) {
+        let starts: Vec<S> = []
+        verify.Model.init(m.model, mut starts)
+        for state in move starts { out.push(Checked { state }) }
+    }
+
+    fn actions(m: Self, s: Checked<S>, mut out: Vec<A>) { verify.Model.actions(m.model, s.state, mut out) }
+
+    fn step(m: Self, s: Checked<S>, a: A) -> Option<Checked<S>> {
+        let .Some(next) = verify.Model.step(m.model, s.state, a) else { return .None }
+        let broken: Vec<str> = []
+        StepRules.step_check(m.model, s.state, a, next, mut broken)
+        if broken.len() > 0 { return .Some(Checked { state: next, broken: .Some(broken[0].clone()) }) }
+        .Some(Checked { state: next })
+    }
+
+    fn check(m: Self, s: Checked<S>, mut broken: Vec<verify.FailureId>) {
+        // The invariants of the state a step reaches are checked before the step's properties.
+        verify.Model.check(m.model, s.state, mut broken)
+        if s.broken is .Some(name) { broken.push(verify.FailureId.invariant(name, .Custom(name.clone()))) }
+    }
+}
+
+/// The first rule, step rule or invariant, that a walk of `m` breaks, or "proved".
+pub fn step_verdict<M: verify.Model<S, A> + StepRules<S, A>, S: std.Clone + std.Eq + std.Hash, A: std.Clone>(move m: M) -> str {
+    let stepped: Stepped<M, S, A> = Stepped { model: m }
+    verdict_name(verify.spec<Stepped<M, S, A>, Checked<S>, A>(stepped).try_explore(.{ name: "stepped" }).verdict)
+}

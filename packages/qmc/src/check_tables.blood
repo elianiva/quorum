@@ -1,0 +1,169 @@
+/// Rules for the rows of tables: references to other tables, research cells, and the columns the
+/// Solver reads.
+namespace qmc
+
+/// The keys a keyed table or records form declares, or `.None` for a def that names no rows.
+priv fn table_keys(def: Def) -> Option<Vec<str>> {
+    let key = def.key.clone()?
+    match def.value.kind {
+        .Record => .Some(texts(def.value.keys()))
+        .Array => {
+            let keys: Vec<str> = []
+            for row in def.value.parts {
+                if !(row.value.kind is .Record) { continue }
+                for cell in row.value.parts {
+                    if cell.key is .Some(name) && name.text == key && cell.value.kind is .Str(id) {
+                        keys.push(id.clone())
+                        break
+                    }
+                }
+            }
+            .Some(keys)
+        }
+        _ => .None
+    }
+}
+
+/// The keys of the table a `:refs` column or a component's `:glossary` names.
+priv fn keyed_table(catalog: Catalog, name: Name, mut sink: Sink) -> Option<Vec<str>> {
+    let export = constant(name.text)
+    let at = catalog.defs.find_index { def => def.name.text == name.text || def.export == export }
+    if at is .Some(at) && table_keys(catalog.defs[at]) is .Some(keys) { return .Some(keys.clone()) }
+    let known: Vec<str> = []
+    for def in catalog.defs { if def.key.is_some() { known.push(def.name.text.clone()) } }
+    sink.push(unknown("unknown-table", name, "keyed table", known))
+    .None
+}
+
+/// Whether a def's part is a row: a record's own field, or any item of an array.
+priv fn is_row(def: Def, part: Part) -> bool { def.value.kind is .Array || part.key.is_some() }
+
+priv fn has_rows(def: Def) -> bool { def.value.kind is .Array | .Record }
+
+/// Calls `f` with each cell of a column.
+priv fn Def.each_cell(def: Def, column: str, f: Datum -> ()) {
+    if !has_rows(def) { return }
+    for row in def.value.parts {
+        if !is_row(def, row) || !(row.value.kind is .Record) { continue }
+        for cell in row.value.parts { if cell.key is .Some(key) && key.text == column { f(cell.value) } }
+    }
+}
+
+/// Every `:refs` column names keys of its table, and every component glossary id is a key of
+/// `glossary`. The Solver indexes some of these by position, so a wrong id would become a wrong
+/// index rather than a type error.
+pub fn check_refs(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    for def in catalog.defs {
+        for ref_ in def.refs {
+            let .Some(keys) = keyed_table(catalog, ref_.table, mut sink) else { continue }
+            def.each_cell(ref_.column.text) { cell => check_ref(cell, ref_, keys, mut sink) }
+        }
+    }
+    let named: Vec<Name> = []
+    for c in catalog.components { named.append_cloned(c.glossary) }
+    if named.is_empty() { return sink }
+    let glossary = Name { text: "glossary", span: named[0].span }
+    let .Some(keys) = keyed_table(catalog, glossary, mut sink) else { return sink }
+    for name in named {
+        if !keys.contains(name.text) { sink.push(unknown("unknown-glossary", name, "glossary entry", keys)) }
+    }
+    sink
+}
+
+priv fn check_ref(cell: Datum, ref_: Reference, keys: Vec<str>, mut sink: Sink) {
+    let column = ref_.column.text
+    let table = ref_.table.text
+    match cell.kind {
+        .Null => {}
+        .Str(id) => check_ref_key(id, cell.span, table, keys, mut sink)
+        .Array => for item in cell.parts {
+            match item.value.kind {
+                .Str(id) => check_ref_key(id, item.value.span, table, keys, mut sink)
+                _ => sink.error("bad-ref", item.value.span, "`$column` lists keys of `$table` as strings")
+            }
+        }
+        _ => sink.error("bad-ref", cell.span, "`$column` is a key of `$table`, a list of keys, or null")
+    }
+}
+
+priv fn check_ref_key(id: str, span: Span, table: str, keys: Vec<str>, mut sink: Sink) {
+    if keys.contains(id) { return }
+    sink.push(unknown("unknown-key", Name { text: id.clone(), span }, "`$table` key", keys))
+}
+
+/// A `:research` cell in a keyed table names a `(research …)` entry. The generated `ResearchId`
+/// union catches a typo only in generated code, away from the line that wrote it.
+pub fn check_research_refs(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let known = [r.id.text.clone() for r in catalog.research]
+    for def in catalog.defs {
+        if def.key.is_none() { continue }
+        def.each_cell("research") { cell =>
+            match cell.kind {
+                .Null => {}
+                .Str(id) => if !known.contains(id) {
+                    let name = Name { text: id.clone(), span: cell.span }
+                    sink.push(unknown("unknown-research", name, "research item", known))
+                }
+                _ => sink.error("bad-research", cell.span, "`research` is a research id or null")
+            }
+        }
+    }
+    sink
+}
+
+/// An `:export-solver` table gives the Solver one value per row in every column: a column that is
+/// missing from a row or mixes numbers, flags, strings, and `null` has no Blood array type.
+pub fn check_solver_columns(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    for def in catalog.defs { if def.solver && has_rows(def) { check_columns(def, mut sink) } }
+    sink
+}
+
+priv fn check_columns(def: Def, mut sink: Sink) {
+    let columns: Set<str> = Set.new()
+    for row in def.value.parts {
+        if !is_row(def, row) || !(row.value.kind is .Record) { continue }
+        for cell in row.value.parts {
+            if cell.key is .Some(key) {
+                let _ = columns.insert(key.text.clone())
+            } else {
+                sink.error(
+                    "solver-column", cell.value.span,
+                    "an `:export-solver` table writes every cell; it cannot spread a record",
+                )
+            }
+        }
+    }
+    for column in columns.items() {
+        let kinds: Vec<str> = []
+        for row in def.value.parts {
+            if !is_row(def, row) || !(row.value.kind is .Record) { continue }
+            let cells = row.value.parts
+            let .Some(at) = cells.find_index({ cell => cell.key is .Some(key) && key.text == column }) else {
+                let name = if row.key is .Some(key) && !key.text.is_empty() { " `${key.text}`" } else { "" }
+                sink.error(
+                    "solver-column", row.value.span,
+                    "the row$name has no `$column`; an `:export-solver` table fills every column",
+                )
+                continue
+            }
+            let kind = match cells[at].value.kind {
+                .Num(_) | .Neg | .Op(_) | .Inf | .Era(_) => "a number"
+                .Bool(_) => "a flag"
+                .Str(_) => "a string"
+                .Null | .Undefined => "null"
+                .Ref(_) | .Member(_, _) => continue
+                _ => "a record or list"
+            }
+            if !kinds.contains(kind) { kinds.push(kind) }
+        }
+        if kinds.len() > 1 {
+            sink.error(
+                "solver-column", def.span,
+                "the `$column` column of `${def.name.text}` mixes ${std.text.join(kinds, " and ")}; the Solver reads one type per column",
+            )
+        }
+    }
+}

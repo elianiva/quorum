@@ -1,7 +1,7 @@
 // Plays the real work-item actions and `step` on one queued Feature and checks every run against
-// the `played` model of verification/work_block.spock. The Service already has a query shape with
-// no index (a deployed Pagination), so `blockReason` answers 'index' and the team blocks the item
-// before it pays any work: the Blocked and Approved paths are part of the runs.
+// packages/verification/work_block.blood. The Service already has a query shape with no index (a
+// deployed Pagination), so `blockReason` answers 'index' and the team blocks the item before it
+// pays any work: the Blocked and Approved paths are part of the runs.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import type { Action } from '../src/action-kit.ts'
@@ -11,7 +11,7 @@ import { nextRandom } from '../src/random.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import * as Work from '../src/work.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 type Observed = { block: string; spent: 0 | 1; done: 0 | 1 }
 
@@ -122,7 +122,7 @@ test('the work block follows the work_block model', () => {
       const block = line.state?.['block']
       if (typeof block === 'string') seen.add(block)
     }
-    expect(traceRefusal('work_block.spock', 'played', lines)).toBeNull()
+    expect(traceRefusal('work_block', lines)).toBeNull()
   }
   expect([...seen].sort()).toEqual(
     ['Approved', 'Blocked', 'Free', 'Held', 'approve', 'hold', 'resume', 'rush'].sort(),

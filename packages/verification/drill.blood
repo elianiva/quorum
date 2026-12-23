@@ -1,0 +1,149 @@
+// The DR drill (drill-machine.ts), ticked each Step by ipo.ts `advanceDrill`. `elapsed` counts
+// Steps since the drill began; `limit` is DRILL_SECONDS + DRILL_RTO. The model follows one attempt
+// from Idle: a drill started again after one finishes, and the audit Incident that resets one
+// (director.ts), are new attempts and outside this model.
+namespace models.drill
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    pub limit: u8 = 3
+    /// The drill fails at the limit. Off removes the limit, a negative control.
+    pub timeout: bool = true
+    /// A run may stop in any state. Only the liveness checks need these steps.
+    pub stutters: bool = false
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase { Idle, Running, Recovered, Failed }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Reason { None, Timeout, DataLoss }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub phase: Phase = .Idle
+    pub elapsed: u8 = 0
+    pub reason: Reason = .None
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Start
+    Tick { low: bool }
+    Done
+    Stutter
+}
+
+priv fn finished(s: State) -> bool { s.phase == .Recovered || s.phase == .Failed }
+
+/// The constraint: states past it are checked, not explored.
+priv fn bounded(m: Rules, s: State) -> bool { s.elapsed <= m.limit + 1 }
+
+/// Strengthens the induction: the count starts at zero and nothing is written before the start.
+priv fn idle_is_fresh(s: State) -> bool {
+    s.phase != .Idle || (s.elapsed == 0 && s.reason == .None)
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        if !bounded(m, s) { return }
+        out.push(.Start)
+        out.push(.Tick { low: true })
+        out.push(.Tick { low: false })
+        out.push(.Done)
+        if m.stutters { out.push(.Stutter) }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // runDrill: a drill starts only from Idle.
+            .Start => {
+                if s.phase != .Idle { return .None }
+                .Some(State { phase: .Running, ..s })
+            }
+            // Ticked: errors under 1% recover the drill; at the limit it fails. Other phases ignore
+            // the tick.
+            .Tick { low } => {
+                if s.phase != .Running { return .None }
+                let elapsed = s.elapsed + 1
+                if low { return .Some(State { elapsed, phase: .Recovered, ..s }) }
+                if m.timeout && elapsed >= m.limit {
+                    return .Some(State { elapsed, phase: .Failed, reason: .Timeout })
+                }
+                .Some(State { elapsed, ..s })
+            }
+            .Done => if finished(s) { .Some(s) } else { .None }
+            .Stutter => .Some(s)
+        }
+    }
+
+    fn check(m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // A drill ends by its limit.
+        models.breaks(mut broken, s.phase != .Running || s.elapsed < m.limit, "ends_by_limit")
+        // The only failure the machine can write is the timeout, so `data-loss` is dead.
+        models.breaks(mut broken, s.reason != .DataLoss, "no_data_loss")
+    }
+}
+
+impl models.Inductive<State> for Rules {
+    fn inductive(m: Self, s: State) -> bool { models.keeps_invariants<Rules, State, Act>(m, s) && idle_is_fresh(s) }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // A finished drill never changes.
+        if finished(s) && next != s { broken.push("final") }
+    }
+}
+
+@derive(Copy)
+pub enum Pred { Running, Finished }
+
+@derive(Copy, Eq)
+pub enum Law { Clock }
+
+/// A running drill ends: it recovers or fails by its limit. The Step clock keeps ticking
+/// (ipo.ts `advanceDrill` runs every Step), so a drill ends.
+impl verify.Temporal<State, Act, Pred, Law> for Rules {
+    fn holds(_m: Self, p: Pred, s: State) -> bool {
+        match p {
+            .Running => s.phase == .Running
+            .Finished => finished(s)
+        }
+    }
+
+    fn law(_m: Self, a: Act) -> Option<Law> {
+        if a is .Tick { .. } { .Some(.Clock) } else { .None }
+    }
+}
+
+/// The player's `start` (runDrill) is logged, and each Step of 10 seconds is a line without an
+/// action. `phase`, `reason` and `elapsed` (Steps since the start; for a Recovered drill its `rto`
+/// in Steps) are observed.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Start => .{ name: "start" }
+            .Tick { low } => .{ name: "tick", args: [models.json_bool(low)] }
+            .Done => .{ name: "done" }
+            .Stutter => .{ name: "stutter", hidden: true }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        let phase = match s.phase { .Idle => "Idle", .Running => "Running", .Recovered => "Recovered", .Failed => "Failed" }
+        out.push("phase", models.json_str(phase))
+        out.push("elapsed", models.json_int(s.elapsed))
+        let reason = match s.reason {
+            .None => models.json_null()
+            .Timeout => models.json_str("Timeout")
+            .DataLoss => models.json_str("DataLoss")
+        }
+        out.push("reason", reason)
+        out.finish()
+    }
+}

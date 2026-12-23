@@ -1,0 +1,61 @@
+/// The module Vitest loads to check recorded runs (`packages/verification/trace.ts`).
+namespace models
+
+/// `blood build` roots a library at one function and keeps every `@export` beside it.
+pub fn root() -> u32 { 1 }
+
+/// Checks `log` against the model `name` and returns a handle to the refusal.
+@export("trace_check")
+pub fn trace_check(name: [u8], log: [u8]) -> u64 {
+    let refusal = refusal_of(std.text.from_utf8_lossy(name), std.text.from_utf8_lossy(log)) ?? ""
+    std.hot.box_new<std.bytes.Bytes>(std.bytes.Bytes.from_vec(std.bytes.of_str(refusal)))
+}
+
+/// The refusal's length in bytes; 0 when the run is a behavior of the model.
+@export("trace_len")
+pub fn trace_len(handle: u64) -> u32 {
+    std.hot.with_box<std.bytes.Bytes, u32>(handle) { text => text.len().to_u32() }
+}
+
+/// Copies the refusal into `out` and frees it.
+@export("trace_take")
+pub fn trace_take(handle: u64, mut out: [u8]) {
+    let text = std.hot.box_into_inner<std.bytes.Bytes>(handle)
+    for index in 0..std.num.min(text.len(), out.len()) { out[index] = text.byte(index) }
+}
+
+priv fn refusal_of(name: str, log: str) -> Option<str> {
+    match name {
+        "agent_sync" => trace_refusal<models.agent_sync.Rules, models.agent_sync.State, models.agent_sync.Act>(.{ bounded: false }, log)
+        "autoscaler" => trace_refusal<models.autoscaler.Rules, models.autoscaler.State, models.autoscaler.Act>(.{}, log)
+        "board_surface" => trace_refusal<models.board_surface.Rules, models.board_surface.State, models.board_surface.Act>(.{ bounded: false }, log)
+        "cache" => trace_refusal<models.cache.Rules, models.cache.Board, models.cache.BoardAct>(.{}, log)
+        "clock_overlay" => trace_refusal<models.clock_overlay.Rules, models.clock_overlay.State, models.clock_overlay.Act>(.{ bounded: false }, log)
+        "clock_reasons" => trace_refusal<models.clock_reasons.Rules, models.clock_reasons.State, models.clock_reasons.Act>(.{}, log)
+        "company_phase" => trace_refusal<models.company_phase.Rules, models.company_phase.State, models.company_phase.Act>(.{}, log)
+        "cve" => trace_refusal<models.cve.Rules, models.cve.State, models.cve.Act>(.{ cves: 6 }, log)
+        "data_move" => trace_refusal<models.data_move.Rules, models.data_move.State, models.data_move.Act>(.{}, log)
+        "design" => trace_refusal<models.design.Rules, models.design.State, models.design.Act>(models.design.UNBOUNDED, log)
+        "drill" => trace_refusal<models.drill.Rules, models.drill.State, models.drill.Act>(.{ limit: 12 }, log)
+        "era_round" => trace_refusal<models.era_round.Rules, models.era_round.State, models.era_round.Act>(.{ eras: 5 }, log)
+        "feature" => trace_refusal<models.feature.Rules, models.feature.State, models.feature.Act>(.{}, log)
+        "gesture" => trace_refusal<models.gesture.Rules, models.gesture.State, models.gesture.Act>(.{}, log)
+        "link_fuse" => trace_refusal<models.link_fuse.Rules, models.link_fuse.State, models.link_fuse.Act>(.{}, log)
+        "migration" => trace_refusal<models.migration.Rules, models.migration.State, models.migration.Act>(.{ services: 1, n: 1, k: 4, max_starts: 1000 }, log)
+        "mirror" => trace_refusal<models.mirror.Rules, models.mirror.State, models.mirror.Act>(.{ max_time: 160, max_runs: 3, poll_delay: 6, stage_delay: 120, refresh_wait: 1, create_wait: 60 }, log)
+        "node_life" => trace_refusal<models.node_life.Rules, models.node_life.State, models.node_life.Act>(.{}, log)
+        "quarter" => trace_refusal<models.quarter.Rules, models.quarter.State, models.quarter.Act>(.{ last: 1000 }, log)
+        "queue" => trace_refusal<models.queue.BoardRules, models.queue.Board, models.queue.BoardAct>(.{}, log)
+        "quorum" => trace_refusal<models.quorum.Rules, models.quorum.State, models.quorum.Act>(.{}, log)
+        "replication" => trace_refusal<models.replication.Rules, models.replication.State, models.replication.Act>(.{}, log)
+        "room_client" => trace_refusal<models.room_client.Rules, models.room_client.State, models.room_client.Act>(.{ bounded: false }, log)
+        "room_lifecycle" => trace_refusal<models.room_lifecycle.Rules, models.room_lifecycle.State, models.room_lifecycle.Act>(.{ bounded: false }, log)
+        // The recorded server is always published.
+        "room_server" => trace_refusal<models.room_server.Rules, models.room_server.State, models.room_server.Act>(.{ published: true, bounded: false }, log)
+        "room_vote" => trace_refusal<models.room_vote.Rules, models.room_vote.State, models.room_vote.Act>(.{ bounded: false }, log)
+        "sandbox_progress" => trace_refusal<models.sandbox_progress.Rules, models.sandbox_progress.State, models.sandbox_progress.Act>(.{ after: 200, hold: 1200, max_steps: 100 }, log)
+        "study_queue" => trace_refusal<models.study_queue.Rules, models.study_queue.State, models.study_queue.Act>(.{ bounded: false }, log)
+        "work_block" => trace_refusal<models.work_block.Rules, models.work_block.State, models.work_block.Act>(.{}, log)
+        _ => .Some("no model is named $name")
+    }
+}

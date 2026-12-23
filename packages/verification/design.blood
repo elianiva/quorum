@@ -1,0 +1,653 @@
+// The Design graph: which Links may exist between Nodes, and what may happen to a Link after it
+// is drawn. packages/simulation/src/actions.ts `linkRefusalOf` decides whether `connect` may add
+// a Link; nothing re-checks it later. The model asks whether a later move leaves a Link that
+// `connect` would refuse now. The moves are the ones that write what the rules read:
+// actions.ts `connect`, `disconnect`, `sell`, `boxNodes`, `unboxNodes`,
+// components/lb.rule.ts `setLbVariant`, and a Kubernetes Cluster going down and coming back
+// (lookups.ts `clusterOf` reads Links to a live Cluster; a Cluster's life changes in `step`).
+//
+// Left out, with the reason:
+// - `place` adds a Node with no Links, so it cannot break a rule about existing Links.
+// - `setLinkPolicy`, `setLinkKinds` and work.ts `timeouts-retries` change a Link's fields, not its
+//   ends; work.ts `moved` (auth) removes the Auth Provider and its Links, as `sell` does.
+// - clipboard.ts `placeClip` and replay.ts `applyAction` draw Links through `connect`.
+// - `restoreBoard` (undo) puts back a whole past Design with its Nodes, but not its boxes or
+//   Cluster lives; it is a snapshot, not a move on the graph.
+// - mirror.ts `land` writes the Links a Mirror wants into `game.links` without `linkRefusalOf`.
+//   They are another region's Links renamed through the data patterns, and modelling that
+//   renaming would be a second model. `variant` is in `MANAGED`, and mirror.ts `applyRefusal`
+//   refuses a plan whose landed Design has a Link `linkRefusalOf` refuses;
+//   test/mirror-links.test.ts checks both.
+// - challenges, sandboxes and company.ts start authored Designs.
+//
+// The Components, copied from packages/simulation/content/components/*.qm (`:accepts`,
+// `:sends`, `:outbound`, `:max-out`, `:flags`; no `:max-out` is 99): users, lb, server, worker,
+// queue, cluster, mesh, database, replica, analytics, cdc. Request kinds are grouped, since the
+// rules only ask whether a set of them is empty: Web is the Users' requests, Read is q-read and
+// q-scan (what a Read Replica accepts), Write is every other data kind, and Other is a kind no
+// Component here accepts (auth, charge, notify, callout, ...). Read and Write are the data kinds
+// (catalog `DATA_KINDS`) and both hold a dataset kind (actions.ts `DATASET_KINDS`). Outbound
+// lists keep only the Components here.
+//
+// Boxes are drawn over the data Nodes only (Database and Read Replica): only a data Node's
+// box changes a Data Group. Links are a set, so a duplicate Link cannot be written here; the
+// conformance test checks the code's list for duplicates directly.
+//
+// The Nodes are fixed: u, l1, l2, s, w, q, k1, k2, m, d1, d2, r, a, c, p, numbered 0 to 14. A set
+// of Nodes is a bit mask, and `links[a]` holds the Nodes `a` links into.
+namespace models.design
+
+@derive(Copy, Eq, Show)
+pub enum Comp { Users, Lb, Server, Worker, Queue, Cluster, Mesh, Database, Replica, Analytics, Cdc, Payments }
+
+/// Each check in `linkRefusalOf`, and `setLbVariant`'s refusal of L7 while data Links exist.
+@derive(Copy, Eq, Show)
+pub enum Guard {
+    Distinct, ServerWorker, ControlCaller, ControlOne, MeshCluster, OnePrimary, MirrorSource,
+    TapSource, DbDb, Declared, Carries, OneGroup, FanOut, NoLoop, VariantGuard, PodSidecar,
+    RegroupGuard, OrphanReplica,
+}
+
+/// The rules of the code, with bounds that keep the check small: a state with a third Link, a
+/// sold Node, or a third setting (an L4 variant, a Cluster down, a box) is checked but not
+/// explored. A run in a log may go past them.
+@derive(Copy)
+pub struct Rules {
+    /// The guards a bug model drops (`off`); the code drops none.
+    pub off: u32 = 0
+    /// The rules checked, one bit each in the order of `RULES`; a bug model checks the one it breaks.
+    pub checks: u16 = 0xFFF
+    pub max_links: u8 = 2
+    pub max_sold: u8 = 0
+    pub max_set: u8 = 2
+}
+
+/// The Rules a log is checked against: the code, with no bounds.
+pub const UNBOUNDED: Rules = Rules { max_links: 255, max_sold: 255, max_set: 255 }
+
+/// The names of the rules, in the order of `Rules.checks`.
+pub const RULES: [str; 12] = [
+    "no_self_link", "no_loop", "no_server_to_worker", "one_control_each", "sidecar_in_cluster",
+    "one_group", "one_primary", "no_database_links", "cdc_reads_database", "taps_sample",
+    "links_carry", "fan_out",
+]
+
+/// The bit of each rule in `Rules.checks`.
+const NO_SELF_LINK: u16 = 0x1
+const NO_LOOP: u16 = 0x2
+const NO_SERVER_TO_WORKER: u16 = 0x4
+const ONE_CONTROL_EACH: u16 = 0x8
+const SIDECAR_IN_CLUSTER: u16 = 0x10
+const ONE_GROUP: u16 = 0x20
+const ONE_PRIMARY: u16 = 0x40
+const NO_DATABASE_LINKS: u16 = 0x80
+const CDC_READS_DATABASE: u16 = 0x100
+const TAPS_SAMPLE: u16 = 0x200
+const LINKS_CARRY: u16 = 0x400
+const FAN_OUT: u16 = 0x800
+
+/// The bit of `checks` for the rule `name`.
+priv fn rule(name: str) -> u16 {
+    for index in 0..12u64 {
+        if RULES[index] == name { return 1u16 << index.to_u16() }
+    }
+    0
+}
+
+/// The bit of `off` for the guard `g`.
+pub fn guard(g: Guard) -> u32 {
+    let index: u32 = match g {
+        .Distinct => 0, .ServerWorker => 1, .ControlCaller => 2, .ControlOne => 3, .MeshCluster => 4,
+        .OnePrimary => 5, .MirrorSource => 6, .TapSource => 7, .DbDb => 8, .Declared => 9,
+        .Carries => 10, .OneGroup => 11, .FanOut => 12, .NoLoop => 13, .VariantGuard => 14,
+        .PodSidecar => 15, .RegroupGuard => 16, .OrphanReplica => 17,
+    }
+    1u32 << index
+}
+
+priv fn on(m: Rules, g: Guard) -> bool { m.off & guard(g) == 0 }
+
+const NODES: u8 = 15
+const EVERY: u16 = 0x7FFF
+
+/// The Component of each Node.
+pub fn comp(n: u8) -> Comp {
+    match n {
+        0 => .Users, 1 => .Lb, 2 => .Lb, 3 => .Server, 4 => .Worker, 5 => .Queue, 6 => .Cluster,
+        7 => .Cluster, 8 => .Mesh, 9 => .Database, 10 => .Database, 11 => .Replica,
+        12 => .Analytics, 13 => .Cdc, _ => .Payments,
+    }
+}
+
+pub fn name(n: u8) -> str {
+    match n {
+        0 => "u", 1 => "l1", 2 => "l2", 3 => "s", 4 => "w", 5 => "q", 6 => "k1", 7 => "k2",
+        8 => "m", 9 => "d1", 10 => "d2", 11 => "r", 12 => "a", 13 => "c", _ => "p",
+    }
+}
+
+/// The Nodes in the order of their names, as the conformance test sorts them.
+const BY_NAME: [u8; 15] = [12, 13, 9, 10, 6, 7, 1, 2, 8, 14, 5, 11, 3, 0, 4]
+
+priv fn bit(n: u8) -> u16 { 1u16 << n }
+priv fn has(set: u16, n: u8) -> bool { set & bit(n) != 0 }
+
+/// The Nodes of Component `c`.
+priv fn of(c: Comp) -> u16 {
+    match c {
+        .Users => 0x1, .Lb => 0x6, .Server => 0x8, .Worker => 0x10, .Queue => 0x20,
+        .Cluster => 0xC0, .Mesh => 0x100, .Database => 0x600, .Replica => 0x800,
+        .Analytics => 0x1000, .Cdc => 0x2000, .Payments => 0x4000,
+    }
+}
+
+priv fn cbit(c: Comp) -> u16 {
+    let index: u16 = match c {
+        .Users => 0, .Lb => 1, .Server => 2, .Worker => 3, .Queue => 4, .Cluster => 5, .Mesh => 6,
+        .Database => 7, .Replica => 8, .Analytics => 9, .Cdc => 10, .Payments => 11,
+    }
+    1u16 << index
+}
+
+const WEB: u8 = 1
+const READ: u8 = 2
+const WRITE: u8 = 4
+const TASK: u8 = 8
+const CHANGE: u8 = 16
+const OTHER: u8 = 32
+const DATA: u8 = 6
+
+priv fn outbound(c: Comp) -> u16 {
+    match c {
+        .Users => cbit(.Lb) | cbit(.Server)
+        .Lb => cbit(.Database) | cbit(.Lb) | cbit(.Replica) | cbit(.Server)
+        .Server => cbit(.Cluster) | cbit(.Database) | cbit(.Mesh) | cbit(.Queue) | cbit(.Replica)
+        .Worker => cbit(.Cluster) | cbit(.Database) | cbit(.Mesh) | cbit(.Replica)
+        .Queue => cbit(.Worker)
+        .Database => cbit(.Cdc) | cbit(.Replica)
+        _ => 0
+    }
+}
+
+priv fn accepts(c: Comp) -> u8 {
+    match c {
+        .Lb => WEB | READ | WRITE
+        .Server => WEB
+        .Worker => TASK
+        .Queue => TASK
+        .Database => READ | WRITE
+        .Replica => READ
+        _ => 0
+    }
+}
+
+priv fn sends(c: Comp) -> u8 {
+    match c {
+        .Users => WEB
+        .Lb => WEB | READ | WRITE
+        .Server => READ | WRITE | TASK | OTHER
+        .Worker => READ | WRITE | OTHER
+        .Queue => TASK
+        .Cdc => CHANGE
+        _ => 0
+    }
+}
+
+priv fn max_out(c: Comp) -> u32 {
+    match c {
+        .Users => 1
+        .Cdc => 1
+        .Cluster | .Mesh | .Database | .Replica | .Analytics | .Payments => 0
+        _ => 99
+    }
+}
+
+priv fn control(c: Comp) -> bool { c == .Cluster || c == .Mesh }
+priv fn tap(c: Comp) -> bool { c == .Analytics }
+priv fn mirror(c: Comp) -> bool { c == .Cdc }
+/// actions.ts `DATASET_STORES` among the Components here.
+priv fn store(c: Comp) -> bool { c == .Database || c == .Replica }
+priv fn calls(c: Comp) -> bool { c == .Server || c == .Worker }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub present: u16 = 0x7FFF
+    pub links: [u16; 15] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    /// The boxes, each a set of Nodes; unused slots are 0. Boxes never share a Node.
+    pub boxes: [u16; 4] = [0, 0, 0, 0]
+    pub l4: u16 = 0
+    pub down: u16 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Connect { a: u8, b: u8 }
+    Disconnect { a: u8, b: u8 }
+    Sell { n: u8 }
+    Unbox { n: u8 }
+    ToL4 { l: u8 }
+    ToL7 { l: u8 }
+    ClusterDown { k: u8 }
+    ClusterUp { k: u8 }
+    Box { chosen: u16 }
+}
+
+priv fn linked(s: State, a: u8, b: u8) -> bool { has(s.links[a.to_u64()], b) }
+
+priv fn link_count(s: State) -> u32 {
+    let total: u32 = 0
+    for a in 0..15u64 { total += s.links[a].popcount().to_u32() }
+    total
+}
+
+/// The Nodes reachable from `from` along the Links, `from` included.
+priv fn closure(s: State, from: u8) -> u16 {
+    let seen = bit(from)
+    loop (grown: u16 = seen) {
+        let next = grown
+        for a in 0..NODES {
+            if has(grown, a) { next |= s.links[a.to_u64()] }
+        }
+        if next == grown { break grown }
+        continue(next)
+    }
+}
+
+/// actions.ts `reaches(links, from, to)`.
+priv fn reaches(s: State, from: u8, to: u8) -> bool { has(closure(s, from), to) }
+
+/// A caller linked into a Cluster, live or not: its pod's place in the Design.
+priv fn podded(s: State, a: u8) -> bool { s.links[a.to_u64()] & of(.Cluster) != 0 }
+
+/// actions.ts `withSidecarsInPods`: a caller that no longer links into a Cluster loses its mesh
+/// Link.
+priv fn sidecars_in_pods(m: Rules, s: State) -> State {
+    if !on(m, .PodSidecar) { return s }
+    let next = s
+    for a in 0..NODES {
+        if !podded(s, a) { next.links[a.to_u64()] &= ~of(.Mesh) }
+    }
+    next
+}
+
+/// lookups.ts `primaryOf`: the Databases linked into a Read Replica.
+priv fn primaries(s: State, n: u8) -> u16 {
+    let out: u16 = 0
+    for p in 0..NODES {
+        if linked(s, p, n) && comp(p) == .Database { out |= bit(p) }
+    }
+    out
+}
+
+/// lookups.ts `dataGroupOf`: a Read Replica is in its primary's group, else a Node is in its
+/// box, else alone.
+priv fn boxed(s: State, n: u8) -> u16 {
+    for b in s.boxes {
+        if has(b, n) { return b }
+    }
+    bit(n)
+}
+
+priv fn lowest(set: u16) -> u8 {
+    for n in 0..NODES {
+        if has(set, n) { return n }
+    }
+    0
+}
+
+priv fn group(s: State, n: u8) -> u16 {
+    let ps = primaries(s, n)
+    if comp(n) == .Replica && ps != 0 { boxed(s, lowest(ps)) } else { boxed(s, n) }
+}
+
+/// actions.ts `splitCallers`: the Nodes, other than a Database, that read stores in more than
+/// one Data Group.
+priv fn split(s: State) -> u16 {
+    let out: u16 = 0
+    for a in 0..NODES {
+        if comp(a) == .Database { continue }
+        let first: u16 = 0
+        for x in 0..NODES {
+            if !linked(s, a, x) || !store(comp(x)) { continue }
+            let g = group(s, x)
+            if first == 0 { first = g } else if g != first { out |= bit(a) }
+        }
+    }
+    out
+}
+
+/// actions.ts `withOneGroupPerCaller`: a caller that reads another group loses its Link to a
+/// Read Replica cut from its primary.
+priv fn one_group_per_caller(m: Rules, s: State) -> State {
+    if !on(m, .OrphanReplica) { return s }
+    let callers = split(s)
+    let orphans: u16 = 0
+    for y in 0..NODES {
+        if comp(y) == .Replica && primaries(s, y) == 0 { orphans |= bit(y) }
+    }
+    let next = s
+    for x in 0..NODES {
+        if has(callers, x) { next.links[x.to_u64()] &= ~orphans }
+    }
+    next
+}
+
+/// actions.ts `regroupRefusal`: a regrouping that leaves a new caller reading two groups.
+priv fn regroups(m: Rules, s: State, next: State) -> bool {
+    !on(m, .RegroupGuard) || split(next) & ~split(s) == 0
+}
+
+/// lookups.ts `inCluster`: an App Server or Worker linked into a live Cluster.
+priv fn in_cluster(s: State, a: u8) -> bool {
+    calls(comp(a)) && s.links[a.to_u64()] & of(.Cluster) & ~s.down != 0
+}
+
+/// actions.ts `relays`: a data kind passes only when neither end is an L7 Load Balancer. The kinds
+/// `a` sends that `b` accepts and the Link relays.
+priv fn carried(s: State, a: u8, b: u8) -> u8 {
+    let kinds = sends(comp(a)) & accepts(comp(b))
+    let relays = (comp(a) != .Lb || has(s.l4, a)) && (comp(b) != .Lb || has(s.l4, b))
+    if relays { kinds } else { kinds & ~DATA }
+}
+
+priv fn declared(a: u8, b: u8) -> bool { outbound(comp(a)) & cbit(comp(b)) != 0 }
+
+/// A Link that `linkRefusalOf` checks in its last branch: not into a control plane, a CDC
+/// connector or a tap, and not a Database into a Read Replica.
+priv fn general(a: u8, b: u8) -> bool {
+    let cb = comp(b)
+    !control(cb) && !mirror(cb) && !tap(cb) && !(comp(a) == .Database && cb == .Replica)
+}
+
+/// The Links `linkRefusalOf` counts against `maxOut`: all but those into a tap.
+priv fn routing(s: State, a: u8) -> u32 { (s.links[a.to_u64()] & ~of(.Analytics)).popcount().to_u32() }
+
+priv fn with_link(s: State, a: u8, b: u8) -> State {
+    let next = s
+    next.links[a.to_u64()] |= bit(b)
+    next
+}
+
+/// actions.ts `linkRefusalOf(game, a, b) === null`, check by check in its order.
+priv fn can_link(m: Rules, s: State, a: u8, b: u8) -> bool {
+    let ta = comp(a)
+    let tb = comp(b)
+    if !has(s.present, a) || !has(s.present, b) || (a == b && on(m, .Distinct)) { return false }
+    if linked(s, a, b) || (on(m, .ServerWorker) && ta == .Server && tb == .Worker) { return false }
+    if control(tb) {
+        if on(m, .ControlCaller) && (!calls(ta) || !declared(a, b)) { return false }
+        if on(m, .ControlOne) && s.links[a.to_u64()] & of(tb) != 0 { return false }
+        return !(on(m, .MeshCluster) && tb == .Mesh && !in_cluster(s, a))
+    }
+    if tb == .Replica && ta == .Database {
+        return declared(a, b) && !(on(m, .OnePrimary) && primaries(s, b) != 0) && regroups(m, s, with_link(s, a, b))
+    }
+    if mirror(tb) { return (ta == .Database || !on(m, .MirrorSource)) && declared(a, b) }
+    if tap(tb) { return !(on(m, .TapSource) && (tap(ta) || ta == .Payments)) }
+    if on(m, .DbDb) && ta == .Database && (tb == .Database || tb == .Replica) { return false }
+    let c = carried(s, a, b)
+    if on(m, .Carries) && (max_out(ta) == 0 || sends(ta) == 0 || accepts(tb) == 0 || c == 0) { return false }
+    if on(m, .Declared) && !declared(a, b) { return false }
+    if on(m, .OneGroup) && store(tb) && c & DATA != 0 {
+        for y in 0..NODES {
+            if linked(s, a, y) && y != b && store(comp(y)) && group(s, y) != group(s, b) { return false }
+        }
+    }
+    if on(m, .FanOut) && routing(s, a) >= max_out(ta) { return false }
+    !(on(m, .NoLoop) && reaches(s, b, a))
+}
+
+/// The boxes as a canonical set: sorted, the empty slots last.
+priv fn sorted(boxes: [u16; 4]) -> [u16; 4] {
+    let out = boxes
+    for i in 0..4u64 {
+        for j in i + 1..4u64 {
+            let swap = (out[j] != 0 && (out[i] == 0 || out[j] < out[i]))
+            if swap {
+                let t = out[i]
+                out[i] = out[j]
+                out[j] = t
+            }
+        }
+    }
+    out
+}
+
+/// The bounds: a state past them is checked but not explored.
+pub fn small(m: Rules, s: State) -> bool {
+    let sold = (EVERY & ~s.present).popcount().to_u32()
+    let boxes: u32 = 0
+    for b in s.boxes {
+        if b != 0 { boxes += 1 }
+    }
+    let set = s.l4.popcount().to_u32() + s.down.popcount().to_u32() + boxes
+    link_count(s) <= m.max_links.to_u32() && sold <= m.max_sold.to_u32() && set <= m.max_set.to_u32()
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        if !small(m, s) { return }
+        for a in 0..NODES {
+            for b in 0..NODES {
+                out.push(.Connect { a, b })
+                if linked(s, a, b) { out.push(.Disconnect { a, b }) }
+            }
+        }
+        for n in 0..NODES {
+            out.push(.Sell { n })
+            out.push(.Unbox { n })
+            out.push(.ToL4 { l: n })
+            out.push(.ToL7 { l: n })
+            out.push(.ClusterDown { k: n })
+            out.push(.ClusterUp { k: n })
+        }
+        // Every set of present data Nodes, the empty one included.
+        let stores = s.present & (of(.Database) | of(.Replica))
+        loop (chosen: u16 = stores) {
+            out.push(.Box { chosen })
+            if chosen == 0 { break }
+            continue((chosen - 1) & stores)
+        }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // actions.ts `connect`.
+            .Connect { a: from, b: to } => if can_link(m, s, from, to) { .Some(with_link(s, from, to)) } else { .None }
+            // actions.ts `disconnect`. Cutting a Link that is not there changes nothing.
+            .Disconnect { a: from, b: to } => {
+                if !linked(s, from, to) { return .None }
+                let next = s
+                next.links[from.to_u64()] &= ~bit(to)
+                .Some(one_group_per_caller(m, sidecars_in_pods(m, next)))
+            }
+            // actions.ts `sell`: the Node and its Links go; its boxes stay as they are. Users and
+            // Payments are fixed.
+            .Sell { n } => {
+                if !has(s.present, n) || comp(n) == .Users || comp(n) == .Payments { return .None }
+                let next = State { present: s.present & ~bit(n), l4: s.l4 & ~bit(n), down: s.down & ~bit(n), ..s }
+                next.links[n.to_u64()] = 0
+                for x in 0..15u64 { next.links[x] &= ~bit(n) }
+                .Some(one_group_per_caller(m, sidecars_in_pods(m, next)))
+            }
+            // actions.ts `boxNodes` and `placeBox`: the chosen Nodes leave their boxes, a box left
+            // with fewer than two Nodes goes, and the chosen Nodes make a new box.
+            .Box { chosen } => {
+                if chosen.popcount() < 2 { return .None }
+                let boxes: [u16; 4] = [chosen, 0, 0, 0]
+                let at: u64 = 1
+                for b in s.boxes {
+                    let kept = b & ~chosen
+                    if kept.popcount() >= 2 {
+                        boxes[at] = kept
+                        at += 1
+                    }
+                }
+                let next = State { boxes: sorted(boxes), ..s }
+                if next.boxes == s.boxes || !regroups(m, s, next) { return .None }
+                .Some(next)
+            }
+            // actions.ts `unboxNodes([n])`: every box holding `n` goes.
+            .Unbox { n } => {
+                let boxes = s.boxes
+                let held = false
+                for i in 0..4u64 {
+                    if has(boxes[i], n) {
+                        boxes[i] = 0
+                        held = true
+                    }
+                }
+                let next = State { boxes: sorted(boxes), ..s }
+                if !held || !regroups(m, s, next) { return .None }
+                .Some(next)
+            }
+            // lb.rule.ts `setLbVariant(l, 'l4')`.
+            .ToL4 { l } => {
+                if !has(s.present, l) || comp(l) != .Lb || has(s.l4, l) { return .None }
+                .Some(State { l4: s.l4 | bit(l), ..s })
+            }
+            // lb.rule.ts `setLbVariant(l, 'l7')`: refused while a Link joins it to a Node that
+            // accepts a data kind.
+            .ToL7 { l } => {
+                if !has(s.l4, l) { return .None }
+                if on(m, .VariantGuard) {
+                    for y in 0..NODES {
+                        if (linked(s, l, y) || linked(s, y, l)) && accepts(comp(y)) & DATA != 0 { return .None }
+                    }
+                }
+                .Some(State { l4: s.l4 & ~bit(l), ..s })
+            }
+            // director.ts: an incident (a region outage, an operator typo, a zone) takes the
+            // Cluster down with life.ts `down`, Restarting or Stopped. Nothing refuses it.
+            .ClusterDown { k } => {
+                if !has(s.present, k) || comp(k) != .Cluster || has(s.down, k) { return .None }
+                .Some(State { down: s.down | bit(k), ..s })
+            }
+            // step.ts: the Cluster comes back up, or actions.ts `replace` brings a Stopped one back.
+            .ClusterUp { k } => if has(s.down, k) { .Some(State { down: s.down & ~bit(k), ..s }) } else { .None }
+        }
+    }
+
+    fn check(m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        let holds: u16 = 0xFFF
+        for a in 0..NODES {
+            let ca = comp(a)
+            for b in 0..NODES {
+                if !linked(s, a, b) { continue }
+                let cb = comp(b)
+                // A call goes from one process to another; a process does not call itself over
+                // the network.
+                if a == b { holds &= ~NO_SELF_LINK }
+                // A request call graph has no cycles: a request that can come back to where it
+                // started retries itself forever.
+                if reaches(s, b, a) { holds &= ~NO_LOOP }
+                // A web server hands background work to a queue or a log, and a consumer pulls it;
+                // it does not push it straight into a worker process.
+                if ca == .Server && cb == .Worker { holds &= ~NO_SERVER_TO_WORKER }
+                // A control plane (a Kubernetes Cluster, a service mesh) manages the processes you
+                // run, and a process belongs to one cluster and gets one sidecar.
+                if control(cb) && (!calls(ca) || !declared(a, b) || s.links[a.to_u64()] & of(cb) != bit(b)) {
+                    holds &= ~ONE_CONTROL_EACH
+                }
+                // A mesh sidecar is a container in the same pod, so it exists only where the
+                // process runs as a pod in a cluster. A cluster that is down keeps its pods' spec,
+                // sidecars included.
+                if cb == .Mesh && !podded(s, a) { holds &= ~SIDECAR_IN_CLUSTER }
+                // A service talks to one database cluster: its connection string names one group
+                // of hosts.
+                if ca != .Database && store(cb) {
+                    for y in 0..NODES {
+                        if linked(s, a, y) && store(comp(y)) && group(s, y) != group(s, b) { holds &= ~ONE_GROUP }
+                    }
+                }
+                // Two database servers do not call each other; the topology (sharding,
+                // replication) decides how they share rows.
+                if ca == .Database && cb == .Database { holds &= ~NO_DATABASE_LINKS }
+                // Change data capture reads a database's write log; nothing else has one.
+                if mirror(cb) && ca != .Database { holds &= ~CDC_READS_DATABASE }
+                // A monitoring tap samples a Node's traffic; a tap, or Payments (a third party
+                // outside the Design), has none of its own to sample.
+                if tap(cb) && (tap(ca) || ca == .Payments) { holds &= ~TAPS_SAMPLE }
+                // A connection carries a protocol both ends speak: a client calls only services it
+                // knows, and an L7 (HTTP) load balancer cannot proxy a database's wire protocol;
+                // an L4 one can.
+                if general(a, b) && (!declared(a, b) || carried(s, a, b) == 0) { holds &= ~LINKS_CARRY }
+                // DNS resolves a domain to one host until round-robin DNS or a load balancer
+                // spreads it; a Node fans out to at most its `maxOut` hosts.
+                if general(a, b) && routing(s, a) > max_out(ca) { holds &= ~FAN_OUT }
+            }
+        }
+        // A read replica streams the write-ahead log of exactly one primary.
+        for n in 0..NODES {
+            if has(s.present, n) && comp(n) == .Replica && primaries(s, n).popcount() > 1 { holds &= ~ONE_PRIMARY }
+        }
+        for index in 0..12u64 {
+            let bit = 1u16 << index.to_u16()
+            models.breaks(mut broken, m.checks & bit == 0 || holds & bit != 0, RULES[index])
+        }
+    }
+}
+
+priv fn first_by_name(set: u16) -> u8 {
+    for n in BY_NAME {
+        if has(set, n) { return n }
+    }
+    0
+}
+
+priv fn names(set: u16) -> std.json.Value {
+    let out: buf<std.json.Value> = std.buf.new()
+    for n in BY_NAME {
+        if has(set, n) { out.push(models.json_str(name(n))) }
+    }
+    .List { items: out }
+}
+
+/// Every move is logged with what it changed; a move that changes nothing is not a line. The code
+/// sorts `present`, `links` and `boxes` by name.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Connect { a: from, b: to } => .{ name: "connect", args: [models.json_str(name(from)), models.json_str(name(to))] }
+            .Disconnect { a: from, b: to } => .{ name: "disconnect", args: [models.json_str(name(from)), models.json_str(name(to))] }
+            .Sell { n } => .{ name: "sell", args: [models.json_str(name(n))] }
+            .Unbox { n } => .{ name: "unbox", args: [models.json_str(name(n))] }
+            .ToL4 { l } => .{ name: "to_l4", args: [models.json_str(name(l))] }
+            .ToL7 { l } => .{ name: "to_l7", args: [models.json_str(name(l))] }
+            .ClusterDown { k } => .{ name: "cluster_down", args: [models.json_str(name(k))] }
+            .ClusterUp { k } => .{ name: "cluster_up", args: [models.json_str(name(k))] }
+            .Box { chosen } => .{ name: "box", args: [names(chosen)] }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let links: buf<std.json.Value> = std.buf.new()
+        for a in BY_NAME {
+            for b in BY_NAME {
+                if !linked(s, a, b) { continue }
+                let pair: buf<std.json.Value> = std.buf.new()
+                pair.push(models.json_str(name(a)))
+                pair.push(models.json_str(name(b)))
+                links.push(.List { items: pair })
+            }
+        }
+        // Boxes never share a Node, so each sorts by its first name.
+        let boxes: buf<std.json.Value> = std.buf.new()
+        for n in BY_NAME {
+            for b in s.boxes {
+                if b != 0 && first_by_name(b) == n { boxes.push(names(b)) }
+            }
+        }
+        let out = std.json.object()
+        out.push("present", names(s.present))
+        out.push("links", .List { items: links })
+        out.push("boxes", .List { items: boxes })
+        out.push("l4", names(s.l4))
+        out.push("down", names(s.down))
+        out.finish()
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {}

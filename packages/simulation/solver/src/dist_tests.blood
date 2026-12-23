@@ -1,0 +1,74 @@
+namespace solver
+
+priv fn close(a: f64, b: f64) -> bool { (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0) }
+
+test "a blend of one outcome is that outcome" {
+    let entry = Hop { fixed_ms: 3.0, variable_ms: 7.0, tail_p: 0.2, tail_ms: 40.0 }.through(answered(2.0, 4.0))
+    let blend = Blend { total: 5.0 }
+    blend.add(entry, 5.0)
+    let mixed = blend.finish()
+    assert close(mixed.success, entry.success)
+    assert close(mixed.fixed_ms, 5.0)
+    assert close(mixed.variable_ms, 11.0)
+    assert close(mixed.tail_p, 0.2)
+    assert close(mixed.tail_ms, 40.0)
+}
+
+test "a Node keeps no more than its own share" {
+    for share in [0.0f64, 0.25, 1.0] {
+        let out = Hop { share }.through(answered(1.0, 1.0))
+        assert close(out.success, share)
+        assert close(out.lost[solver.fault.DROPPED], 1.0 - share)
+    }
+}
+
+test "every failure keeps its one cause" {
+    let out = Hop {}.through(failed(solver.fault.TIMEOUT))
+    let total: f64 = 0.0
+    for share in out.lost { total += share }
+    assert close(total, 1.0)
+    assert close(out.lost[solver.fault.TIMEOUT], 1.0)
+}
+
+test "decay falls from one to zero" {
+    assert decay(0.0) == 1.0
+    assert decay(-5.0) == 1.0
+    assert decay(61.0) == 0.0
+    // e^-1, which the series meets to six places.
+    assert (decay(1.0) - 0.36787944).abs() < 1e-6
+    let last: f64 = 1.0
+    for x in [0.5f64, 1.0, 5.0, 20.0] {
+        assert decay(x) < last && decay(x) > 0.0
+        last = decay(x)
+    }
+}
+
+test "a percentile of a fixed latency is that latency" {
+    assert (answered(10.0, 0.0).percentile(0.5) - 10.0).abs() < 1e-6
+    // An exponential with mean 5 has its median at 5 ln 2.
+    assert (answered(10.0, 5.0).percentile(0.5) - 13.4657359).abs() < 1e-4
+}
+
+test "a timeout moves late answers to TIMEOUT" {
+    let out = answered(10.0, 5.0).timed_out(15.0)
+    assert (out.success - 0.63212056).abs() < 1e-6
+    assert close(out.success + out.lost[solver.fault.TIMEOUT], 1.0)
+    assert answered(10.0, 5.0).timed_out(1.0).success == 0.0
+}
+
+test "retries multiply the failures" {
+    let half = Outcome { success: 0.5, value: 1.0, fixed_ms: 1.0 }
+    half.lost[solver.fault.REFUSED] = 0.5
+    assert close(half.retried(1.0).success, 0.9375)
+    assert attempts_for(0.0) == 1.0
+    assert attempts_for(0.5) == 1.875
+    assert task_attempts(0.5, 3.0) == 1.75
+    assert task_lost(0.5, 3.0) == 0.125
+}
+
+test "a hedged call has a shorter tail" {
+    let next = Outcome { success: 1.0, fixed_ms: 10.0, variable_ms: 5.0, tail_p: 0.5, tail_ms: 100.0 }.hedged()
+    assert next.variable_ms == 2.5
+    assert next.tail_p == 0.25
+    assert next.tail_ms == 50.0
+}

@@ -1,0 +1,595 @@
+/// Rules that relate entries to each other. Each pass reads the shared catalog and fills its own
+/// sink, so the passes run at once on separate threads.
+namespace qmc
+
+priv const PASSES: u64 = 23
+
+pub fn check(catalog: Catalog, scope: Scope, threads: u64) -> Sink needs { std.tasks.Tasks } {
+    let sinks = std.tasks.for_n_bounded(PASSES, threads) { i => check_pass(i, catalog, scope) }
+    let sink = Sink {}
+    for found in move sinks { sink.extend(found) }
+    sink
+}
+
+priv fn check_pass(i: u64, catalog: Catalog, scope: Scope) -> Sink {
+    match i {
+        0 => check_names(catalog)
+        1 => check_requires(catalog)
+        2 => check_research_cycles(catalog)
+        3 => check_research_eras(catalog)
+        4 => check_shapes(catalog)
+        5 => check_values(catalog, scope)
+        6 => check_insight(catalog)
+        7 => check_era_rules(catalog)
+        8 => check_mixes(catalog)
+        9 => check_incidents(catalog)
+        10 => check_kind_refs(catalog)
+        11 => check_components(catalog)
+        12 => check_defs(catalog, scope)
+        13 => check_def_cycles(catalog)
+        14 => check_ids(catalog, scope)
+        15 => check_eras_exist(catalog)
+        16 => check_refs(catalog)
+        17 => check_research_refs(catalog)
+        18 => check_solver_columns(catalog)
+        19 => check_gates(catalog)
+        20 => check_sandboxes(catalog)
+        21 => check_designs(catalog)
+        _ => check_states(catalog)
+    }
+}
+
+/// Reports every name defined twice and returns the names in order, each one once.
+pub fn unique(names: Vec<Name>, what: str, mut sink: Sink) -> Vec<str> {
+    let seen: Map<str, Span> = Map.new()
+    for name in names {
+        if seen.get_cloned_str(name.text) is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate", name.span, "$what `${name.text}` is defined twice")
+                    .label("second definition")
+                    .note(first, "first defined here"),
+            )
+        } else {
+            seen.insert(name.text.clone(), name.span)
+        }
+    }
+    seen.keys()
+}
+
+/// Names seen so far in one list, to report a second one with a note at the first.
+pub struct Seen { spans: Map<str, Span> = Map.new() }
+
+/// Records a name and returns where it was last given, when it was.
+pub fn Seen.again(mut seen: Seen, name: Name) -> Option<Span> { seen.spans.replace(name.text.clone(), name.span) }
+
+/// A name that names nothing, with the closest known one.
+pub fn unknown(code: str, name: Name, what: str, known: [str]) -> Diagnostic {
+    let d = Diagnostic.error(code.clone(), name.span, "there is no $what `${name.text}`").label("not defined")
+    if suggest(name.text, known) is .Some(near) { return d.help("did you mean `$near`?") }
+    d
+}
+
+/// Reports each name that is not one of `known`.
+priv fn check_known(names: [Name], code: str, what: str, known: [str], mut sink: Sink) {
+    for name in names { if !is_one_of(name.text, known) { sink.push(unknown(code, name, what, known)) } }
+}
+
+priv fn Catalog.research_ids(c: Catalog) -> Vec<str> { [r.id.text.clone() for r in c.research] }
+
+priv fn Catalog.find_research(c: Catalog, id: str) -> Option<u64> { c.research.find_index { r => r.id.text == id } }
+
+priv fn check_names(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let _ = unique([r.id.clone() for r in catalog.research], "the research", mut sink)
+    let _ = unique([s.name.clone() for s in catalog.shape_kinds], "the study shape", mut sink)
+    let _ = unique([t.name.clone() for t in catalog.type_defs], "the type", mut sink)
+    let tracks = unique([t.key.clone() for t in catalog.tracks], "the track", mut sink)
+    let frameworks: Map<str, Span> = Map.new()
+    for r in catalog.research {
+        if !tracks.contains(r.track.text) { sink.push(unknown("unknown-track", r.track, "track", tracks)) }
+        let .Some(framework) = r.unlocks_framework else { continue }
+        let .Some(first) = frameworks.replace(framework.text.clone(), r.id.span) else { continue }
+        sink.push(
+            Diagnostic.error(
+                "framework-twice", framework.span,
+                "two research entries unlock the framework `${framework.text}`",
+            )
+                .label("second unlock")
+                .note(first, "also unlocked by this research"),
+        )
+    }
+    sink
+}
+
+/// What each research requires. Entries with one id count together.
+priv fn requirement_graph(catalog: Catalog) -> Graph {
+    let edges: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    for r in catalog.research {
+        let all = edges.remove(r.id.text) ?? []
+        all.append_move(texts(r.prior))
+        edges.insert(r.id.text.clone(), move all)
+    }
+    Graph.from_map(move edges)
+}
+
+priv fn check_requires(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let ids = catalog.research_ids()
+    let graph = requirement_graph(catalog)
+    for r in catalog.research {
+        check_known(r.prior, "unknown-research", "research", ids, mut sink)
+        let seen = Seen {}
+        for q in r.prior {
+            if seen.again(q) is .Some(first) {
+                sink.push(
+                    Diagnostic.warning("duplicate-requires", q.span, "`${q.text}` is required twice")
+                        .note(first, "first required here"),
+                )
+            }
+        }
+        if r.prior.len() < 2 { continue }
+        // A requirement that another requirement already implies says nothing and hides the
+        // real shape of the tree.
+        let reached = [graph.reach(q.text) for q in r.prior]
+        for q in r.prior {
+            for i in 0..reached.len() {
+                let other = r.prior[i]
+                if other.text == q.text || !reached[i].contains(q.text) { continue }
+                sink.push(
+                    Diagnostic.warning(
+                        "redundant-requires", q.span,
+                        "`${q.text}` is already required through `${other.text}`",
+                    )
+                        .label("implied")
+                        .note(other.span, "which requires it"),
+                )
+                break
+            }
+        }
+    }
+    sink
+}
+
+priv fn check_research_cycles(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    for cycle in requirement_graph(catalog).cycles() {
+        let .Some(at) = catalog.find_research(cycle[0]) else { continue }
+        let start = catalog.research[at].id
+        let d = Diagnostic.error(
+            "research-cycle", start.span, "`${start.text}` can never be studied: its requirements loop back to it",
+        )
+            .label("part of a loop")
+            .help(cycle_path(cycle))
+        for i in 0..cycle.len() {
+            let to = cycle[(i + 1) % cycle.len()]
+            let .Some(at) = catalog.find_research(cycle[i]) else { continue }
+            let prior = catalog.research[at].prior
+            if prior.find_index({ q => q.text == to }) is .Some(edge) {
+                d = d.note(prior[edge].span, "`${cycle[i]}` requires `$to`")
+            }
+        }
+        sink.push(move d)
+    }
+    sink
+}
+
+/// Research of one Era cannot require research the player only meets in a later Era.
+priv fn check_research_eras(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    for r in catalog.research {
+        let .Some(era) = catalog.era_index(r.era.text) else { continue }
+        for q in r.prior {
+            let .Some(at) = catalog.find_research(q.text) else { continue }
+            let required = catalog.research[at].era
+            let .Some(later) = catalog.era_index(required.text) else { continue }
+            if later <= era { continue }
+            sink.push(
+                Diagnostic.error(
+                    "later-era", q.span,
+                    "`${r.id.text}` is Era `${r.era.text}` research but requires `${q.text}`, which is Era `${required.text}`",
+                )
+                    .label("arrives in a later Era")
+                    .note(required.span, "its Era is set here"),
+            )
+        }
+    }
+    sink
+}
+
+/// Each Era's money and incidents agree with each other, and every research names a real Era.
+priv fn check_era_rules(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let _ = unique([era.id.clone() for era in catalog.eras], "the era", mut sink)
+    if catalog.eras.is_empty() {
+        if !catalog.research.is_empty() {
+            sink.error("no-eras", catalog.research[0].era.span, "research names an Era, but no (era …) is declared")
+        }
+        return sink
+    }
+    for era in catalog.eras {
+        let id = era.id.text
+        if era.raise_at is .Some(raise) {
+            if raise.value.value > era.market.value.value {
+                sink.push(
+                    Diagnostic.error(
+                        "raise-above-market", raise.span,
+                        "`$id` raises at ${raise.value} users, but its market is only ${era.market.value}",
+                    )
+                        .label("can never be reached")
+                        .note(era.market.span, "the market is set here"),
+                )
+            }
+        } else {
+            check_unpaid("grant", era.grant, era, mut sink)
+            check_unpaid("dilution", era.dilution, era, mut sink)
+        }
+    }
+    for r in catalog.research {
+        if catalog.era_index(r.era.text).is_some() { continue }
+        sink.push(
+            Diagnostic.error("unknown-era", r.era.span, "`${r.id.text}` names no declared Era `${r.era.text}`")
+                .help(catalog.era_help()),
+        )
+    }
+    sink
+}
+
+priv fn check_unpaid(what: str, n: Spanned<Number>, era: Era, mut sink: Sink) {
+    if n.value.value.num.is_zero() { return }
+    sink.push(
+        Diagnostic.error("never-raises", n.span, "`${era.id.text}` never raises, so its $what is never paid")
+            .label("set the $what to 0")
+            .note(era.raise_span, "the Era never raises"),
+    )
+}
+
+/// Calls `f` with every mix: inline in an Era, named, or in data.
+priv fn Catalog.each_mix(c: Catalog, f: Mix -> ()) {
+    for era in c.eras { if era.mix is .Inline(mix) { f(mix) } }
+    for mix in c.mixes { f(mix) }
+    for def in c.defs {
+        def.value.visit { d => if d.kind is .Mix { f(data_mix(d)) } }
+    }
+}
+
+/// A `(mix …)` in a def value, as an Era's mix is written.
+priv fn data_mix(d: Datum) -> Mix {
+    let shares: Vec<MixShare> = []
+    for part in d.parts {
+        if part.key is .Some(kind) && part.value.kind is .Num(n) {
+            let share = Spanned { value: Number { value: n, unit: .None }, span: part.value.span }
+            shares.push(MixShare { kind: kind.clone(), share })
+        }
+    }
+    Mix { name: .None, shares, span: d.span }
+}
+
+/// Every mix an Era uses exists, and every mix, named, inline, or in data, sums to exactly 100%.
+priv fn check_mixes(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let names: Vec<Name> = []
+    for mix in catalog.mixes { if mix.name is .Some(name) { names.push(name.clone()) } }
+    let known = unique(names, "the mix", mut sink)
+    for era in catalog.eras {
+        if era.mix is .Named(name) && !known.contains(name.text) {
+            sink.push(unknown("unknown-mix", name, "mix", known))
+        }
+    }
+    catalog.each_mix { mix => check_mix(mix, mut sink) }
+    sink
+}
+
+priv fn check_mix(mix: Mix, mut sink: Sink) {
+    let seen = Seen {}
+    let total = Ratio.int(0)
+    for entry in mix.shares {
+        let kind = entry.kind
+        let share = entry.share.value.base()
+        let .Some(sum) = total.checked_add(share) else {
+            sink.error("number-range", entry.share.span, "this share is too precise to add to the others exactly")
+            return
+        }
+        total = sum
+        if seen.again(kind) is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate", kind.span, "`${kind.text}` has two shares in one mix")
+                    .note(first, "first share here"),
+            )
+        }
+        if share.num.is_zero() {
+            sink.push(
+                Diagnostic.warning("zero-share", entry.share.span, "`${kind.text}` has a 0% share")
+                    .help("leave the kind out instead"),
+            )
+        }
+    }
+    let one = Ratio.int(1)
+    if total == one { return }
+    let hundred = Ratio.int(100)
+    let short = total < one
+    let gap = if short { one.minus(total) } else { total.minus(one) }
+    let percent = gap.mul(hundred)
+    sink.push(
+        Diagnostic.error("mix-total", mix.span, "the shares sum to ${total.mul(hundred)}%, not 100%")
+            .label("every request needs a kind")
+            .help(if short { "add $percent% to a kind" } else { "take $percent% from a kind" }),
+    )
+}
+
+priv fn check_shapes(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let known = [kind.name.text.clone() for kind in catalog.shape_kinds]
+    for r in catalog.research {
+        let .Some(shape) = r.shape else { continue }
+        // A kind that is declared twice is an error of its own; the later one counts here.
+        let found: Option<u64> = .None
+        for i in 0..known.len() { if known[i] == shape.kind.text { found = .Some(i) } }
+        let .Some(at) = found else {
+            sink.push(unknown("unknown-shape", shape.kind, "study shape", known))
+            continue
+        }
+        let kind = catalog.shape_kinds[at]
+        for field in kind.fields {
+            if shape.fields.any({ f => f.name.text == field.name.text }) { continue }
+            sink.push(
+                Diagnostic.error("missing-key", shape.span, "a `${kind.name.text}` shape needs `:${field.name.text}`")
+                    .note(field.name.span, "declared here"),
+            )
+        }
+        for field in shape.fields {
+            let .Some(i) = kind.fields.find_index({ f => f.name.text == field.name.text }) else {
+                sink.push(
+                    Diagnostic.error(
+                        "unknown-key", field.name.span,
+                        "a `${kind.name.text}` shape has no `:${field.name.text}`",
+                    )
+                        .note(kind.name.span, "the shape is declared here"),
+                )
+                continue
+            }
+            if shape_problem(field, kind.fields[i].ty) is .Some(why) {
+                sink.push(
+                    Diagnostic.error("shape-value", field.value.span, why).note(field.name.span, "for this field"),
+                )
+            }
+        }
+    }
+    sink
+}
+
+/// Why a study shape's value does not fit its field, if it does not.
+priv fn shape_problem(field: ShapeValue, ty: FieldType) -> Option<str> {
+    let wrong_kind = "`:${field.name.text}` is ${ty.dimension().name()}"
+    match field.value.value {
+        .Const(_) if ty == .Count => .None
+        .Num(n) => {
+            let base = n.base()
+            match ty {
+                .Count => if n.unit == .None && n.value.is_int() && !n.value.neg { .None } else { .Some(wrong_kind) }
+                _ if n.unit.dimension() != ty.dimension() => .Some(wrong_kind)
+                .Share => if base.neg || base > Ratio.int(1) {
+                    .Some("a share is between 0% and 100%, found $n")
+                } else {
+                    .None
+                }
+                .Seconds => if base <= Ratio.int(0) { .Some("a time is more than zero, found $n") } else { .None }
+            }
+        }
+        _ => .Some(wrong_kind)
+    }
+}
+
+/// Names in `(ref …)` and bare values must resolve somewhere in the catalog. A generated value
+/// resolves to the module that declares it, so there is no hand-written import to maintain.
+priv fn check_values(catalog: Catalog, scope: Scope) -> Sink {
+    let sink = Sink {}
+    catalog.each_value { value =>
+        if value.reads() is .Some(name) && !scope.values.contains_str(name.text) {
+            sink.push(
+                unknown("unknown-name", name, "value", scope.values.keys_view())
+                    .help("define it in content, or name a generated value that the catalog exports"),
+            )
+        }
+    }
+    sink
+}
+
+/// Calls `f` with every value in the catalog's typed forms.
+priv fn Catalog.each_value(c: Catalog, f: Value -> ()) {
+    for era in c.eras {
+        f(era.name.value)
+        f(era.question.value)
+        f(era.arrivals.value)
+    }
+    for r in c.research {
+        f(r.name.value)
+        f(r.blurb.value)
+        if r.advice is .Some(advice) { f(advice.value) }
+        if r.shape is .Some(shape) { for field in shape.fields { f(field.value.value) } }
+    }
+    for i in c.incidents {
+        f(i.name.value)
+        f(i.cause.value)
+        f(i.prevention.value)
+        if i.surge is .Some(surge) { f(surge.by.value) }
+    }
+    for x in c.components {
+        f(x.name.value)
+        f(x.product.value)
+        f(x.blurb.value)
+        f(x.latency.value)
+    }
+}
+
+/// Incidents name real research, fallacies, and incidents, never ease when they escalate, cascade
+/// into a chain that ends, and can start in the Era they claim. Each fallacy has one incident.
+priv fn check_incidents(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let ids = unique([i.id.clone() for i in catalog.incidents], "the incident", mut sink)
+    let fallacies = unique(catalog.fallacies, "the fallacy", mut sink)
+    let research = catalog.research_ids()
+    let taught: Map<str, Span> = Map.new()
+    for i in catalog.incidents {
+        if i.escalates_to is .Some(to) && to.value.value > i.severity.value.value {
+            sink.push(
+                Diagnostic.error(
+                    "escalates-down", to.span,
+                    "`${i.id.text}` escalates from ${i.severity.value} to ${to.value}, which is less severe",
+                )
+                    .label("1 is the worst")
+                    .note(i.severity.span, "it starts here"),
+            )
+        }
+        check_known(i.actions, "unknown-research", "research", research, mut sink)
+        let seen = Seen {}
+        for action in i.actions {
+            if seen.again(action) is .Some(first) {
+                sink.push(
+                    Diagnostic.warning("duplicate-action", action.span, "`${action.text}` is listed twice")
+                        .note(first, "first listed here"),
+                )
+            }
+        }
+        if i.fallacy is .Some(fallacy) {
+            if !fallacies.contains(fallacy.text) {
+                sink.push(unknown("unknown-fallacy", fallacy, "fallacy", fallacies))
+            } else if taught.replace(fallacy.text.clone(), i.id.span) is .Some(first) {
+                sink.push(
+                    Diagnostic.error("fallacy-twice", fallacy.span, "the fallacy `${fallacy.text}` is taught twice")
+                        .label("second incident")
+                        .note(first, "first taught by this incident"),
+                )
+            }
+        }
+        if i.cascades is .Some(next) && !ids.contains(next.text) {
+            sink.push(unknown("unknown-incident", next, "incident", ids))
+        }
+        if i.surge is .Some(surge) && surge.by.value is .Num(n) {
+            let plain = n.unit == .None || n.unit == .Times
+            if !plain || n.value <= Ratio.int(1) {
+                sink.error("surge", surge.by.span, "a surge is more than 1 times normal traffic, found $n")
+            }
+        }
+    }
+    for fallacy in catalog.fallacies {
+        if taught.contains(fallacy.text) { continue }
+        sink.push(
+            Diagnostic.error("fallacy-untaught", fallacy.span, "no incident teaches the fallacy `${fallacy.text}`")
+                .help("add :fallacy ${fallacy.text} to the incident that shows it"),
+        )
+    }
+    check_cascades(catalog, ids, mut sink)
+    if !catalog.eras.is_empty() { for i in catalog.incidents { check_first_era(i, catalog, mut sink) } }
+    sink
+}
+
+priv fn check_cascades(catalog: Catalog, ids: Vec<str>, mut sink: Sink) {
+    let edges: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    for i in catalog.incidents {
+        let next = edges.remove(i.id.text) ?? []
+        if i.cascades is .Some(name) && ids.contains(name.text) { next.push(name.text.clone()) }
+        edges.insert(i.id.text.clone(), move next)
+    }
+    for cycle in Graph.from_map(move edges).cycles() {
+        let .Some(at) = catalog.incidents.find_index({ i => i.id.text == cycle[0] }) else { continue }
+        let start = catalog.incidents[at].id
+        sink.push(
+            Diagnostic.error("cascade-cycle", start.span, "`${start.text}` cascades back into itself")
+                .label("an unattended incident would never end")
+                .help(cycle_path(cycle)),
+        )
+    }
+}
+
+/// The Director never picks an incident whose severity is below the Era's cap, and never in an Era
+/// without incidents. An incident another one cascades into can start outside its Era.
+priv fn check_first_era(i: Incident, catalog: Catalog, mut sink: Sink) {
+    let id = i.id.text
+    let .Some(era) = catalog.era_index(i.era.text) else {
+        sink.push(
+            Diagnostic.error("unknown-era", i.era.span, "`$id` names no declared Era `${i.era.text}`")
+                .help(catalog.era_help()),
+        )
+        return
+    }
+    if catalog.incidents.any({ other => other.cascades is .Some(next) && next.text == id }) { return }
+    for index in era..catalog.eras.len() {
+        let first = catalog.eras[index]
+        if first.incident_every.is_none() || i.severity.value.value < first.max_severity.value.value { continue }
+        if index == era { return }
+        sink.push(
+            Diagnostic.warning(
+                "fires-later", i.era.span,
+                "`$id` says Era `${i.era.text}`, but the Director cannot pick it before Era `${first.id.text}`",
+            )
+                .label("severity ${i.severity.value} is too severe for the Eras before `${first.id.text}`")
+                .note(first.max_severity.span, "the first Era whose cap allows it"),
+        )
+        return
+    }
+    sink.push(
+        Diagnostic.error("never-fires", i.severity.span, "`$id` can never start")
+            .label("no Era from its own allows this severity")
+            .help("raise its severity number, or lower an Era's :max-severity"),
+    )
+}
+
+/// Every request kind a mix, a study, or a surge names is declared in `(kinds …)`.
+priv fn check_kind_refs(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let all = catalog.request_kinds.clone()
+    all.append_cloned(catalog.backend_kinds)
+    let _ = unique(all, "the kind", mut sink)
+    let _ = unique(catalog.data_kinds, "the data kind", mut sink)
+    let request = texts(catalog.request_kinds)
+    let backend = texts(catalog.backend_kinds)
+    for kind in catalog.data_kinds {
+        if backend.contains(kind.text) { continue }
+        sink.push(unknown("unknown-kind", kind, "backend kind", backend).label("a data kind is a backend kind"))
+    }
+    let named: Vec<Name> = []
+    for mix in catalog.mixes { for entry in mix.shares { named.push(entry.kind.clone()) } }
+    for era in catalog.eras {
+        if era.mix is .Inline(mix) { for entry in mix.shares { named.push(entry.kind.clone()) } }
+    }
+    for def in catalog.defs {
+        def.value.visit { d => if d.kind is .Mix { for kind in d.keys() { named.push(kind.clone()) } } }
+    }
+    for i in catalog.incidents { if i.surge is .Some(surge) { named.push(surge.kind.clone()) } }
+    let pools: Vec<Name> = []
+    for r in catalog.research { if r.insight is .Some(insight) { pools.append_cloned(insight.items) } }
+    if named.is_empty() && pools.is_empty() { return sink }
+    if request.is_empty() {
+        let first = if named.is_empty() { pools[0].span } else { named[0].span }
+        sink.error("no-kinds", first, "a request kind is named, but no (kinds …) is declared")
+        return sink
+    }
+    check_known(named, "unknown-kind", "request kind", request, mut sink)
+    request.push("failure")
+    check_known(pools, "unknown-kind", "Insight pool", request, mut sink)
+    sink
+}
+
+priv fn check_insight(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    for r in catalog.research {
+        let .Some(insight) = r.insight else { continue }
+        if insight.items.is_empty() {
+            sink.push(
+                Diagnostic.error("empty-insight", insight.span, "a study draws on at least one Insight pool")
+                    .label("its cost would be split zero ways")
+                    .help("remove :insight to use the Era's pools"),
+            )
+        }
+        let seen = Seen {}
+        for pool in insight.items {
+            let .Some(first) = seen.again(pool) else { continue }
+            sink.push(
+                Diagnostic.error("duplicate-insight", pool.span, "`${pool.text}` is listed twice")
+                    .label("would double its share of the cost")
+                    .note(first, "first listed here"),
+            )
+        }
+    }
+    sink
+}

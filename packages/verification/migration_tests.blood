@@ -1,0 +1,95 @@
+namespace models.migration
+
+priv fn verdict(m: Rules) -> str { models.step_verdict<Rules, State, Act>(m) }
+
+priv fn count(m: Rules) -> u64 {
+    let space = verify.spec<Rules, State, Act>(m).try_explore(.{ name: "migration" }).space
+    space.states_len()
+}
+
+// A Finishing migration finishes: its fix-bugs item lands and the Service goes Idle.
+priv fn finishing_ends(m: Rules, fair: Vec<verify.Fairness<Law>>) -> str {
+    let sp = verify.spec<Rules, State, Act>(Rules { stutters: true, ..m })
+    let space = sp.try_explore(.{ name: "migration" }).space
+    let props: Vec<verify.Property<Pred>> = [
+        .LeadsTo { trigger: .Finishing { sv: 0 }, response: .Idle { sv: 0 } },
+        .LeadsTo { trigger: .Finishing { sv: 1 }, response: .Idle { sv: 1 } },
+    ]
+    models.property_verdict(sp.try_liveness_of(space, props, fair, .{ name: "finishing_ends" }))
+}
+
+test "migration: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "migration" })
+    assert space.states_len() == 528
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+// Refusing a start while any Service migrates is stricter than the design, and breaks no rule.
+test "migration: refusing a start while any Service migrates breaks no rule" {
+    let m = Rules { primary_start: false }
+    let space = verify.spec<Rules, State, Act>(m).explore(.{ name: "migration" })
+    assert space.states_len() == 204
+    assert models.broken_step(m, space) == .None
+}
+
+// The `fix-bugs` dedupe looks at the whole backlog, so another Service's item hides this one's.
+test "migration: a dedupe across the backlog hides a Service's fix" {
+    assert verdict(Rules { fix_dedupe_by_service: false }) == "finishing_has_fix"
+}
+
+// A Shift runs on Building.
+test "migration: a Shift without its guard runs on Building" {
+    assert verdict(Rules { shift_guard: false }) == "shift_needs_ready"
+}
+
+// A late tranche marks any live migration Ready.
+test "migration: a late tranche without its guard marks any migration Ready" {
+    assert verdict(Rules { tranche_guard: false }) == "steps_in_range"
+}
+
+// Cancel accepts Finishing.
+test "migration: cancel without its guard accepts Finishing" {
+    assert verdict(Rules { cancel_guard: false }) == "idle_is_whole"
+}
+
+// The team keeps working the backlog (work.ts `advanceTeam` every Step), so the fix-bugs item
+// completes.
+test "migration: a Finishing migration finishes" {
+    assert finishing_ends(Rules {}, [.Weak { law: .FixDone { sv: 0 } }, .Weak { law: .FixDone { sv: 1 } }]) == "proved"
+}
+
+// Without the team at work, a Service may stay Finishing forever.
+test "migration: without the team a Service may stay Finishing" {
+    assert finishing_ends(Rules {}, []) == "finishing_ends"
+}
+
+// With the dedupe across the backlog, a Service reaches Finishing with no fix-bugs item of its
+// own, and stays Finishing even though the team works every item.
+test "migration: with a dedupe across the backlog a Service stays Finishing" {
+    let m = Rules { fix_dedupe_by_service: false, finishing_fix_rule: false }
+    assert count(m) == 684
+    assert finishing_ends(m, [.Weak { law: .FixDone { sv: 0 } }, .Weak { law: .FixDone { sv: 1 } }]) == "finishing_ends"
+}
+
+// Checks the inductive step over every state of one or two Services and a bounded 0 to 5
+// starts, reachable or not, with N = 2 and K = 3. More Services or starts are not checked.
+test "migration: the rules are inductive for a bounded two Services and five starts" {
+    let checked: u64 = 0
+    for services in 1u8..=2 {
+        for max_starts in 0u16..=5 {
+            let m = Rules { services, max_starts }
+            for first in migrations(m) {
+                let slice = domain(m, first)
+                assert models.broken_induction<Rules, State, Act>(m, slice) == .None
+                assert models.broken_step_over<Rules, State, Act>(m, slice) == .None
+                checked += models.inductive_count(m, slice)
+            }
+        }
+    }
+    assert checked > 0
+}
+
+// What test/migration-model.test.ts plays on the one Service of a new Company.
+test "migration: the played model reaches 21990 states" {
+    assert count(Rules { services: 1, n: 1, k: 4, max_starts: 1000 }) == 21_990
+}

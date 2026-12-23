@@ -1,0 +1,55 @@
+namespace models.node_life
+
+priv fn verdict(m: Rules) -> str { models.step_verdict<Rules, State, Act>(m) }
+
+// A restart ends, unless the Node keeps failing:
+// `eventually(always(!fails_again)) ==> leads_to(Restarting, !Restarting)`, as a leads-to from a
+// Restarting state after the ghost `Calm` step, which forbids failing again.
+priv fn restart_ends(fair: Vec<verify.Fairness<Law>>) -> str {
+    let sp = verify.spec<Rules, State, Act>(Rules { stutters: true, calms: true })
+    let space = sp.try_explore(.{ name: "node_life" }).space
+    let props: Vec<verify.Property<Pred>> = [.LeadsTo { trigger: .CalmRestarting, response: .NotRestarting }]
+    models.property_verdict(sp.try_liveness_of(space, props, fair, .{ name: "restart_ends" }))
+}
+
+test "node_life: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "node_life" })
+    assert space.states_len() == 23
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+// Resize checks only Stopped, so it warms a Restarting Node before its wait is over.
+test "node_life: resize without the Restarting guard ends a wait early" {
+    assert verdict(Rules { resize_guard: .NotStopped }) == "no_early_recovery"
+}
+
+// Resize checks nothing.
+test "node_life: resize without a guard ends a wait early" {
+    assert verdict(Rules { resize_guard: .NoGuard }) == "no_early_recovery"
+}
+
+// Checks the inductive step over every state of each bounded wait up to 250 seconds, reachable
+// or not. Longer waits are not checked.
+test "node_life: the rules are inductive for every bounded wait up to 250" {
+    for wait in 0u8..=250 {
+        let m = Rules { wait }
+        assert models.broken_induction<Rules, State, Act>(m, domain(m)) == .None
+        assert models.broken_step_over<Rules, State, Act>(m, domain(m)) == .None
+        assert models.inductive_count(m, domain(m)) > 0
+    }
+}
+
+// step.ts `advanceNode` runs every Step, so the wait counts down and the Node recovers.
+test "node_life: a restart ends" {
+    assert restart_ends([.Weak { law: .Wait }, .Weak { law: .Recover }]) == "proved"
+}
+
+// Without the Step clock, a Restarting Node may wait forever.
+test "node_life: without the clock a restart may never end" {
+    assert restart_ends([]) == "restart_ends"
+}
+
+test "node_life: the played model observes the names a recorded run uses" {
+    let observed = models.Traced.observe(Rules {}, State { life: .Restarting, left: 2 }).encode()
+    assert observed == "{\"life\":\"Restarting\",\"left\":2,\"service\":\"InService\",\"last\":\"Start\"}"
+}

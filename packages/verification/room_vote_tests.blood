@@ -1,0 +1,31 @@
+namespace models.room_vote
+
+priv fn explored(m: Rules) -> verify.Explored<State, Act, verify.Exact<Rules, State>> {
+    verify.spec<Rules, State, Act>(m).try_explore(.{ name: "room_vote" })
+}
+
+priv fn verdict(m: Rules) -> str { models.verdict_name(explored(m).verdict) }
+
+/// The step rule the walk of `m` breaks, after it keeps every invariant.
+priv fn step_verdict(m: Rules) -> str {
+    let found = explored(m)
+    if !(found.verdict is .Proved { .. }) { return models.verdict_name(found.verdict) }
+    models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(m, found.space) ?? "proved"
+}
+
+// The guards on `opens` and `ballots` keep every state inside the bound of the finite check.
+test "room_vote: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "room_vote" })
+    assert space.states_len() == 86
+    assert models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(Rules {}, space) is .None
+}
+
+// `startVote` without its guard: a second Opened reaches the machine while a vote is open.
+test "room_vote: a second open reaches the machine while a vote is open" {
+    assert step_verdict(Rules { refuses_second_open: false }) == "second_open_refused"
+}
+
+// `leave` without closing the vote: an Idle Room keeps an Open vote.
+test "room_vote: a leave that keeps the vote leaves an Idle Room with an Open vote" {
+    assert verdict(Rules { closes_on_leave: false }) == "no_open_vote_when_idle"
+}

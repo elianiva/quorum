@@ -28,24 +28,11 @@ pnpm install --frozen-lockfile
 step 'Vendor the Effect source for reference'
 bash scripts/vendor-effect.sh
 
-step 'Install Rust for the Solver and the content compiler'
-if ! command -v rustup >/dev/null && [[ ! -x "$HOME/.cargo/bin/rustup" ]]; then
-  curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+step 'Install Blood for the Solver, the content compiler, and the models'
+scripts/install-blood.sh
+if ! grep -Fq '.blood/bin' "$HOME/.bashrc" 2>/dev/null; then
+  echo 'export PATH="$HOME/.blood/bin:$PATH"' >> "$HOME/.bashrc"
 fi
-export PATH="$HOME/.cargo/bin:$PATH"
-# rust-toolchain.toml pins the channel and the wasm target.
-(cd packages/simulation/solver && rustup toolchain install)
-rustup default "$(cd packages/simulation/solver && rustup show active-toolchain | cut -d' ' -f1)"
-if ! grep -Fq '.cargo/env' "$HOME/.bashrc" 2>/dev/null; then
-  echo '. "$HOME/.cargo/env"' >> "$HOME/.bashrc"
-fi
-rustc --version
-
-step 'Install z3 for the spock proofs in pnpm verify'
-if ! command -v z3 >/dev/null && sudo -n true 2>/dev/null; then
-  sudo -n apt-get install -y z3 || (sudo -n apt-get update && sudo -n apt-get install -y z3)
-fi
-z3 --version || echo 'z3 is missing: pnpm verify cannot run the proofs.'
 
 step 'Install Playwright browsers for pnpm test:engines'
 (cd packages/simulation && pnpm exec playwright install chromium firefox webkit)

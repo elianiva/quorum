@@ -1,0 +1,153 @@
+/// Graph checks on name graphs: cycles and transitive reach.
+namespace qmc
+
+/// Names and the names each one points to. The keys are sorted, so a result never depends on the
+/// order the content declares them in.
+pub struct Graph {
+    names: Vec<str> = []
+    index: Map<str, u64> = Map.new()
+    edges: Vec<Vec<str>> = []
+}
+
+/// Adds a node. The names must come in sorted order, each one once.
+priv fn Graph.add(mut g: Graph, move name: str, move edges: Vec<str>) {
+    g.index.insert(name.clone(), g.names.len())
+    g.names.push(move name)
+    g.edges.push(move edges)
+}
+
+/// Builds a graph from its edges by name. A later entry for a name replaces an earlier one.
+pub fn Graph.from_map(move edges: std.BTreeMap<str, Vec<str>>) -> Graph {
+    let g = Graph {}
+    while edges.pop_first() is .Some(entry) { g.add(move entry.0, move entry.1) }
+    g
+}
+
+/// The edges of a node as indices. A name that is not a node has no index and drops out.
+priv fn Graph.targets(g: Graph, node: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for name in g.edges[node] {
+        if g.index.lookup_str(name) is .Some(at) { out.push(at) }
+    }
+    out
+}
+
+/// One concrete cycle per strongly connected component that has one, as a path that starts at the
+/// component's smallest name. The result is sorted.
+pub fn Graph.cycles(g: Graph) -> Vec<Vec<str>> {
+    let targets: Vec<Vec<u64>> = [g.targets(i) for i in 0..g.names.len()]
+    let out: Vec<Vec<str>> = []
+    for component in strong_components(targets) {
+        // The nodes are sorted by name, so the smallest index is the smallest name.
+        let start = component[0]
+        for node in component { if node < start { start = node } }
+        if component.len() == 1 && !targets[start].contains(start) { continue }
+        out.push([g.names[node].clone() for node in path_back(targets, start, component)])
+    }
+    out.sort()
+    out
+}
+
+/// A path from `start` back to itself inside one component, found breadth first, so it is the
+/// shortest such loop.
+priv fn path_back(targets: Vec<Vec<u64>>, start: u64, members: Vec<u64>) -> Vec<u64> {
+    let inside: Set<u64> = Set.new()
+    for member in members { inside.insert(member) }
+    let parent: Map<u64, u64> = Map.new()
+    let queue: Vec<u64> = [start]
+    let head: u64 = 0
+    while head < queue.len() {
+        let node = queue[head]
+        head += 1
+        for next in targets[node] {
+            if !inside.contains(next) { continue }
+            if next == start {
+                let path: Vec<u64> = [node]
+                let at = node
+                while at != start {
+                    at = parent.get_cloned(at) ?? start
+                    path.push(at)
+                }
+                path.reverse()
+                return path
+            }
+            if !parent.contains(next) {
+                parent.insert(next, node)
+                queue.push(next)
+            }
+        }
+    }
+    [start]
+}
+
+priv const UNSEEN: u64 = std.u64.MAX
+
+@derive(Copy)
+priv struct Visit { node: u64, edge: u64 }
+
+/// Tarjan's strongly connected components, with a work list so a deep chain cannot overflow the
+/// stack.
+priv fn strong_components(targets: Vec<Vec<u64>>) -> Vec<Vec<u64>> {
+    let n = targets.len()
+    let index = Vec.filled(n, UNSEEN)
+    let low = Vec.filled(n, UNSEEN)
+    let on_stack = Vec.filled(n, false)
+    let stack: Vec<u64> = []
+    let work: Vec<Visit> = []
+    let counter: u64 = 0
+    let out: Vec<Vec<u64>> = []
+    for root in 0..n {
+        if index[root] != UNSEEN { continue }
+        work.push(Visit { node: root, edge: 0 })
+        while work.len() > 0 {
+            let top = work.len() - 1
+            let Visit { node, edge } = work[top]
+            if edge == 0 {
+                index[node] = counter
+                low[node] = counter
+                counter += 1
+                stack.push(node)
+                on_stack[node] = true
+            }
+            if edge < targets[node].len() {
+                let next = targets[node][edge]
+                work[top].edge = edge + 1
+                if index[next] == UNSEEN {
+                    work.push(Visit { node: next, edge: 0 })
+                } else if on_stack[next] {
+                    low[node] = std.num.min(low[node], index[next])
+                }
+                continue
+            }
+            work.truncate(top)
+            if top > 0 {
+                let parent = work[top - 1].node
+                low[parent] = std.num.min(low[parent], low[node])
+            }
+            if low[node] == index[node] {
+                let component: Vec<u64> = []
+                while stack.try_pop() is .Some(member) {
+                    on_stack[member] = false
+                    component.push(member)
+                    if member == node { break }
+                }
+                out.push(move component)
+            }
+        }
+    }
+    out
+}
+
+/// Every name reachable from `start` by one or more edges.
+pub fn Graph.reach(g: Graph, start: str) -> Set<str> {
+    let seen: Set<str> = Set.new()
+    let todo: Vec<u64> = []
+    if g.index.lookup_str(start) is .Some(at) { todo.push(at) }
+    while todo.try_pop() is .Some(node) {
+        for next in g.edges[node] {
+            if !seen.insert(next.clone()) { continue }
+            if g.index.lookup_str(next) is .Some(at) { todo.push(at) }
+        }
+    }
+    seen
+}

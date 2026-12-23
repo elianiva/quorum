@@ -1,0 +1,154 @@
+// The quarter's state (quarter-machine.ts), written by actions.ts `advanceEra` at the IPO
+// (Started, via quarters.ts `firstQuarter`), actions.ts `setGuidance` (GuidanceSet), and
+// quarters.ts `advanceQuarter` (Ended, once every 7 days).
+namespace models.quarter
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// The last quarter a finite check explores: a state past it is checked but has no step.
+    pub last: u16 = 3
+    /// A new quarter opens guidance again (10-progression.md). Off, the guard is gone.
+    pub reopen: bool = true
+    /// A run may stop taking steps at any state: liveness checks offer a `Stutter`
+    /// that changes nothing, so only fairness forces a step.
+    pub stutters: bool = false
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase {
+    NotStarted
+    AwaitingGuidance
+    Running
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub phase: Phase = .NotStarted
+    pub index: u16 = 0
+    pub opened: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Start
+    SetGuidance
+    QuarterEnds
+    Stutter
+}
+
+/// Whether the finite check explores `s`.
+pub fn bounded(m: Rules, s: State) -> bool { s.index <= m.last }
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        if m.stutters { out.push(.Stutter) }
+        if !bounded(m, s) { return }
+        out.push(.Start)
+        out.push(.SetGuidance)
+        out.push(.QuarterEnds)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // firstQuarter: the IPO opens the first quarter with guidance.
+            .Start => {
+                if s.phase != .NotStarted { return .None }
+                .Some(State { phase: .AwaitingGuidance, index: 1, opened: true })
+            }
+            // setGuidance: refused unless the phase is AwaitingGuidance.
+            .SetGuidance => {
+                if s.phase != .AwaitingGuidance { return .None }
+                .Some(State { phase: .Running, ..s })
+            }
+            // advanceQuarter: the Ended event moves a started quarter to the next one.
+            .QuarterEnds => {
+                if s.phase == .NotStarted { return .None }
+                let phase: Phase = if m.reopen { .AwaitingGuidance } else { .Running }
+                .Some(State { index: s.index + 1, phase, opened: phase == .AwaitingGuidance })
+            }
+            .Stutter => .Some(s)
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // The player can set guidance at the start of every quarter (10-progression.md).
+        models.breaks(mut broken, s.phase == .NotStarted || s.opened, "guidance_opens_each_quarter")
+    }
+}
+
+/// Strengthens the induction: quarters are counted from 1 once the IPO opens the first.
+pub fn counted(s: State) -> bool {
+    if s.phase == .NotStarted { s.index == 0 && !s.opened } else { s.index >= 1 }
+}
+
+impl models.Inductive<State> for Rules {
+    fn inductive(_m: Self, s: State) -> bool { (s.phase == .NotStarted || s.opened) && counted(s) }
+}
+
+/// Every state with at most `top` quarters: the domain the bounded check walks.
+pub fn domain(top: u16) -> Vec<State> {
+    let out: Vec<State> = []
+    for index in 0..=top {
+        for phase in [Phase.NotStarted, Phase.AwaitingGuidance, Phase.Running] {
+            out.push(State { phase, index, opened: false })
+            out.push(State { phase, index, opened: true })
+        }
+    }
+    out
+}
+
+@derive(Copy, Eq, Show)
+pub enum Pred {
+    Running
+    Awaiting
+}
+
+@derive(Copy, Eq)
+pub enum Law {
+    QuarterEnds
+}
+
+impl verify.Temporal<State, Act, Pred, Law> for Rules {
+    fn holds(_m: Self, p: Pred, s: State) -> bool {
+        match p {
+            .Running => s.phase == .Running,
+            .Awaiting => s.phase == .AwaitingGuidance,
+        }
+    }
+
+    fn law(_m: Self, a: Act) -> Option<Law> {
+        if a == .QuarterEnds { .Some(.QuarterEnds) } else { .None }
+    }
+}
+
+/// The IPO's `start` (quarters.ts `firstQuarter`, as actions.ts `advanceEra` calls it) and the
+/// player's `set_guidance` are logged, and each Step of the game is a line without an action.
+/// `phase` and `index` are observed.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Start => .{ name: "start" }
+            .SetGuidance => .{ name: "set_guidance" }
+            .QuarterEnds => .{ name: "quarter_ends" }
+            .Stutter => .{ name: "stutter", hidden: true }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        let phase = match s.phase {
+            .NotStarted => "NotStarted",
+            .AwaitingGuidance => "AwaitingGuidance",
+            .Running => "Running",
+        }
+        out.push("phase", models.json_str(phase))
+        out.push("index", models.json_u64(s.index.to_u64()))
+        out.push("opened", models.json_bool(s.opened))
+        out.finish()
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {}

@@ -1,0 +1,92 @@
+// The running Incident's phase (incident-machine.ts), moved by director.ts `markSignal` and
+// `advanceIncident` (Signalled, and Acked by on-call) and actions.ts `acknowledge` (Acked by any
+// player action). `resolved` is director.ts `resolve`. NONE stands for no time recorded.
+namespace models.incident
+
+/// The code. It has no switch a bug model turns off.
+@derive(Copy)
+pub struct Rules {
+    pub last: u8 = 3
+}
+
+const NONE: u8 = 255
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase {
+    Quiet
+    Announced
+    Responded
+    Acknowledged
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub phase: Phase = .Quiet
+    pub signal_at: u8 = 255
+    pub ack_at: u8 = 255
+    pub now: u8 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Time
+    Signalled
+    Acked
+    Resolved
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(_m: Self, _s: State, mut out: Vec<Act>) {
+        out.push(.Time)
+        out.push(.Signalled)
+        out.push(.Acked)
+        out.push(.Resolved)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            .Time => {
+                if s.now >= m.last { return .None }
+                .Some(State { now: s.now + 1, ..s })
+            }
+            // markSignal runs only while no signal is recorded.
+            .Signalled => {
+                if s.signal_at != NONE { return .None }
+                if !(s.phase == .Quiet || s.phase == .Responded) { return .None }
+                let phase: Phase = if s.phase == .Quiet { .Announced } else { .Acknowledged }
+                .Some(State { signal_at: s.now, phase, ..s })
+            }
+            // `acknowledge` and the on-call rotation can send Acked at any time; the machine
+            // ignores it once an ack is recorded.
+            .Acked => {
+                if s.ack_at != NONE { return .None }
+                if !(s.phase == .Quiet || s.phase == .Announced) { return .None }
+                let phase: Phase = if s.phase == .Quiet { .Responded } else { .Acknowledged }
+                .Some(State { ack_at: s.now, phase, ..s })
+            }
+            .Resolved => .Some(State { phase: .Quiet, signal_at: NONE, ack_at: NONE, ..s })
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        let signalled = s.signal_at != NONE
+        let acked = s.ack_at != NONE
+        let matches = match s.phase {
+            .Quiet => !signalled && !acked,
+            .Announced => signalled && !acked,
+            .Responded => !signalled && acked,
+            .Acknowledged => signalled && acked,
+        }
+        models.breaks(mut broken, matches, "phase_matches_times")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // The first signal and the first ack stay until the Incident ends.
+        let kept = (s.signal_at == NONE || next.signal_at == s.signal_at) && (s.ack_at == NONE || next.ack_at == s.ack_at)
+        if next.phase != .Quiet && !kept { broken.push("first_wins") }
+    }
+}

@@ -1,0 +1,614 @@
+/// Catalog values, evaluated in qmc.
+///
+/// The Solver catalog and the prose of `(text …)` read values from the catalog itself, not from the
+/// generated TypeScript. `Values` evaluates a def the way JavaScript evaluates the module qmc
+/// writes for it: a number literal is the double its decimal text parses to, arithmetic runs in
+/// `f64` in the written order, a spread keeps the first position of a key, and an object lists
+/// integer keys before the others. The typed exports qmc writes from domain forms, such as
+/// `COMPONENTS` or `ERAS`, are built from the same lowered forms the TypeScript emitter reads.
+namespace qmc
+
+/// A JavaScript value.
+@derive(Eq)
+pub enum V {
+    Num(f64)
+    Str(str)
+    Bool(bool)
+    Null
+    Undefined
+    Arr(Vec<V>)
+    /// Properties in insertion order; `keys` gives JavaScript's enumeration order.
+    Obj(Vec<Property>)
+}
+
+@derive(Eq)
+pub struct Property { pub key: str, pub value: V }
+
+/// `obj[key]`, or `.None` where JavaScript reads `undefined`.
+pub fn V.get(v: V, key: str) -> Option<view V> {
+    match v {
+        .Obj(properties) => {
+            let at = properties.find_index { p => p.key == key }
+            .Some(properties[at?].value)
+        }
+        .Arr(items) => items.get_view(index_of(key)?)
+        _ => .None
+    }
+}
+
+/// `value.a.b` for the path `["a", "b"]`.
+pub fn V.walk(v: V, path: [str]) -> Option<view V> {
+    if path.is_empty() { .Some(v) } else { v.get(path[0])?.walk(path[1..]) }
+}
+
+/// An owned copy of what a path reads, with `undefined` for nothing.
+pub fn owned(v: Option<view V>) -> V { if v is .Some(found) { found.to_owned() } else { .Undefined } }
+
+priv fn index_of(key: str) -> Option<u64> {
+    try { .Some(std.num.parse_u64(key)?) } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+}
+
+/// `key` as an integer property name, which JavaScript lists before the others.
+priv fn integer_key(key: str) -> Option<u64> {
+    if key.is_empty() || (key != "0" && key.starts_with("0")) { return .None }
+    let i = index_of(key)?
+    if i <= std.u32.MAX.to_u64() { .Some(i) } else { .None }
+}
+
+/// `Object.keys`: integer keys ascending, then the rest in insertion order.
+pub fn V.keys(v: V) -> Vec<str> {
+    match v {
+        .Obj(properties) => {
+            let integers: Vec<u64> = []
+            let keys: Vec<str> = []
+            for p in properties {
+                if integer_key(p.key) is .Some(i) { integers.push(i) } else { keys.push(p.key.clone()) }
+            }
+            if integers.is_empty() { return keys }
+            integers.sort()
+            let all = ["$i" for i in integers]
+            all.append_move(move keys)
+            all
+        }
+        .Arr(items) => ["$i" for i in 0..items.len()]
+        _ => []
+    }
+}
+
+pub fn V.is_missing(v: V) -> bool { v is .Undefined }
+
+/// JavaScript's `typeof`, with `null` and arrays named for diagnostics.
+pub fn V.describe(v: V) -> str {
+    match v {
+        .Num(_) => "a number"
+        .Str(_) => "a string"
+        .Bool(_) => "a boolean"
+        .Null => "null"
+        .Undefined => "nothing"
+        .Arr(_) => "a list"
+        .Obj(_) => "a record"
+    }
+}
+
+/// Sets a property. One that is already there keeps its position.
+priv fn set_property(mut properties: Vec<Property>, move key: str, move value: V) {
+    if properties.find_index({ p => p.key == key }) is .Some(at) {
+        properties[at].value = move value
+    } else {
+        properties.push(Property { key, value })
+    }
+}
+
+/// A number as prose prints it: rounded to nine decimal places, so `0.07 * 100` prints `7`, with a
+/// comma between each group of three integer digits from 1,000 up.
+pub fn prose_number(n: f64) -> str {
+    let text = js_number((n * 1e9).round() / 1e9)
+    let digits: view str = if text.starts_with("-") { text[1..] } else { text[..] }
+    let int = digits.find(".") ?? digits.len()
+    let whole: [u8] = digits[..int]
+    if int < 4 || !whole.all({ c => std.text.is_ascii_digit(c) }) { return text }
+    let out = if text.starts_with("-") { "-" } else { "" }
+    for i in 0..int {
+        if i > 0 && (int - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out.push(digits[int..])
+    out
+}
+
+/// JavaScript's `String(n)` for a number.
+pub fn js_number(n: f64) -> str {
+    if n == 0.0 { return "0" }
+    if n == std.f64.INFINITY { return "Infinity" }
+    if n == -std.f64.INFINITY { return "-Infinity" }
+    let text = ""
+    text.push_f64_shortest_compact(n)
+    if text.contains("e") { spread_exponent(text) } else { text }
+}
+
+/// Both languages print the shortest digits that read back as the number, but JavaScript changes
+/// to an exponent later: `1e16` is `10000000000000000`, and `1.5e-5` is `0.000015`.
+priv fn spread_exponent(text: str) -> str {
+    let digits = ""
+    let shift: u64 = 0
+    let in_power = false
+    for c in text.chars() {
+        if c == 'e' {
+            in_power = true
+        } else if c >= '0' && c <= '9' {
+            if in_power { shift = shift * 10 + (c - '0').to_u64() } else { digits.push_char(c) }
+        }
+    }
+    let small = text.contains("e-")
+    let out = if text.starts_with("-") { "-" } else { "" }
+    if small && shift <= 6 {
+        out.push("0.${"0".repeat(shift - 1)}$digits")
+    } else if !small && shift < 21 {
+        out.push("$digits${"0".repeat(shift + 1 - digits.len())}")
+    } else {
+        out.push(digits[..1])
+        if digits.len() > 1 { out.push(".${digits[1..]}") }
+        out.push("e${if small { "-" } else { "+" }}$shift")
+    }
+    out
+}
+
+priv const EXACT_DOUBLE: u64 = 9_007_199_254_740_992
+
+/// The double a ratio's decimal literal parses to, as the generated TypeScript writes it.
+pub fn Ratio.to_double(r: Ratio) -> f64 {
+    let fits = r.num.high_u64() == 0 && r.den.high_u64() == 0
+        && r.num.low_u64() <= EXACT_DOUBLE && r.den.low_u64() <= EXACT_DOUBLE
+    let n: f64 = 0.0
+    if fits {
+        // Both parts are exact doubles, so one division rounds the way parsing the decimal does.
+        n = r.num.low_u64().to_f64() / r.den.low_u64().to_f64()
+    } else {
+        // Every ratio comes from a decimal literal, so it has a finite decimal form.
+        let text = r.decimal()
+        assert text.is_some()
+        n = std.num.parse_f64((text ?? "0").replace("-", "")) ?? 0.0
+    }
+    if r.neg { -n } else { n }
+}
+
+/// Why a value cannot be evaluated.
+pub struct NoValue { pub why: str }
+
+/// Every value the catalog exports, evaluated on demand and kept.
+pub struct Values {
+    catalog: view Catalog
+    /// Where each def is, by export name and by the name of its `:ids` array.
+    defs: Map<str, u64> = Map.new()
+    ids: Map<str, u64> = Map.new()
+    /// The finished values, and where each export's value is.
+    found: Vec<V> = []
+    index: Map<str, u64> = Map.new()
+    /// Exports being evaluated, to report a cycle instead of overflowing the stack.
+    active: Vec<str> = []
+}
+
+pub fn Values.new(catalog: Catalog) -> Values {
+    let values = Values { catalog }
+    for i in 0..catalog.defs.len() {
+        let def = catalog.defs[i]
+        values.defs.insert(def.export.clone(), i)
+        if def.ids is .Some(ids) { values.ids.insert(ids.clone(), i) }
+    }
+    values
+}
+
+/// The export a content name reads: `db-engines` or `DB_ENGINES` reads `DB_ENGINES`.
+priv fn Values.export(v: Values, name: str) -> str {
+    let known = v.defs.contains_str(name) || v.ids.contains_str(name) || is_one_of(name, TYPED)
+    if known { name.clone() } else { constant(name) }
+}
+
+/// Evaluates an export, by content or export name, and returns where its value is.
+pub fn Values.load(mut v: Values, name: str) -> u64 fails { NoValue } {
+    let export = v.export(name)
+    if v.index.lookup_str(export) is .Some(at) { return at }
+    if v.active.contains(export) { fail NoValue { why: "`$export` reads itself" } }
+    v.active.push(export.clone())
+    defer { let _ = v.active.try_pop() }
+    let value = v.compute(export)?
+    v.found.push(move value)
+    v.index.insert(move export, v.found.len() - 1)
+    v.found.len() - 1
+}
+
+/// A value `load` found.
+pub fn Values.at(v: Values, i: u64) -> view V { v.found[i] }
+
+priv fn Values.compute(mut v: Values, export: str) -> V fails { NoValue } {
+    if v.defs.lookup_str(export) is .Some(i) { return v.datum(v.catalog.defs[i].value)? }
+    if v.ids.lookup_str(export) is .Some(i) {
+        let table = v.load(v.catalog.defs[i].export)?
+        return strings(keys_of(v.at(table), v.catalog.defs[i].key))
+    }
+    v.typed(export)?
+}
+
+/// The value of a datum: a def's value, or part of one.
+pub fn Values.datum(mut v: Values, d: Datum) -> V fails { NoValue } {
+    match d.kind {
+        .Num(r) => .Num(r.to_double())
+        .Str(s) => .Str(s.clone())
+        .Bool(b) => .Bool(b)
+        .Null => .Null
+        .Undefined => .Undefined
+        .Inf => .Num(std.f64.INFINITY)
+        .Ref(name) => {
+            let at = v.load(name.text)?
+            v.at(at).to_owned()
+        }
+        .Member(base, path) => {
+            let at = v.load(base.text)?
+            let keys: Vec<str> = []
+            for key in path { keys.push(match key { .Name(k) => k.clone(), .Index(i) => "$i" }) }
+            owned(v.at(at).walk(keys))
+        }
+        .Era(name) => v.era_index(name.text)?
+        .Array => v.array(d.parts)?
+        .Record | .Mix => v.record(d.parts)?
+        .Neg => .Num(-(v.number(d.parts[0].value)?))
+        .Op(op) => {
+            let total = v.number(d.parts[0].value)?
+            for part in d.parts.view_of()[1..] {
+                let n = v.number(part.value)?
+                total = match op {
+                    '+' => total + n
+                    '-' => total - n
+                    '*' => total * n
+                    _ => total / n
+                }
+            }
+            .Num(total)
+        }
+        .As(_) => v.datum(d.parts[0].value)?
+        .Text(pieces) => {
+            let out = ""
+            for i in 0..pieces.len() {
+                out.push(pieces[i].text)
+                if pieces[i].hole is .Some(hole) { out.push(v.hole(hole, d.parts[i].value)?) }
+            }
+            .Str(out)
+        }
+    }
+}
+
+priv fn Values.array(mut v: Values, parts: Vec<Part>) -> V fails { NoValue } {
+    let items = Vec.with_capacity<V>(parts.len())
+    for part in parts {
+        let value = v.datum(part.value)?
+        if !part.spread {
+            items.push(move value)
+            continue
+        }
+        match move value {
+            .Arr(inner) => items.append_move(inner)
+            other => fail NoValue { why: "cannot spread ${other.describe()} into a list" }
+        }
+    }
+    .Arr(items)
+}
+
+priv fn Values.record(mut v: Values, parts: Vec<Part>) -> V fails { NoValue } {
+    let properties = Vec.with_capacity<Property>(parts.len())
+    for part in parts {
+        let value = v.datum(part.value)?
+        if part.key is .Some(key) {
+            set_property(mut properties, key.text.clone(), move value)
+            continue
+        }
+        match move value {
+            .Obj(inner) => for p in move inner {
+                let Property { key, value } = move p
+                set_property(mut properties, move key, move value)
+            }
+            .Null | .Undefined => {}
+            other => fail NoValue { why: "cannot spread ${other.describe()} into a record" }
+        }
+    }
+    .Obj(properties)
+}
+
+priv fn Values.number(mut v: Values, d: Datum) -> f64 fails { NoValue } {
+    match v.datum(d)? {
+        .Num(n) => n
+        other => fail NoValue { why: "arithmetic needs a number, found ${other.describe()}" }
+    }
+}
+
+/// A `(text …)` hole, printed. A property name on a list finds the item whose `id` is that name.
+/// `ERAS` has no `id` field, so on `eras` the name is an Era id: `eras.garage` reads the Garage Era.
+priv fn Values.hole(mut v: Values, hole: Hole, d: Datum) -> str fails { NoValue } {
+    let .Some(base) = d.reads() else { return "" }
+    let at = v.load(base.text)?
+    let on_eras = v.export(base.text) == "ERAS"
+    let value = v.at(at)
+    if d.kind is .Member(_, path) {
+        for key in path {
+            let found = match key {
+                .Index(i) => value.get("$i")
+                .Name(k) => value.item(k, if on_eras { v.catalog.era_index(k) } else { Option<u64>.None })
+            }
+            let .Some(next) = found else { fail NoValue { why: "`{${hole.source}}` reads nothing" } }
+            if next.is_missing() { fail NoValue { why: "`{${hole.source}}` reads nothing" } }
+            value = next
+        }
+    }
+    match (value, hole.format) {
+        (.Num(n), .Number) => prose_number(n)
+        (.Num(n), .Percent) => "${prose_number(n * 100.0)}%"
+        (.Num(n), .Times) => "${prose_number(n)}×"
+        (.Str(s), .Number) => s.clone()
+        _ => {
+            let or_string = if hole.format == .Number { " or a string" } else { "" }
+            fail NoValue { why: "`{${hole.source}}` reads ${value.describe()}; a hole prints a number$or_string" }
+        }
+    }
+}
+
+/// A property, or on a list the item with that id, or else the one at `position`.
+priv fn V.item(v: V, id: str, position: Option<u64>) -> Option<view V> {
+    match v {
+        .Arr(items) => {
+            let at = items.find_index { item => item.get("id") is .Some(.Str(text)) && text == id }
+            if at.is_none() { at = position }
+            items.get_view(at?)
+        }
+        _ => v.get(id)
+    }
+}
+
+priv fn strings(move texts: Vec<str>) -> V { .Arr([.Str(text.clone()) for text in texts]) }
+
+priv fn number_of(n: Spanned<Number>) -> V { .Num(n.value.base().to_double()) }
+
+priv fn number_or(n: Option<Spanned<Number>>, default: f64) -> V {
+    if n is .Some(given) { number_of(given) } else { .Num(default) }
+}
+
+priv fn in_unit(n: Spanned<Number>, unit: Unit) -> V { .Num(n.value.in_unit(unit).to_double()) }
+
+priv fn text_of(name: Name) -> V { .Str(name.text.clone()) }
+
+priv fn property(name: str, move value: V) -> Property { Property { key: name.clone(), value } }
+
+/// A value written in a domain form: a string, a number in its base unit, or a reference.
+pub fn Values.value(mut v: Values, value: Value) -> V fails { NoValue } {
+    match value {
+        .Str(s) => .Str(s.clone())
+        .Num(n) => .Num(n.base().to_double())
+        .Const(name) => {
+            let at = v.load(name.text)?
+            v.at(at).to_owned()
+        }
+        .Ref(path) => {
+            let at = v.load(path[0].text)?
+            owned(v.at(at).walk(texts(path.view_of()[1..])))
+        }
+    }
+}
+
+priv fn Values.era_index(v: Values, id: str) -> V fails { NoValue } {
+    let .Some(index) = v.catalog.era_index(id) else { fail NoValue { why: "there is no Era `$id`" } }
+    .Num(index.to_f64())
+}
+
+/// The exports `Values` builds from domain forms rather than from a def.
+pub const TYPED: [str; 18] = [
+    "REQUEST_KINDS", "BACKEND_KINDS", "DATA_KINDS", "COMPONENT_IDS", "RESEARCH_IDS", "INCIDENT_IDS",
+    "FALLACY_IDS", "STUDY_SHAPE_KINDS", "TLS_TERMINATORS", "GLOBAL_COMPONENTS",
+    "ZONE_SPANNING_COMPONENTS", "STANDBY_TYPES", "FLAT_CAPACITY", "COMPONENTS", "ERAS", "INCIDENTS",
+    "RESEARCH_LIST", "FRAMEWORK_UNLOCKS",
+]
+
+/// The typed exports the TypeScript emitter writes from domain forms. Each field follows the
+/// emitter's defaults, so both outputs describe the same catalog.
+priv fn Values.typed(mut v: Values, name: str) -> V fails { NoValue } {
+    let c = v.catalog
+    match name {
+        "REQUEST_KINDS" => strings(texts(c.request_kinds))
+        "BACKEND_KINDS" => strings(texts(c.backend_kinds))
+        "DATA_KINDS" => strings(texts(c.data_kinds))
+        "FALLACY_IDS" => strings(texts(c.fallacies))
+        "COMPONENT_IDS" => strings([x.id.text.clone() for x in c.components])
+        "RESEARCH_IDS" => strings([x.id.text.clone() for x in c.research])
+        "INCIDENT_IDS" => strings([x.id.text.clone() for x in c.incidents])
+        "STUDY_SHAPE_KINDS" => strings([x.name.text.clone() for x in c.shape_kinds])
+        "TLS_TERMINATORS" => strings(c.flagged("tls"))
+        "GLOBAL_COMPONENTS" => strings(c.flagged("global"))
+        "ZONE_SPANNING_COMPONENTS" => strings(c.flagged("zone-spanning"))
+        "STANDBY_TYPES" => strings(c.flagged("standby"))
+        "FLAT_CAPACITY" => {
+            let out: Vec<Property> = []
+            for x in c.components {
+                match x.capacity {
+                    .Some(.Of(n)) => out.push(property(x.id.text, number_of(n)))
+                    .Some(.Unlimited) => out.push(property(x.id.text, .Num(std.f64.INFINITY)))
+                    .None => {}
+                }
+            }
+            .Obj(out)
+        }
+        "FRAMEWORK_UNLOCKS" => {
+            let out: Vec<Property> = []
+            for r in c.research {
+                if r.unlocks_framework is .Some(framework) { out.push(property(framework.text, text_of(r.id))) }
+            }
+            .Obj(out)
+        }
+        "COMPONENTS" => {
+            let out = Vec.with_capacity<Property>(c.components.len())
+            for i in 0..c.components.len() {
+                let entry = v.component(v.catalog.components[i])?
+                out.push(property(v.catalog.components[i].id.text, move entry))
+            }
+            .Obj(out)
+        }
+        "INCIDENTS" => {
+            let out = Vec.with_capacity<Property>(c.incidents.len())
+            for i in 0..c.incidents.len() {
+                let entry = v.incident(v.catalog.incidents[i])?
+                out.push(property(v.catalog.incidents[i].id.text, move entry))
+            }
+            .Obj(out)
+        }
+        "ERAS" => {
+            let out = Vec.with_capacity<V>(c.eras.len())
+            for i in 0..c.eras.len() { out.push(v.era(v.catalog.eras[i])?) }
+            .Arr(out)
+        }
+        "RESEARCH_LIST" => {
+            let out = Vec.with_capacity<V>(c.research.len())
+            for i in 0..c.research.len() { out.push(v.research(v.catalog.research[i])?) }
+            .Arr(out)
+        }
+        _ => v.state_values(name)?
+    }
+}
+
+/// The ids of the components that carry a flag.
+pub fn Catalog.flagged(c: Catalog, flag: str) -> Vec<str> {
+    let ids: Vec<str> = []
+    for x in c.components { if x.has(flag) { ids.push(x.id.text.clone()) } }
+    ids
+}
+
+/// A state field's `:values` tuple, as the TypeScript emitter writes it.
+priv fn Values.state_values(v: Values, name: str) -> V fails { NoValue } {
+    for state in v.catalog.states {
+        for field in state.fields {
+            if !(field.values_name is .Some(tuple) && tuple.text == name) { continue }
+            match field.ty {
+                .Enum(values) => return strings([value.value.clone() for value in values])
+                .OneOf(values) => return .Arr([number_of(value) for value in values])
+                _ => fail NoValue { why: "there is no value `$name`" }
+            }
+        }
+    }
+    fail NoValue { why: "there is no value `$name`" }
+}
+
+/// One entry of `INCIDENTS`, as the TypeScript emitter writes it.
+priv fn Values.incident(mut v: Values, i: Incident) -> V fails { NoValue } {
+    .Obj([
+        property("id", text_of(i.id)),
+        property("name", v.value(i.name.value)?),
+        property("era", v.era_index(i.era.text)?),
+        property("severity", number_of(i.severity)),
+        property("escalatesTo", if i.escalates_to is .Some(to) { number_of(to) } else { .Null }),
+        property("duration", in_unit(i.duration, .S)),
+        property("cause", v.value(i.cause.value)?),
+        property("prevention", v.value(i.prevention.value)?),
+        property("actions", strings(texts(i.actions))),
+    ])
+}
+
+/// One entry of `RESEARCH_LIST`, as the TypeScript emitter writes it.
+priv fn Values.research(mut v: Values, r: Research) -> V fails { NoValue } {
+    .Obj([
+        property("id", text_of(r.id)),
+        property("name", v.value(r.name.value)?),
+        property("track", text_of(r.track)),
+        property("cost", number_of(r.cost)),
+        property("era", v.era_index(r.era.text)?),
+        property("requires", strings(texts(r.prior))),
+        property("blurb", v.value(r.blurb.value)?),
+    ])
+}
+
+/// One entry of `COMPONENTS`, as the TypeScript emitter writes it.
+priv fn Values.component(mut v: Values, x: Component) -> V fails { NoValue } {
+    let latency = if x.latency.value is .Num(n) {
+        in_unit(Spanned { value: n, span: x.latency.span }, .Ms)
+    } else {
+        v.value(x.latency.value)?
+    }
+    .Obj([
+        property("id", text_of(x.id)),
+        property("code", text_of(x.code)),
+        property("name", v.value(x.name.value)?),
+        property("product", v.value(x.product.value)?),
+        property("group", text_of(x.group)),
+        property("blurb", v.value(x.blurb.value)?),
+        property("cost", number_of(x.cost)),
+        property("burn", number_or(x.burn, 0.0)),
+        property("sized", .Bool(x.has("sized"))),
+        property("steps", number_or(x.steps, 1.0)),
+        property("latency", move latency),
+        property("accepts", strings(v.catalog.kinds(x.accepts))),
+        property("sends", strings(v.catalog.kinds(x.sends))),
+        property("fallback", strings(v.catalog.kinds(x.fallback))),
+        property("inbound", strings(texts(x.inbound))),
+        property("outbound", strings(texts(x.outbound))),
+        property("stack", .Bool(x.has("stack"))),
+        property("limiting", .Bool(x.has("limiting"))),
+        property("coldStart", .Bool(x.has("cold-start"))),
+        property("maxOut", number_or(x.max_out, 99.0)),
+        property("tap", .Bool(x.has("tap"))),
+        property("mirror", .Bool(x.has("mirror"))),
+        property("control", .Bool(x.has("control"))),
+        property("unlock", if x.unlock is .Some(unlock) { text_of(unlock) } else { .Null }),
+        property("fixed", .Bool(x.has("fixed"))),
+    ])
+}
+
+/// One entry of `ERAS`, as the TypeScript emitter writes it.
+priv fn Values.era(mut v: Values, era: Era) -> V fails { NoValue } {
+    .Obj([
+        property("name", v.value(era.name.value)?),
+        property("market", number_of(era.market)),
+        property("raiseAt", number_or(era.raise_at, std.f64.INFINITY)),
+        property("grant", number_of(era.grant)),
+        property("dilution", number_of(era.dilution)),
+        property("growth", number_of(era.growth)),
+        property("apdexTarget", number_of(era.apdex_target)),
+        property("costIndex", number_of(era.cost_index)),
+        property("salaryIndex", number_of(era.salary_index)),
+        property("slo", number_of(era.slo)),
+        property("incidentInterval", number_or(era.incident_every, 0.0)),
+        property("maxSeverity", number_of(era.max_severity)),
+        property("mix", v.mix(era.mix)?),
+        property("question", v.value(era.question.value)?),
+        property("arrivals", v.value(era.arrivals.value)?),
+    ])
+}
+
+priv fn Values.mix(v: Values, mix: MixRef) -> V fails { NoValue } {
+    match mix {
+        .Inline(own) => mix_value(own)
+        .Named(name) => {
+            for known in v.catalog.mixes {
+                if known.name is .Some(n) && n.text == name.text { return mix_value(known) }
+            }
+            fail NoValue { why: "there is no mix `${name.text}`" }
+        }
+    }
+}
+
+priv fn mix_value(mix: Mix) -> V { .Obj([property(s.kind.text, number_of(s.share)) for s in mix.shares]) }
+
+/// The `:values` tuples state fields declare.
+pub fn Catalog.state_tuples(c: Catalog) -> Vec<str> {
+    let names: Vec<str> = []
+    for state in c.states {
+        for field in state.fields { if field.values_name is .Some(name) { names.push(name.text.clone()) } }
+    }
+    names
+}
+
+/// The row keys of a keyed table: a record's keys, or each row's `key` field in an array.
+pub fn keys_of(table: V, key: Option<str>) -> Vec<str> {
+    if table is .Arr(rows) && key is .Some(column) {
+        let keys: Vec<str> = []
+        for row in rows { if row.get(column) is .Some(.Str(id)) { keys.push(id.clone()) } }
+        return keys
+    }
+    table.keys()
+}

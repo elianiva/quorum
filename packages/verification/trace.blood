@@ -1,0 +1,171 @@
+/// Checks a recorded run of the real code against a model.
+///
+/// A line is one step as JSON: the action's name, its arguments, and what the code can see of the
+/// state after it. The first line is the initial state. A line without an action is any step or
+/// none, and a line may leave out any state field. The checker keeps every model state that agrees
+/// with the lines so far, so a run is refused at the first line that no behavior explains.
+namespace models
+
+/// What a log shows of a model: the name and arguments of each action, and the fields of a state.
+pub trait Traced<S, A> {
+    fn label(m: Self, a: A) -> Label
+    /// A JSON object with one member per state field.
+    fn observe(m: Self, s: S) -> std.json.Value
+    /// Whether the state field `field` is a set, which a log may write in any order and with
+    /// repeats (default: no field is).
+    fn is_set(_m: Self, _field: str) -> bool { false }
+}
+
+pub struct Label {
+    pub name: str
+    pub args: Vec<std.json.Value> = []
+    /// The code does not log this action, so it can happen between any two lines.
+    pub hidden: bool = false
+}
+
+/// `.None` when the run is a behavior of `m`, else the line that no behavior explains.
+pub fn trace_refusal<M: verify.Model<S, A> + StepRules<S, A> + Traced<S, A>, S: std.Clone + std.Eq + std.Hash + std.Storable, A: std.Clone>(
+    m: M,
+    log: str,
+) -> Option<str> {
+    let now: std.Set<S> = std.Set.new()
+    let at: u64 = 0
+    for line in log.lines() {
+        if line.len() == 0 { continue }
+        at += 1
+        let entry = std.json.Value.parse(line) catch { _ => return .Some("line $at is not JSON: $line") }
+        let next: std.Set<S> = std.Set.new()
+        if at == 1 {
+            let starts: Vec<S> = []
+            verify.Model.init(m, mut starts)
+            for start in move starts {
+                if agrees(m, start, entry) { let _ = next.insert(start) }
+            }
+        } else {
+            let from = with_hidden_steps<M, S, A>(m, now)
+            let named = entry.get_view("action") is .Some(_)
+            let actions: Vec<A> = []
+            for state in move from {
+                actions.clear()
+                verify.Model.actions(m, state, mut actions)
+                for action in actions {
+                    if named && !is_logged_as(Traced.label(m, action), entry) { continue }
+                    if verify.Model.step(m, state, action) is .Some(after) {
+                        if keeps_rules<M, S, A>(m, state, action, after) && agrees(m, after, entry) { let _ = next.insert(after) }
+                    }
+                }
+                if !named && agrees(m, state, entry) { let _ = next.insert(state) }
+            }
+        }
+        if next.len() == 0 {
+            let before: str = ""
+            for state in now.items_view() {
+                if before.len() > 2000 { break }
+                before.push("\n  from ${Traced.observe(m, state).encode()}")
+            }
+            return .Some("line $at matches no step of the model: $line$before")
+        }
+        now = next
+    }
+    if at == 0 { return .Some("the log is empty") }
+    .None
+}
+
+/// Every state `now` reaches through steps the code does not log, `now` included.
+priv fn with_hidden_steps<M: verify.Model<S, A> + StepRules<S, A> + Traced<S, A>, S: std.Clone + std.Eq + std.Hash + std.Storable, A: std.Clone>(
+    m: M,
+    now: std.Set<S>,
+) -> Vec<S> {
+    let found = now.clone()
+    let queue = now.items()
+    let actions: Vec<A> = []
+    let at: u64 = 0
+    while at < queue.len() {
+        let state = queue[at].clone()
+        at += 1
+        actions.clear()
+        verify.Model.actions(m, state, mut actions)
+        for action in actions {
+            if !Traced.label(m, action).hidden { continue }
+            if verify.Model.step(m, state, action) is .Some(after) {
+                if keeps_rules<M, S, A>(m, state, action, after) && found.insert(after.clone()) { queue.push(after) }
+            }
+        }
+    }
+    queue
+}
+
+/// Whether the step `state -> after` breaks no step rule.
+priv fn keeps_rules<M: StepRules<S, A>, S, A>(m: M, state: S, action: A, after: S) -> bool {
+    let broken: Vec<str> = []
+    StepRules.step_check(m, state, action, after, mut broken)
+    broken.len() == 0
+}
+
+/// Whether `state` shows what the line shows and breaks no invariant.
+priv fn agrees<M: verify.Model<S, A> + Traced<S, A>, S, A>(m: M, state: S, entry: std.json.Value) -> bool {
+    if entry.get_view("state") is .Some(seen) {
+        if !shows<M, S, A>(m, Traced.observe(m, state), seen) { return false }
+    }
+    let broken: Vec<verify.FailureId> = []
+    verify.Model.check(m, state, mut broken)
+    broken.len() == 0
+}
+
+/// Whether every member of `seen` has the same value in `whole`.
+priv fn shows<M: Traced<S, A>, S, A>(m: M, whole: std.json.Value, seen: std.json.Value) -> bool {
+    let .Object { keys, values } = seen else { return false }
+    for index in 0..keys.len() {
+        let .Some(own) = whole.get_view(keys.get(index)) else { return false }
+        if own == values.get(index) { continue }
+        if !(Traced.is_set(m, keys.get(index)) && same_set(own, values.get(index))) { return false }
+    }
+    true
+}
+
+/// Whether two JSON arrays hold the same items, in any order and with repeats.
+priv fn same_set(a: std.json.Value, b: std.json.Value) -> bool {
+    let .List { items: left } = a else { return false }
+    let .List { items: right } = b else { return false }
+    holds_all(left, right) && holds_all(right, left)
+}
+
+/// Whether every item of `items` is in `pool`.
+priv fn holds_all(items: buf<std.json.Value>, pool: buf<std.json.Value>) -> bool {
+    for i in 0..items.len() {
+        let found = false
+        for j in 0..pool.len() {
+            if items.get(i) == pool.get(j) { found = true }
+        }
+        if !found { return false }
+    }
+    true
+}
+
+priv fn is_logged_as(label: Label, entry: std.json.Value) -> bool {
+    let .Some(name) = entry.get_view("action") else { return false }
+    if (name.as_str_view() ?? "") != label.name { return false }
+    let .Some(args) = entry.get_view("args") else { return true }
+    if args.len() != label.args.len() { return false }
+    for index in 0..label.args.len() {
+        let .Some(arg) = args.at_view(index) else { return false }
+        // `null` is an argument the code did not log.
+        if arg.is_null() { continue }
+        if arg != label.args[index] { return false }
+    }
+    true
+}
+
+pub fn json_bool(value: bool) -> std.json.Value { .Bool(value) }
+pub fn json_int(value: u8) -> std.json.Value { std.json.Value.from_u64(value.to_u64()) }
+pub fn json_str(value: str) -> std.json.Value { .Str { value: value.clone() } }
+pub fn json_u64(value: u64) -> std.json.Value { std.json.Value.from_u64(value) }
+pub fn json_null() -> std.json.Value { .Null }
+/// A unit variant's bare name, from its `Show` text such as `Life.Running`.
+pub fn json_variant(shown: str) -> std.json.Value {
+    let start: u64 = 0
+    for index in 0..shown.len() {
+        if shown.byte(index) == '.' { start = index + 1 }
+    }
+    .Str { value: shown[start..].clone() }
+}

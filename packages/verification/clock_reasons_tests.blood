@@ -1,0 +1,21 @@
+namespace models.clock_reasons
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "clock_reasons" }).verdict)
+}
+
+test "clock_reasons: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "clock_reasons" })
+    assert space.states_len() == 168
+    assert models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(Rules {}, space) is .None
+}
+
+// Drops the `clockPaused` gate in clock.ts `tick`, so a paused clock ticks.
+test "clock_reasons: without the tick gate a paused clock ticks" {
+    assert verdict(Rules { tick_gate: false }) == "no_tick_while_paused"
+}
+
+// Drops `stronger`, so a blur on an overlay replaces the player pause it held back.
+test "clock_reasons: without the blur rank a blur on an overlay undoes a player pause" {
+    assert verdict(Rules { blur_rank: false }) == "player_pause_kept"
+}

@@ -1,0 +1,552 @@
+/// A formatter for content files.
+///
+/// It keeps the reader's syntax and the source spelling of atoms, then lays forms out by their
+/// meaning: keyword fields go one per line and line up, and table rows line up by column. Columns
+/// align from the left up to the first one wider than `MAX_CELL`; padding prose columns makes every
+/// row harder to scan.
+namespace qmc
+
+priv const WIDTH: u64 = 100
+priv const MAX_CELL: u64 = 28
+
+/// Why a file cannot be formatted.
+pub struct CannotFormat { pub why: str }
+
+/// Formats one content file. It refuses syntax the reader already rejects, and it refuses comments
+/// inside a form, which have no place in the field layout yet.
+pub fn format(text: str) -> str fails { CannotFormat } {
+    let file = read(0, text)
+    if file.sink.has_errors() { fail CannotFormat { why: "cannot format a file with reader errors" } }
+    let comments = comments(text)?
+    let printer = Printer { src: text }
+    let out = ""
+    let after_form = false
+    let next: u64 = 0
+    // Both lists are in file order, so each form goes after the comments that start before it.
+    for form in file.forms {
+        while next < comments.len() && comments[next].start < form.span.start {
+            push_comment(mut out, comments[next].text(text), after_form)
+            after_form = false
+            next += 1
+        }
+        if next < comments.len() && comments[next].start < form.span.end {
+            fail CannotFormat { why: "comments inside a form are not supported by the formatter" }
+        }
+        if after_form { out.push("\n") }
+        printer.render(mut out, form, 0)
+        out.push("\n")
+        after_form = true
+    }
+    for comment in comments.view_of()[next..] {
+        push_comment(mut out, comment.text(text), after_form)
+        after_form = false
+    }
+    out
+}
+
+priv fn push_comment(mut out: str, comment: str, after_form: bool) {
+    if after_form { out.push("\n") }
+    out.push(comment)
+    out.push("\n")
+}
+
+@derive(Copy)
+priv struct Comment { start: u32, end: u32 }
+
+priv fn Comment.text(c: Comment, src: str) -> str {
+    src[c.start.to_u64()..c.end.to_u64()].trim_end()
+}
+
+/// The `;` comments in a file. Semicolons inside strings are not comments.
+priv fn comments(text: str) -> Vec<Comment> fails { CannotFormat } {
+    let bytes: [u8] = text
+    let out: Vec<Comment> = []
+    let i: u64 = 0
+    while i < bytes.len() {
+        let c = bytes[i]
+        if c == '"' {
+            i += 1
+            while i < bytes.len() && bytes[i] != '"' { i += if bytes[i] == '\\' { 2 } else { 1 } }
+            i += 1
+        } else if c == '#' && i + 1 < bytes.len() && bytes[i + 1] == ';' {
+            fail CannotFormat { why: "`#;` forms are not supported by the formatter" }
+        } else if c == ';' {
+            let end = std.bytes.find_byte(bytes, i, bytes.len(), '\n')
+            out.push(Comment { start: i.to_u32(), end: end.to_u32() })
+            i = end
+        } else {
+            i += 1
+        }
+    }
+    out
+}
+
+/// The positions of a keyword and its value among a form's items.
+@derive(Copy)
+priv struct Field { key: u64, value: Option<u64> }
+
+/// Keywords that stand alone. A flag never takes the next item as its value, so the header of an
+/// `:export-solver` table stays a row.
+priv const FLAGS: [str; 5] = ["array", "export-solver", "keep-key", "lock-all", "required"]
+
+/// The field whose keyword is at `at`, with the item after it as its value when it takes one.
+priv fn field_at(items: [Sexp], at: u64) -> Field {
+    let flag = items[at].keyword() is .Some(key) && is_one_of(key, FLAGS)
+    let takes = !flag && at + 1 < items.len() && !items[at + 1].is_key()
+    Field { key: at, value: if takes { .Some(at + 1) } else { .None } }
+}
+
+priv fn Field.end(f: Field) -> u64 { (f.value ?? f.key) + 1 }
+
+/// The fields that follow a form's name, up to the first item that is neither a keyword nor its
+/// value, and that item's position.
+priv fn leading_fields(items: [Sexp], start: u64) -> (Vec<Field>, u64) {
+    let fields: Vec<Field> = []
+    let at = start
+    while at < items.len() && items[at].is_key() {
+        let field = field_at(items, at)
+        fields.push(field)
+        at = field.end()
+    }
+    (fields, at)
+}
+
+/// The reader's shorthand for a two-item list such as `(quote x)`.
+priv fn shorthand(items: [Sexp]) -> Option<str> {
+    if items.len() != 2 { return .None }
+    match items[0].symbol()? {
+        "quote" => .Some("'")
+        "quasiquote" => .Some("`")
+        "unquote" => .Some(",")
+        "unquote-splicing" => .Some(",@")
+        _ => .None
+    }
+}
+
+priv fn is_atom(form: Sexp) -> bool { form.children() is .None }
+
+/// Starts a line `indent` spaces in.
+priv fn new_line(mut out: str, indent: u64) {
+    out.push("\n")
+    push_spaces(mut out, indent)
+}
+
+priv fn push_spaces(mut out: str, count: u64) { out.push(" ".repeat(count)) }
+
+@derive(Copy)
+priv struct Printer { src: view str }
+
+priv fn Printer.text(p: Printer, form: Sexp) -> view str {
+    p.src[form.span.start.to_u64()..form.span.end.to_u64()]
+}
+
+/// Prints a form on one line.
+priv fn Printer.compact(p: Printer, mut out: str, form: Sexp) {
+    match form.kind {
+        .List(items) => p.compact_list(mut out, items)
+        .Row(items) => {
+            out.push("[")
+            p.compact_items(mut out, items)
+            out.push("]")
+        }
+        _ => out.push(p.text(form))
+    }
+}
+
+priv fn Printer.compact_list(p: Printer, mut out: str, items: [Sexp]) {
+    if shorthand(items) is .Some(mark) {
+        out.push(mark)
+        p.compact(mut out, items[1])
+        return
+    }
+    out.push("(")
+    p.compact_items(mut out, items)
+    out.push(")")
+}
+
+priv fn Printer.compact_items(p: Printer, mut out: str, items: [Sexp]) {
+    for i in 0..items.len() {
+        if i > 0 { out.push(" ") }
+        p.compact(mut out, items[i])
+    }
+}
+
+/// Prints a list on one line when it fits, and says whether it did.
+priv fn Printer.fits(p: Printer, mut out: str, items: [Sexp], indent: u64) -> bool {
+    let flat = ""
+    p.compact_list(mut flat, items)
+    let fits = indent + char_count(flat) <= WIDTH
+    if fits { out.push(flat) }
+    fits
+}
+
+priv fn Printer.render(p: Printer, mut out: str, form: Sexp, indent: u64) {
+    match form.kind {
+        .List(items) => p.list(mut out, items, indent)
+        .Row(items) => {
+            out.push("[")
+            p.wrap(mut out, items, indent)
+            out.push("]")
+        }
+        _ => out.push(p.text(form))
+    }
+}
+
+/// A value stays on one line when it fits where it starts. Atoms always stay on one line, because a
+/// string or a number has no useful place to break.
+priv fn Printer.value(p: Printer, mut out: str, form: Sexp, column: u64) {
+    let flat = ""
+    p.compact(mut flat, form)
+    if is_atom(form) || column + char_count(flat) <= WIDTH {
+        out.push(flat)
+    } else {
+        p.render(mut out, form, column)
+    }
+}
+
+/// Prints each item on its own line, two spaces in from the form.
+priv fn Printer.lines(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    for item in items {
+        new_line(mut out, indent + 2)
+        p.render(mut out, item, indent + 2)
+    }
+}
+
+/// Prints items one after another and breaks a line where the next one would not fit.
+priv fn Printer.wrap(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    let column = indent + 1
+    for i in 0..items.len() {
+        let part = ""
+        p.compact(mut part, items[i])
+        let width = char_count(part)
+        if i > 0 && column + 1 + width > WIDTH {
+            new_line(mut out, indent + 1)
+            column = indent + 1
+        } else if i > 0 {
+            out.push(" ")
+            column += 1
+        }
+        out.push(part)
+        column += width
+    }
+}
+
+priv fn Printer.list(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    if items.is_empty() {
+        out.push("()")
+        return
+    }
+    if shorthand(items) is .Some(mark) {
+        if !p.fits(mut out, items, indent) {
+            out.push(mark)
+            p.render(mut out, items[1], indent + 1)
+        }
+        return
+    }
+    if items[0].is_key() {
+        p.record(mut out, items, indent)
+        return
+    }
+    match items[0].symbol() ?? "" {
+        "def" | "const" => p.def(mut out, items, indent)
+        "defmacro" => p.defmacro(mut out, items, indent)
+        "type" => if !p.fits(mut out, items, indent) { p.named(mut out, items, 2, indent) }
+        "constants" => p.group(mut out, items, indent, .Constants)
+        "table" => p.group(mut out, items, indent, .Table)
+        "records" => p.group(mut out, items, indent, .Records)
+        "state" => if items.len() < 2 {
+            p.sequence(mut out, items, indent)
+        } else {
+            p.named(mut out, items, 2, indent)
+        }
+        "solver" => p.solver(mut out, items, indent)
+        _ => p.form(mut out, items, indent)
+    }
+}
+
+/// Prints the first `head` items on one line and each other item on a line of its own.
+priv fn Printer.named(p: Printer, mut out: str, items: [Sexp], head: u64, indent: u64) {
+    let split = std.num.min(head, items.len())
+    out.push("(")
+    p.compact_items(mut out, items[..split])
+    p.lines(mut out, items[split..], indent)
+    out.push(")")
+}
+
+/// Any other form: its positional items on the first line, then its fields. A field may come
+/// before a positional item in a few forms.
+priv fn Printer.form(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    let positional: Vec<u64> = []
+    let fields: Vec<Field> = []
+    let at: u64 = 1
+    while at < items.len() {
+        if items[at].is_key() {
+            let field = field_at(items, at)
+            fields.push(field)
+            at = field.end()
+        } else {
+            positional.push(at)
+            at += 1
+        }
+    }
+    if fields.is_empty() {
+        if !p.fits(mut out, items, indent) { p.sequence(mut out, items, indent) }
+        return
+    }
+    out.push("(")
+    if items[0].symbol() is .Some(head) { out.push(head) }
+    for i in positional {
+        out.push(" ")
+        p.compact(mut out, items[i])
+    }
+    p.fields(mut out, items, fields, indent + 2)
+    out.push(")")
+}
+
+/// `(solver …)`: one clause per line. A clause keeps its name, source, and keys on its first line
+/// when they fit, and puts each entry, such as a column, on a line of its own.
+priv fn Printer.solver(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    out.push("(solver")
+    for clause in items[1..] {
+        new_line(mut out, indent + 2)
+        if clause.list() is .Some(parts) && !parts.is_empty() {
+            p.solver_clause(mut out, parts, indent + 2)
+        } else {
+            p.render(mut out, clause, indent + 2)
+        }
+    }
+    out.push(")")
+}
+
+priv fn Printer.solver_clause(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    let head = "("
+    p.compact(mut head, items[0])
+    let fields: Vec<Field> = []
+    let entries: Vec<u64> = []
+    let at: u64 = 1
+    while at < items.len() {
+        if items[at].is_key() {
+            let field = field_at(items, at)
+            fields.push(field)
+            at = field.end()
+            continue
+        }
+        if items[at].list() is .Some(_) {
+            entries.push(at)
+        } else {
+            head.push(" ")
+            p.compact(mut head, items[at])
+        }
+        at += 1
+    }
+    let keys = ""
+    for field in fields {
+        keys.push(" ")
+        keys.push(p.text(items[field.key]))
+        if field.value is .Some(value) {
+            keys.push(" ")
+            p.compact(mut keys, items[value])
+        }
+    }
+    out.push(head)
+    if indent + char_count(head) + char_count(keys) < WIDTH {
+        out.push(keys)
+    } else {
+        p.fields(mut out, items, fields, indent + 2)
+    }
+    for entry in entries {
+        new_line(mut out, indent + 2)
+        p.compact(mut out, items[entry])
+    }
+    out.push(")")
+}
+
+/// Prints fields one per line, with their values lined up.
+priv fn Printer.fields(p: Printer, mut out: str, items: [Sexp], fields: Vec<Field>, indent: u64) {
+    let width: u64 = 0
+    for field in fields { width = std.num.max(width, char_count(p.text(items[field.key]))) }
+    for field in fields {
+        new_line(mut out, indent)
+        let key = p.text(items[field.key])
+        out.push(key)
+        if field.value is .Some(value) {
+            push_spaces(mut out, width - char_count(key) + 1)
+            p.value(mut out, items[value], indent + width + 1)
+        }
+    }
+}
+
+/// `(:key value …)`, with the first pair on the opening line.
+priv fn Printer.record(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    if items.len() % 2 != 0 {
+        p.sequence(mut out, items, indent)
+        return
+    }
+    let pairs = items.len() / 2
+    let width: u64 = 0
+    for i in 0..pairs { width = std.num.max(width, char_count(p.text(items[2 * i]))) }
+    out.push("(")
+    for i in 0..pairs {
+        if i > 0 { new_line(mut out, indent + 1) }
+        let key = p.text(items[2 * i])
+        out.push(key)
+        push_spaces(mut out, width - char_count(key) + 1)
+        p.value(mut out, items[2 * i + 1], indent + 1 + width + 1)
+    }
+    out.push(")")
+}
+
+priv fn Printer.sequence(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    if items.all({ item => is_atom(item) }) {
+        out.push("(")
+        p.wrap(mut out, items, indent)
+        out.push(")")
+    } else {
+        p.named(mut out, items, 1, indent)
+    }
+}
+
+priv fn Printer.def(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    if items.len() < 2 {
+        p.sequence(mut out, items, indent)
+        return
+    }
+    let (fields, at) = leading_fields(items, 2)
+    if fields.is_empty() {
+        if !p.fits(mut out, items, indent) { p.named(mut out, items, 2, indent) }
+        return
+    }
+    out.push("(")
+    p.compact_items(mut out, items[..2])
+    p.fields(mut out, items, fields, indent + 2)
+    p.lines(mut out, items[at..], indent)
+    out.push(")")
+}
+
+priv fn Printer.defmacro(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    if items.len() < 4 {
+        p.sequence(mut out, items, indent)
+    } else if !p.fits(mut out, items, indent) {
+        p.named(mut out, items, 3, indent)
+    }
+}
+
+@derive(Copy)
+priv enum GroupKind { Constants, Table, Records }
+
+/// A form with a name, its own fields, and then entries: `constants`, `table`, or `records`.
+priv fn Printer.group(p: Printer, mut out: str, items: [Sexp], indent: u64, kind: GroupKind) {
+    if items.len() < 2 {
+        p.sequence(mut out, items, indent)
+        return
+    }
+    out.push("(")
+    p.compact_items(mut out, items[..2])
+    let (fields, at) = leading_fields(items, 2)
+    p.fields(mut out, items, fields, indent + 2)
+    let entries = items[at..]
+    if kind is .Table {
+        p.table_rows(mut out, entries, indent + 2)
+    } else {
+        for entry in entries {
+            new_line(mut out, indent + 2)
+            let .Some(parts) = entry.list() else {
+                p.render(mut out, entry, indent + 2)
+                continue
+            }
+            if kind is .Constants {
+                p.constants_entry(mut out, parts, indent + 2)
+            } else {
+                p.records_entry(mut out, parts, indent + 2)
+            }
+        }
+    }
+    out.push(")")
+}
+
+/// A constants entry is a name, optional fields, and a value. Its value can follow fields, so it
+/// does not use the generic form layout.
+priv fn Printer.constants_entry(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    if p.fits(mut out, items, indent) { return }
+    if items.len() < 2 {
+        p.compact_list(mut out, items)
+        return
+    }
+    out.push("(")
+    p.compact(mut out, items[0])
+    let (fields, at) = leading_fields(items, 1)
+    p.fields(mut out, items, fields, indent + 2)
+    p.lines(mut out, items[at..], indent)
+    out.push(")")
+}
+
+/// A records entry is a key and keyword fields, laid out like the fields of a def.
+priv fn Printer.records_entry(p: Printer, mut out: str, items: [Sexp], indent: u64) {
+    if items.is_empty() {
+        out.push("()")
+        return
+    }
+    let fields: Vec<Field> = []
+    for i in 1..items.len() {
+        if i % 2 == 0 { continue }
+        if !items[i].is_key() {
+            p.named(mut out, items, 1, indent)
+            return
+        }
+        fields.push(Field { key: i, value: if i + 1 < items.len() { .Some(i + 1) } else { .None } })
+    }
+    out.push("(")
+    p.compact(mut out, items[0])
+    p.fields(mut out, items, fields, indent + 2)
+    out.push(")")
+}
+
+/// Prints a table's rows with their columns lined up. A column whose every cell below the header is
+/// a number lines up on the right.
+priv fn Printer.table_rows(p: Printer, mut out: str, entries: [Sexp], indent: u64) {
+    let cells: Vec<Vec<str>> = []
+    let numbers: Vec<Vec<bool>> = []
+    for entry in entries {
+        if entry.kind is .Row(row) {
+            let texts = Vec.with_capacity<str>(row.len())
+            for cell in row {
+                let text = ""
+                p.compact(mut text, cell)
+                texts.push(move text)
+            }
+            cells.push(move texts)
+            numbers.push([cell.kind is .Num(_) for cell in row])
+        }
+    }
+    if cells.is_empty() { return }
+    let columns = cells[0].len()
+    let same_width = cells.all { row => row.len() == columns }
+    let widths = Vec.filled(columns, 0u64)
+    let numeric = Vec.filled(columns, true)
+    // Only the columns before the first wide one line up.
+    let aligned: u64 = 0
+    if same_width {
+        for column in 0..columns {
+            for row in 0..cells.len() {
+                widths[column] = std.num.max(widths[column], char_count(cells[row][column]))
+                if row > 0 && !numbers[row][column] { numeric[column] = false }
+            }
+        }
+        while aligned < columns && widths[aligned] <= MAX_CELL { aligned += 1 }
+    }
+    for row in 0..cells.len() {
+        new_line(mut out, indent)
+        out.push("[")
+        for column in 0..cells[row].len() {
+            if column > 0 { out.push("  ") }
+            let cell: view str = cells[row][column]
+            let pad = if column < aligned { widths[column] - char_count(cell) } else { 0 }
+            let right = row > 0 && column < aligned && numeric[column]
+            if right { push_spaces(mut out, pad) }
+            out.push(cell)
+            // Nothing pads the last cell on its right.
+            if !right && column + 1 < columns { push_spaces(mut out, pad) }
+        }
+        out.push("]")
+    }
+}

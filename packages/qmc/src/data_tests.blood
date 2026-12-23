@@ -1,0 +1,210 @@
+/// Defs, tables, records, and texts, tested through the TypeScript they become.
+namespace qmc
+
+priv fn output(c: Compiled, name: str) -> str needs { std.test.Asserts } {
+    for file in c.outputs { if file.name == name { return file.text.clone() } }
+    std.test.fail_msg("no $name: ${std.text.join(codes_of(c), ", ")}")
+    ""
+}
+
+/// The generated `t.ts` of content that has no errors.
+priv fn generated(text: str) -> str needs { std.tasks.Tasks, std.test.Asserts } { output(compile_one(text), "t.ts") }
+
+test "a name or string cannot break the generated module" { provide { std.tasks.PoolTasks } {
+    let bad = codes_of(compile_one("(def a.b 1)\n(type x? number)\n(id Bad! IDS)"))
+    bad.retain { code => code == "bad-name" }
+    assert bad.len() == 3
+    assert generated("(def note \"a\u{2028}bc'\\\\d\")").contains("export const NOTE = 'a\\u{2028}bc\\'\\\\d'\n")
+} }
+
+test "a mix of long decimals sums exactly" { provide { std.tasks.PoolTasks } {
+    // Adding over the product of the denominators overflowed 128 bits here and reported a gap.
+    let c = compile_one("""
+        (kinds :request (page read))
+        (mix m :page 99.9999999999999999999999999997% :read 0.0000000000000000000000000003%)
+        """)
+    assert !codes_of(c).contains("mix-total")
+} }
+
+test "defs emit typescript that computes what was written" { provide { std.tasks.PoolTasks } {
+    let ts = generated("""
+        (type Role "string")
+        (def BASE 0.1)
+        (def ZONES :type const ["a" "b"])
+        (def ROLES :type "Record<string, Role>" :doc "Who works here."
+          (:sre (:salary (* (+ BASE 2) 3) :gap (- 10 (- 4 1)) :tag "it's")
+           "on-call" (:salary -5 :zones [(... ZONES) "c"])))
+        """)
+    assert ts.contains("import type { Role } from './types.ts'\n")
+    assert ts.contains("export const ZONES = ['a', 'b'] as const\n")
+    assert ts.contains("/** Who works here. */\nexport const ROLES: Record<string, Role> = {")
+    assert ts.contains("salary: (BASE + 2) * 3")
+    assert ts.contains("gap: 10 - (4 - 1)")
+    assert ts.contains("tag: 'it\\'s'")
+    assert ts.contains("'on-call': { salary: -5, zones: [...ZONES, 'c'] }")
+} }
+
+test "a def in a typed file shares its imports" { provide { std.tasks.PoolTasks } {
+    let c = compile_files([
+        ("content/kinds.qm", "(kinds :request (web) :backend (sql))"),
+        ("content/eras.qm", "(def WEIGHTS :type \"Record<RequestKind, number>\" (:web 1)) (def FIRST (ref REQUEST_KINDS 0))"),
+    ])
+    assert codes_of(c).is_empty()
+    let ts = output(c, "eras.ts")
+    assert ts.contains("import { type RequestKind, REQUEST_KINDS } from './kinds.ts'\n")
+    assert ts.contains("export const FIRST = REQUEST_KINDS[0]\n")
+} }
+
+test "contradictions in data are errors" { provide { std.tasks.PoolTasks } {
+    let c = compile_files([
+        ("content/a.qm", "(def X 1) (def R (:a 1 :b 2 :a 3))"),
+        ("content/b.qm", "(def X 2) (def Y (+ XX 1)) (def Z :type \"Hire\" 1) (def T 2ms)"),
+    ])
+    assert codes_of(c) == ["bad-value", "duplicate", "duplicate-key", "unknown-name", "unknown-type"]
+    for d in c.diagnostics { if d.code == "unknown-name" { assert d.help == .Some("did you mean `X`?") } }
+    assert c.outputs.is_empty()
+} }
+
+test "a table turns rows into a keyed record" { provide { std.tasks.PoolTasks } {
+    let ts = generated("(table engines :key id\n  [id name]\n  [postgres \"PostgreSQL\"]\n  [mysql \"MySQL\"])\n")
+    assert ts.contains("export const ENGINES = {")
+    assert ts.contains("postgres: {")
+    assert ts.contains("'PostgreSQL'")
+} }
+
+test "a records form copies keys and defaults and ids" { provide { std.tasks.PoolTasks } {
+    let ts = generated("""
+        (def DEFAULTS (:v 0 :w false))
+        (records things :key id :ids THING_IDS :id-type ThingId :defaults DEFAULTS
+          (alpha :name "Alpha" :v 1)
+          (beta :name "Beta"))
+        """)
+    assert ts.contains("export const THING_IDS = ['alpha', 'beta'] as const")
+    assert ts.contains("export const ThingId = Schema.Literals(THING_IDS)")
+    assert ts.contains("alpha: { id: 'alpha', ...DEFAULTS, name: 'Alpha', v: 1 }")
+    assert ts.contains("beta: { id: 'beta', ...DEFAULTS, name: 'Beta' }")
+} }
+
+test "a table can own its id array and schema" { provide { std.tasks.PoolTasks } {
+    let ts = generated("""
+        (table engines :key id :ids ENGINE_IDS :id-type EngineId
+          [id name]
+          [postgres "PostgreSQL"]
+          [mysql "MySQL"])
+        """)
+    assert ts.contains("export const ENGINE_IDS = ['postgres', 'mysql'] as const")
+    assert ts.contains("export const EngineId = Schema.Literals(ENGINE_IDS)")
+    assert ts.contains("export const ENGINES = {")
+} }
+
+test "export solver comes from the declaration not a list" { provide { std.tasks.PoolTasks } {
+    let c = compile_one("""
+        (table things :key id :ids THING_IDS :export-solver [id name] [a "A"])
+        (def summary :export-solver (:x 1))
+        (def other (:x 2))
+        """)
+    let blood = c.solver ?? ""
+    assert blood.contains("namespace solver.thing\npub const A: u64 = 0\nnamespace solver\n")
+    assert blood.contains("pub const SUMMARY_X: [f64; 1] = [1.0]\n")
+    assert !blood.contains("OTHER_X")
+} }
+
+test "a text prints catalog values into a plain string" { provide { std.tasks.PoolTasks } {
+    let ts = generated("""
+        (def wait-ms 1_500)
+        (def share 0.07)
+        (def speed 2.5)
+        (records kinds :array :key id (page :apdex 400) (read :apdex 200))
+        (def doc :type const
+          (text "T is {kinds.read.apdex} ms, {wait-ms} ms, {share %}, {speed x}, {{kept}}."))
+        """)
+    assert ts.contains("export const DOC = 'T is 200 ms, 1,500 ms, 7%, 2.5×, {kept}.' as const\n")
+} }
+
+priv fn text_codes(text: str) -> Vec<str> needs { std.tasks.Tasks } {
+    codes_of(compile_one("(def costs (:page 4 :tags [\"a\"]))\n(def doc (text \"$text\"))\n"))
+}
+
+test "a text refuses a hole it cannot print" { provide { std.tasks.PoolTasks } {
+    assert text_codes("{costs.page}").is_empty()
+    assert text_codes("{cost.page}") == ["unknown-name"]
+    assert text_codes("{costs.read}") == ["bad-hole"]
+    assert text_codes("{costs.tags}") == ["bad-hole"]
+    assert text_codes("{costs.page ms}") == ["bad-value"]
+    assert text_codes("{costs.page") == ["bad-value"]
+    assert text_codes("no holes") == ["bad-value"]
+} }
+
+test "two texts that read the same missing value say the same thing" { provide { std.tasks.PoolTasks } {
+    // The second read used to report a loop, because the first one left its export marked as open.
+    let c = compile_one("(def bad (+ \"a\" 1))\n(def a (text \"{bad}\"))\n(def b (text \"{bad}\"))\n")
+    assert codes_of(c) == ["bad-hole", "bad-hole"]
+    assert c.diagnostics[0].message == c.diagnostics[1].message
+} }
+
+test "a table refuses a short row and a repeated key" { provide { std.tasks.PoolTasks } {
+    assert codes_of(compile_one("(table engines :key id [id name] [postgres])\n")) == ["bad-value"]
+    assert codes_of(compile_one("(table engines :key id [id name] [- \"PostgreSQL\"])\n")) == ["bad-value"]
+    let twice = "(table engines :key id [id name] [postgres \"PostgreSQL\"] [postgres \"PostgreSQL\"])\n"
+    assert codes_of(compile_one(twice)) == ["bad-value"]
+} }
+
+test "a dash leaves a column out of one record" { provide { std.tasks.PoolTasks } {
+    let ts = generated("(table engines :key id\n  [id name cache]\n  [postgres \"PostgreSQL\" -]\n  [mysql \"MySQL\" 64])\n")
+    assert ts.contains("postgres: { name: 'PostgreSQL' }")
+    assert ts.contains("mysql: { name: 'MySQL', cache: 64 }")
+} }
+
+test "a constants group names each export from one prefix" { provide { std.tasks.PoolTasks } {
+    let ts = generated("""
+        (constants SCALE :type const
+          (targets [1 2])
+          (in :type "number" 0.6))
+        (def USE SCALE_IN)
+        """)
+    assert ts.contains("export const SCALE_TARGETS = [1, 2] as const")
+    assert ts.contains("export const SCALE_IN: number = 0.6")
+    assert !ts.contains("SCALE_IN: number = 0.6 as const")
+    assert ts.contains("export const USE = SCALE_IN")
+    let base = generated("(constants regions (regions :type const [\"na\" \"eu\"]) (from-stage 5))\n")
+    assert base.contains("export const REGIONS = ['na', 'eu'] as const")
+    assert base.contains("export const REGIONS_FROM_STAGE = 5")
+} }
+
+test "a module emits a local value before the constant that reads it" { provide { std.tasks.PoolTasks } {
+    let ts = generated("(def LATE (+ EARLY 1))\n(def EARLY 1)\n")
+    assert ts.find("export const EARLY = 1")? < ts.find("export const LATE = EARLY + 1")?
+} }
+
+test "a type expression and a named type reach the annotation" { provide { std.tasks.PoolTasks } {
+    let c = compile_one("""
+        (type Ids (array string))
+        (type Counts (record string number))
+        (def A :type Ids ["x"])
+        (def B :type (array number) [1])
+        (def C :satisfies (partial Counts) (:x 1))
+        """)
+    assert codes_of(c).is_empty()
+    let ts = output(c, "t.ts")
+    assert ts.contains("import type { Ids, Counts } from './types.ts'")
+    assert ts.contains("export const A: Ids = ['x']")
+    assert ts.contains("export const B: ReadonlyArray<number> = [1]")
+    assert ts.contains("export const C = { x: 1 } satisfies Partial<Counts>")
+    let types = output(c, "types.ts")
+    assert types.contains("export type Ids = ReadonlyArray<string>")
+    assert types.contains("export type Counts = Record<string, number>")
+} }
+
+test "an id generates an effect schema" { provide { std.tasks.PoolTasks } {
+    let ids = output(compile_one("(def IDS :type const [\"a\" \"b\"])\n(id TestId IDS)\n"), "ids.ts")
+    assert ids.contains("import { Schema } from 'effect'")
+    assert ids.contains("import { IDS } from './t.ts'")
+    assert ids.contains("export const TestId = Schema.Literals(IDS)")
+    assert ids.contains("export type TestId = typeof TestId.Type")
+} }
+
+test "an era value becomes its index and an unknown era is an error" { provide { std.tasks.PoolTasks } {
+    let garage = "(kinds :request (page) :backend (q-read))\n${era("garage")}"
+    assert generated("$garage(def X (era garage))").contains("export const X = 0")
+    assert codes_of(compile_one("$garage(def X (era nowhere))")) == ["unknown-era"]
+} }

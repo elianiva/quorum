@@ -18,24 +18,28 @@ Small fixes, such as typos and clear bugs, do not need an issue first.
 Quorum is built on Cloudflare for the runtime, Alchemy for infrastructure,
 Effect UI for the browser, and Effect for the server and the shared contract.
 
-| Path                  | Contents                                                                     |
-| --------------------- | ---------------------------------------------------------------------------- |
-| `apps/web`            | The Effect UI game client, the website Worker, and static assets.            |
-| `apps/wiki`           | The player wiki, prerendered at build time. Prose lives in `content/`.       |
-| `apps/backend`        | Effect RPC handlers and the API Worker entry.                                |
-| `packages/simulation` | The pure Simulation. The browser plays it; the API Worker replays it.        |
-| `packages/qmc`        | The content compiler: catalog content in `.qm` files to TypeScript and Rust. |
-| `packages/rpc`        | The wire contract: RPC groups, schemas, declared errors, and the API prefix. |
-| `packages/ui`         | The shared design language: primitives, the theme, and game views.           |
+| Path                    | Contents                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `apps/web`              | The Effect UI game client, the website Worker, and static assets.             |
+| `apps/wiki`             | The player wiki, prerendered at build time. Prose lives in `content/`.        |
+| `apps/backend`          | Effect RPC handlers and the API Worker entry.                                 |
+| `packages/simulation`   | The pure Simulation. The browser plays it; the API Worker replays it.         |
+| `packages/qmc`          | The content compiler: catalog content in `.qm` files to TypeScript and Blood. |
+| `packages/verification` | The models of the state machines, and the checker for recorded runs.          |
+| `packages/rpc`          | The wire contract: RPC groups, schemas, declared errors, and the API prefix.  |
+| `packages/ui`           | The shared design language: primitives, the theme, and game views.            |
 
 Alchemy composes the website and the API into one deployment. A service binding routes
 same-origin API requests to the backend.
 
 ## Get started
 
-Requirements: Node.js 24.11 or newer and pnpm 12.
+Requirements: Node.js 24.11 or newer and pnpm 12. `scripts/install-blood.sh` installs the pinned
+[Blood](https://github.com/anomalyco/blood) compiler, which builds the Solver, qmc, and the models,
+and the clang and lld it needs.
 
 ```sh
+scripts/install-blood.sh
 pnpm install
 pnpm dev            # the default stack
 ```

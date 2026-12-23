@@ -1,5 +1,5 @@
 // Drives one Link's call policy and fuse through random moves on the real code and checks each run
-// against verification/link_fuse.spock with `spock trace`.
+// against packages/verification/link_fuse.blood.
 import { Result } from 'effect'
 import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
@@ -7,7 +7,7 @@ import { preseedGame } from '../src/company.ts'
 import { solveFlow } from '../src/solve.ts'
 import { step } from '../src/step.ts'
 import type { Game, GameLink, Retries } from '../src/state.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 const RUNS = 20
 const MOVES = 80
@@ -112,7 +112,7 @@ const run = (seed: number): Readonly<{ lines: TraceLine[]; disagreements: string
   return { lines, disagreements }
 }
 
-describe('a Link fuse against verification/link_fuse.spock', () => {
+describe('a Link fuse against packages/verification/link_fuse.blood', () => {
   test('random runs of the real code are behaviors of the code model', () => {
     const tripped = { open: 0, storms: 0 }
     for (let seed = 1; seed <= RUNS; seed += 1) {
@@ -122,7 +122,7 @@ describe('a Link fuse against verification/link_fuse.spock', () => {
         (line) => typeof line.state?.['fuse'] === 'object' && line.action === 'tick',
       ).length
       tripped.storms += lines.filter((line) => line.state?.['sent'] === 4000).length
-      expect(traceRefusal('link_fuse.spock', 'code', lines), `seed ${seed}`).toBeNull()
+      expect(traceRefusal('link_fuse', lines), `seed ${seed}`).toBeNull()
     }
     // The runs reach an open fuse and a full retry storm, so the trace checks those steps.
     expect(tripped.open).toBeGreaterThan(0)

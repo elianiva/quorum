@@ -1,0 +1,722 @@
+//! One forward pass: the rates that reach each Node, and what each Node does with them.
+namespace solver
+
+pub const BOOST_FACTOR: f64 = 2.0
+const REPLICA_LAG_MS: f64 = 20.0
+const REPLICA_LAG_MS_PER_WRITE_PER_SECOND: f64 = 2.0
+const JUST_WRITTEN_READ_SHARE: f64 = 0.25
+const MAX_TASK_FAILURE_SHARE: f64 = 0.99
+const CONNECTIONS_SURGE_FACTOR: f64 = 2.0
+const MAX_SURGE_STALE_SHARE: f64 = 0.5
+const MAX_STALE_SHARE: f64 = 0.15
+const CHANGE_CAPACITY_UNKNOWN: f64 = 1000.0
+const REPEAT_RELATIVE_EPSILON: f64 = 1e-9
+const NO_RATES: [f64; 33] = [0.0; 33]
+const WRITE_KINDS: [u64; 3] = [solver.kind.Q_WRITE, solver.kind.Q_TX, solver.kind.K_WRITE]
+
+/// The code of every Node that runs some, made again only when what it reads changes.
+pub struct CodeTable {
+    priv key: CodeKey = CodeKey {}
+    priv node_keys: Vec<NodeKey> = []
+    rows: Vec<Code> = []
+}
+
+/// Every Game figure that `calls_of` and `cpu_base` read.
+@derive(Copy, Eq)
+struct CodeKey {
+    researched: [u64; 4] = [0; 4]
+    fixes: u64 = 0
+    fixes_all: bool = false
+    incident: Incident = .Calm
+    incident_node: u64 = NOTHING
+    edge_auth: bool = false
+    feeds: bool = false
+}
+
+/// Every Node figure that `calls_of` and `cpu_base` read.
+@derive(Copy, Eq)
+struct NodeKey {
+    type_code: u64 = NOTHING
+    runtime: u64 = 0
+    framework: u64 = 0
+    family: u64 = 0
+    collector: u64 = 0
+    warm_share: f64 = 0.0
+    steal: f64 = 0.0
+    sampling: f64 = 0.0
+    hashing: f64 = 0.0
+    switches: u64 = 0
+}
+
+@inline
+fn switch(on: bool, at: u64) -> u64 { if on { 1 << at } else { 0 } }
+
+fn node_key(node: Node, flags: ServerFlags) -> NodeKey {
+    NodeKey {
+        type_code: node.type_code
+        runtime: node.runtime
+        framework: node.framework
+        family: node.family
+        collector: node.collector
+        warm_share: node.warm_share
+        steal: node.steal
+        sampling: flags.sampling
+        hashing: flags.hashing
+        switches: switch(node.fanout_on_write, 0) | switch(node.pinned, 1) | switch(node.recall >= 0.0, 2) | switch(node.recycle, 3) | switch(node.ramped, 4) | switch(node.compress, 5) | switch(flags.delegated, 6) | switch(flags.offloaded, 7) | switch(flags.local, 8) | switch(flags.worker, 9)
+    }
+}
+
+@inline
+fn runs_code(type_code: u64) -> bool {
+    type_code == solver.component.SERVER || type_code == solver.component.FN || type_code == solver.component.WORKER || type_code == solver.component.EDGE
+}
+
+pub fn CodeTable.refresh(mut t: CodeTable, game: Game, nodes: [Node], flags: [ServerFlags]) {
+    let key = CodeKey {
+        researched: game.researched
+        fixes: game.fixes
+        fixes_all: game.sandbox && !game.scenario_tasks
+        incident: game.incident
+        incident_node: game.incident_node
+        edge_auth: game.edge_auth
+        feeds: game.mix[solver.kind.FEED] > 0.0
+    }
+    if key != t.key {
+        t.key = key
+        t.node_keys.clear()
+    }
+    t.node_keys.truncate(nodes.len())
+    while t.node_keys.len() < nodes.len() { t.node_keys.push(NodeKey {}) }
+    while t.rows.len() < nodes.len() { t.rows.push(Code {}) }
+    let lines = Lines {}
+    for slot in 0..nodes.len() {
+        let own = node_key(nodes[slot], flags[slot])
+        if own != t.node_keys[slot] {
+            t.node_keys[slot] = own
+            if runs_code(nodes[slot].type_code) { t.rows[slot] = code_of(game, nodes[slot], flags[slot], mut lines) }
+        }
+    }
+}
+
+fn code_of(game: Game, node: Node, flags: ServerFlags, mut lines: Lines) -> Code {
+    let code = Code {}
+    let worker = node.type_code == solver.component.WORKER
+    let edge = node.type_code == solver.component.EDGE
+    let own = flags
+    if edge {
+        own.sampling = 0.0
+        own.hashing = 1.0
+    }
+    if edge || node.type_code == solver.component.FN {
+        own.offloaded = false
+        own.local = false
+    }
+    for kind in 0..NR {
+        if worker {
+            for at in 0..NB { code.calls[kind][at] = PROFILE_ASYNC_CALLS[game.profile_of(kind)][NR + at] }
+        } else {
+            code.calls[kind] = calls_of(game, node, kind, flags.delegated, flags.offloaded)
+        }
+        let priced = if edge { calls_of(game, node, kind, flags.delegated, false) } else { code.calls[kind] }
+        code.cpu[kind] = cpu_base(game, node, kind, priced, own, mut lines).total / (1.0 - node.steal)
+    }
+    code
+}
+
+/// The backend calls one request of `kind` makes.
+fn calls_of(game: Game, node: Node, kind: u64, delegated: bool, offloaded: bool) -> [f64; 16] {
+    let profile = game.profile_of(kind)
+    let calls: [f64; 16] = [0.0; 16]
+    if game.is_login(kind) && delegated {
+        calls[solver.backend.AUTH] = 1.0
+        return calls
+    }
+    let eager = game.has(solver.research.EAGER_LOADING) && game.fixed(solver.fix.EAGER_LOADING)
+    let orm = PROFILE_ORM[profile] && FRAMEWORK_ORM[node.framework] && !eager
+    for at in 0..NB { calls[at] = PROFILE_CALLS[profile][NR + at] }
+    if orm { calls[solver.backend.Q_READ] *= ORM_READS }
+    if node.fanout_on_write {
+        let hybrid = game.has(solver.research.HYBRID_FANOUT)
+        if kind == solver.kind.FEED { calls[solver.backend.Q_READ] = if hybrid { HYBRID_READS } else { 1.0 } }
+        if kind == solver.kind.WRITE && game.mix[solver.kind.FEED] > 0.0 { calls[solver.backend.K_WRITE] = FOLLOWERS * (if hybrid { HYBRID_WRITES } else { 1.0 }) }
+    }
+    if node.pinned { calls[solver.backend.Q_READ] *= 1.0 - STICKY_LOCAL_READ }
+    if offloaded && PROFILE_OFFLOAD[profile] > 0.0 {
+        calls[solver.backend.TASK] = 1.0
+    } else {
+        for at in 0..NB { calls[at] += PROFILE_ASYNC_CALLS[profile][NR + at] }
+    }
+    if kind == solver.kind.AI && node.recall >= 0.0 { calls[solver.backend.Q_VECTOR] += 1.0 }
+    calls
+}
+
+@inline
+pub fn edge_runs(node: Node) -> bool {
+    let language = LANGUAGE_IDS[RUNTIME_LANGUAGE[node.runtime]]
+    for name in EDGE_LANGUAGES { if name == language { return true } }
+    false
+}
+
+@inline
+pub fn Code.fits_edge(c: Code, kind: u64) -> bool { kind < NR && c.cpu[kind] <= EDGE_CPU_MS }
+
+/// The Design, the Game, and its Nodes for one solve.
+pub struct Board {
+    pub design: view Design
+    pub game: view Game
+    pub nodes: [Node]
+    pub flags: [ServerFlags]
+    pub code: view CodeTable
+    pub demand: [f64]
+    pub intake: [f64]
+}
+
+/// What the last pass left for the next one.
+pub struct Carry {
+    pub call_latency: Vec<[f64; 33]> = []
+    pub inflight: Vec<f64> = []
+    pub weights: Vec<f64> = []
+    pub nominal: Vec<f64> = []
+    pub sick: Vec<bool> = []
+    /// The failed share on each edge and kind, or NaN before one is known.
+    pub failures: Vec<[f64; 33]> = []
+    pub task_failure: Vec<f64> = []
+    pub task_capacity: Vec<f64> = []
+    pub connections: Vec<f64> = []
+}
+
+pub fn Carry.weights_for(c: Carry, game: Game) -> Weights from { c } {
+    Weights { live: c.weights, nominal: c.nominal, sick: c.sick, lb_algorithms: game.has(solver.research.LB_ALGORITHMS) }
+}
+
+pub struct Pass {
+    pub arriving: Vec<[f64; 33]> = []
+    pub order: Vec<Order> = []
+    pub models: Vec<Model> = []
+    pub links: Vec<[f64; 33]> = []
+    pub link_kinds: Vec<Order> = []
+    /// The edges that carry traffic, in the order it reached them.
+    pub link_order: Vec<u64> = []
+    link_listed: Vec<bool> = []
+    pub pools: Vec<Option<Gauge>> = []
+    pub hits: Vec<f64> = []
+    pub stale_hits: Vec<f64> = []
+    pub stranded: Vec<f64> = []
+    pub stranded_kinds: Vec<Order> = []
+    pub repeated: Vec<f64> = []
+    /// The request kinds that the tasks at each Node come from.
+    pub tasks: Vec<[f64; 33]> = []
+    pub task_order: Vec<Order> = []
+    pub drained: Vec<f64> = []
+    connected: Vec<f64> = []
+    pub gateway_kept: f64 = 1.0
+    pub lag_ms: f64 = 0.0
+    pub stale_share: f64 = 0.0
+}
+
+fn Pass.reset(mut p: Pass, nodes: u64, edges: u64) {
+    refill(mut p.arriving, nodes, NO_RATES)
+    refill(mut p.order, nodes, Order {})
+    p.models.truncate(nodes)
+    while p.models.len() < nodes { p.models.push(Model {}) }
+    refill(mut p.links, edges, NO_RATES)
+    refill(mut p.link_kinds, edges, Order {})
+    p.link_order.clear()
+    refill(mut p.link_listed, edges, false)
+    refill(mut p.pools, nodes, .None)
+    refill(mut p.hits, nodes, 0.0)
+    refill(mut p.stale_hits, nodes, 0.0)
+    refill(mut p.stranded, nodes, 0.0)
+    refill(mut p.stranded_kinds, nodes, Order {})
+    refill(mut p.repeated, nodes, 0.0)
+    refill(mut p.tasks, nodes, NO_RATES)
+    refill(mut p.task_order, nodes, Order {})
+    refill(mut p.drained, nodes, 0.0)
+    refill(mut p.connected, nodes, 0.0)
+}
+
+fn demand_order(game: Game, demand: [f64]) -> Order {
+    let order = Order {}
+    let bots_last = game.mix[solver.kind.BOT] <= 0.0
+    for kind in 0..NR { if demand[kind] > 0.0 && !(bots_last && kind == solver.kind.BOT) { order.push(kind) } }
+    if demand[solver.kind.BOT] > 0.0 { order.push(solver.kind.BOT) }
+    order
+}
+
+/// The share of its traffic a rate-limited gateway lets through, for all gateways together.
+pub fn gateway_kept_share(nodes: [Node], pass: Pass) -> f64 {
+    let rates: [f64; 33] = [0.0; 33]
+    let keys = Order {}
+    let rate_limit: f64 = 0.0
+    let burst: f64 = 0.0
+    let found = false
+    for slot in 0..nodes.len() {
+        if nodes[slot].type_code == solver.component.GW {
+            if !found {
+                found = true
+                rate_limit = nodes[slot].rate_limit
+                burst = nodes[slot].burst
+            }
+            let kinds = pass.order[slot]
+            for index in 0..kinds.len {
+                let kind = kinds.at(index)
+                rates[kind] += pass.arriving[slot][kind]
+                keys.push(kind)
+            }
+        }
+    }
+    let total = keys.sum(rates)
+    if !found || rate_limit <= 0.0 || total <= 0.0 { return 1.0 }
+    let allowed = rate_limit * STEP_SECONDS + burst.max(0.0)
+    let asked = total * STEP_SECONDS
+    if allowed < asked { allowed / asked } else { 1.0 }
+}
+
+fn merged_share(node: Node, kind: u64, rate: f64) -> f64 {
+    let merges = kind == solver.kind.PAGE || kind == solver.kind.READ || kind == solver.kind.FEED || kind == solver.kind.SEARCH
+    if !node.merge || !merges { return 0.0 }
+    let overlap = rate * COALESCE_WINDOW
+    (COALESCE_HOT * overlap) / (1.0 + overlap)
+}
+
+/// Shares of the request kinds behind the tasks a Node sends. Empty keys mean none are known.
+@derive(Copy)
+struct Mix {
+    shares: [f64; 33] = [0.0; 33]
+    keys: Order = Order {}
+}
+
+fn mix_of(rates: [f64; 33], keys: Order) -> Mix {
+    let total = keys.sum(rates)
+    if total <= 0.0 { return Mix {} }
+    let mix = Mix { keys }
+    for index in 0..keys.len {
+        let kind = keys.at(index)
+        mix.shares[kind] = rates[kind] / total
+    }
+    mix
+}
+
+/// The request kinds a worker's tasks come from, or the Game's own mix before any arrive.
+pub fn task_mix_of(game: Game, tasks: [f64; 33]) -> [f64; 33] {
+    let total: f64 = 0.0
+    for rate in tasks { total += rate }
+    let shares: [f64; 33] = [0.0; 33]
+    if total > 0.0 {
+        for kind in 0..NR { shares[kind] = tasks[kind] / total }
+        return shares
+    }
+    let sum: f64 = 0.0
+    for kind in 0..NR {
+        if PROFILE_OFFLOAD[kind] > 0.0 && game.mix[kind] > 0.0 {
+            shares[kind] = game.mix[kind]
+            sum += game.mix[kind]
+        }
+    }
+    if sum <= 0.0 {
+        shares[solver.kind.UPLOAD] = 1.0
+        return shares
+    }
+    for kind in 0..NR { shares[kind] /= sum }
+    shares
+}
+
+fn attempts_per_task(node: Node, failure: f64) -> f64 {
+    if node.queue_attempts == 0.0 { return 1.0 }
+    let known: f64 = if failure.is_nan() { 0.0 } else { failure }
+    task_attempts(known.min(MAX_TASK_FAILURE_SHARE), node.queue_attempts)
+}
+
+/// How many tasks or changes per second the Nodes after `slot` can take.
+fn drainable(board: Board, carry: Carry, slot: u64, kind: u64) -> f64 {
+    let total: f64 = 0.0
+    let slowest = std.f64.INFINITY
+    let found = false
+    let changes = kind == solver.kind.CHANGE
+    for edge in board.design.outs.of(slot) {
+        let child = board.design.target(edge)
+        let node = board.nodes[child]
+        let type_code = node.type_code
+        if !node.down && accepts(type_code, kind) {
+            let flat = FLAT_CAPACITY[type_code] * flat_scale(node.size)
+            let capacity: f64 = if type_code == solver.component.WORKER {
+                carry.task_capacity[child]
+            } else if type_code == solver.component.WAREHOUSE {
+                std.f64.INFINITY
+            } else if type_code == solver.component.QUEUE || type_code == solver.component.LOG {
+                flat
+            } else if !changes {
+                0.0
+            } else if flat == 0.0 {
+                CHANGE_CAPACITY_UNKNOWN
+            } else {
+                flat
+            }
+            found = true
+            slowest = slowest.min(capacity)
+            total += capacity
+        }
+    }
+    if !changes { return total }
+    if found { slowest } else { 0.0 }
+}
+
+@derive(Copy)
+struct Served {
+    hit: f64
+    stale: f64
+    sent: f64
+    flush: f64
+}
+
+fn cache_serve(game: Game, node: Node, reads: f64, writes: f64) -> Served {
+    let write_share: f64 = if reads + writes > 0.0 { writes / (reads + writes) } else { 0.0 }
+    let strategy = cache_strategy_of(game, node)
+    let guarded = game.has(solver.research.STAMPEDE_PROTECTION)
+    let hit = cache_hit_ratio(game, node, write_share, node.warm_share)
+    let warm_hit = cache_hit_ratio(game, node, write_share, 1.0)
+    let ttl = ttl_row(node)
+    let revalidating: f64 = if node.swr && guarded { 1.0 - CACHE_TTLS_FACTOR[ttl] } else { 0.0 }
+    let stale_surge: f64 = if game.strikes(.StaleRead, node.id) { STALE_SURGE } else { 1.0 }
+    let early: f64 = if node.early_expiry && guarded { hit * EARLY_REFRESH } else { 0.0 }
+    let missed: f64 = if node.coalesce && guarded { 1.0 - warm_hit + (warm_hit - hit) * COALESCED } else { 1.0 - hit }
+    Served {
+        hit
+        stale: (CACHE_TTLS_STALE[ttl] * write_share * CACHE_STRATEGIES_STALE[strategy] * stale_surge + revalidating).min(1.0)
+        sent: missed + early
+        flush: if CACHE_STRATEGIES_WRITE[strategy] == "ahead" { CACHE_STRATEGIES_FLUSH[strategy] } else { 1.0 }
+    }
+}
+
+/// The connections a Node holds open to its stores.
+fn connections_of(game: Game, node: Node, processes: f64, inbound: f64) -> f64 {
+    let type_code = node.type_code
+    if type_code == solver.component.SERVER {
+        if node.local_db { return 0.0 }
+        return processes * RUNTIME_CONNECTIONS[node.runtime] * (if game.incident == Incident.Connections { CONNECTIONS_SURGE_FACTOR } else { 1.0 })
+    }
+    if type_code == solver.component.WORKER || type_code == solver.component.FN { return processes * RUNTIME_CONNECTIONS[node.runtime] }
+    if type_code == solver.component.POOLER { return if node.pooler_mode == 0 { inbound } else { inbound.min(POOLER_CONNECTIONS) } }
+    if type_code == solver.component.CACHE || type_code == solver.component.LB { return inbound }
+    0.0
+}
+
+@inline
+fn Pass.carry_on(mut p: Pass, edge: u64, to_node: u64, kind: u64, rate: f64) {
+    p.arriving[to_node][kind] += rate
+    p.order[to_node].push(kind)
+    if !p.link_listed[edge] {
+        p.link_listed[edge] = true
+        p.link_order.push(edge)
+    }
+    p.links[edge][kind] += rate
+    p.link_kinds[edge].push(kind)
+}
+
+/// Sends `rate` of `kind` from `node` to the Nodes that take it.
+fn Pass.route(mut p: Pass, board: Board, carry: Carry, weights: Weights, mut splits: Splits, node: u64, kind: u64, rate: f64, mix: Mix) {
+    if rate <= 0.0 || kind == solver.kind.CALLOUT { return }
+    let slots = splits.slots(board.design, node, kind, weights)
+    if slots.first == slots.end {
+        p.stranded[node] += rate
+        p.stranded_kinds[node].push(kind)
+        return
+    }
+    for at in slots.first..slots.end {
+        let pair = splits.pair(at)
+        let policy = board.design.edges[pair.edge]
+        let to_node = policy.to_node
+        let known = carry.failures[pair.edge][kind]
+        let amplified = amplification(policy, if known.is_nan() { 0.0 } else { known }) * (if policy.hedge { 1.0 + HEDGE_LOAD } else { 1.0 })
+        let sent = rate * pair.share * amplified
+        if amplified > 1.0 { p.repeated[to_node] = p.repeated[to_node] + sent - rate * pair.share }
+        p.carry_on(pair.edge, to_node, kind, sent)
+        if kind == solver.kind.TASK {
+            for index in 0..mix.keys.len {
+                let origin = mix.keys.at(index)
+                p.tasks[to_node][origin] += sent * mix.shares[origin]
+                p.task_order[to_node].push(origin)
+            }
+        }
+    }
+}
+
+fn model_of(board: Board, carry: Carry, slot: u64, rates: [f64; 33], order: Order, tasks: [f64; 33], boost: f64) -> Model {
+    let game = board.game
+    let node = board.nodes[slot]
+    let type_code = node.type_code
+    let code = board.code.rows[slot]
+    let latency = carry.call_latency[slot]
+    let ctx = ServerCtx { boost, inflight: carry.inflight[slot], flags: board.flags[slot] }
+    if type_code == solver.component.SERVER { return server_model_shed(game, node, rates, code, latency, ctx) }
+    if type_code == solver.component.WORKER {
+        let offered = rates[solver.kind.TASK] * attempts_per_task(node, carry.task_failure[slot]) / (if node.poisoned { 1.0 - POISON_SHARE } else { 1.0 })
+        let work = task_mix_of(game, tasks)
+        for kind in 0..NR { work[kind] = offered * work[kind] }
+        return server_model(game, node, work, code, latency, ctx)
+    }
+    if type_code == solver.component.FN { return serverless_model(node, rates, code, latency, boost) }
+    if type_code == solver.component.DATABASE { return database_model(game, node, rates, boost, carry.connections[slot]) }
+    if type_code == solver.component.REPLICA { return database_model(game, node, rates, boost, 0.0) }
+    flat_component(game, node, rates, order, boost)
+}
+
+/// Runs the pass into `out`. The Node `boosted` has twice its capacity.
+pub fn forward(board: Board, carry: Carry, mut splits: Splits, mut out: Pass, boosted: u64) {
+    let design = board.design
+    let game = board.game
+    let count = design.nodes.len()
+    let weights = carry.weights_for(game)
+    out.reset(count, design.edges.len())
+
+    for slot in design.order {
+        let node = board.nodes[slot]
+        let type_code = node.type_code
+        if type_code == solver.component.USERS && board.intake[slot] > 0.0 {
+            for kind in 0..NR { out.arriving[slot][kind] = board.demand[kind] * board.intake[slot] }
+            out.order[slot] = demand_order(game, board.demand)
+        }
+        let rates: [f64; 33] = out.arriving[slot]
+        let order: Order = out.order[slot]
+        let model = model_of(board, carry, slot, rates, order, out.tasks[slot], if slot == boosted { BOOST_FACTOR } else { 1.0 })
+        let sheds = model.shares_mask != 0 && !node.down
+        let share: f64 = if node.down { 0.0 } else if sheds { 1.0 } else { model.share }
+        let kept: [f64; 33] = [0.0; 33]
+        for index in 0..order.len {
+            let kind = order.at(index)
+            kept[kind] = rates[kind] * (if sheds { model.share_of(kind) } else { share })
+        }
+        out.models[slot] = move model
+        out.send(board, carry, weights, mut splits, slot, rates, order, kept, share, sheds)
+
+        for edge in design.mirrors.of(slot) {
+            for kind in WRITE_KINDS { if kept[kind] > 0.0 { out.carry_on(edge, design.target(edge), kind, kept[kind]) } }
+        }
+    }
+    out.connect(board, mut splits, weights, boosted)
+}
+
+/// Sends on what `slot` kept, as its Component does.
+fn Pass.send(mut p: Pass, board: Board, carry: Carry, weights: Weights, mut splits: Splits, slot: u64, rates: [f64; 33], order: Order, kept: [f64; 33], share: f64, sheds: bool) {
+    let game = board.game
+    let node = board.nodes[slot]
+    let type_code = node.type_code
+    let mix = Mix {}
+    if type_code == solver.component.SERVER {
+        let offloaded: [f64; 33] = [0.0; 33]
+        let keys = Order {}
+        for kind in 0..NR {
+            let rate = if sheds { kept[kind] } else { rates[kind] }
+            if PROFILE_OFFLOAD[kind] > 0.0 && rate > 0.0 {
+                offloaded[kind] = rate
+                keys.push(kind)
+            }
+        }
+        mix = mix_of(offloaded, keys)
+    } else if type_code == solver.component.QUEUE || type_code == solver.component.LOG {
+        mix = mix_of(p.tasks[slot], p.task_order[slot])
+    }
+
+    if type_code == solver.component.SERVER || type_code == solver.component.FN || type_code == solver.component.EDGE {
+        let edge = type_code == solver.component.EDGE
+        if edge && !edge_runs(node) || !edge && node.local_db { return }
+        let code = board.code.rows[slot]
+        for index in 0..order.len {
+            let kind = order.at(index)
+            if kind < NR && kept[kind] > 0.0 && (!edge || code.fits_edge(kind)) {
+                // An Edge Function sends no tasks, so its rates leave out the offloaded ones.
+                let calls = if edge { calls_of(game, node, kind, board.flags[slot].delegated, false) } else { code.calls[kind] }
+                for at in 0..NB { if calls[at] != 0.0 { p.route(board, carry, weights, mut splits, slot, NR + at, kept[kind] * calls[at], mix) } }
+            }
+        }
+    } else if type_code == solver.component.WORKER {
+        let tasks = kept[solver.kind.TASK] * attempts_per_task(node, carry.task_failure[slot])
+        if tasks > 0.0 {
+            let origins = task_mix_of(game, p.tasks[slot])
+            for origin in 0..NR {
+                let profile = game.profile_of(origin)
+                for kind in NR..NK { p.route(board, carry, weights, mut splits, slot, kind, tasks * origins[origin] * PROFILE_ASYNC_CALLS[profile][kind], mix) }
+            }
+        }
+    } else if type_code == solver.component.QUEUE {
+        if share > 0.0 {
+            let arrived = kept[solver.kind.TASK]
+            let room = (drainable(board, carry, slot, solver.kind.TASK) - arrived).max(0.0)
+            p.route(board, carry, weights, mut splits, slot, solver.kind.TASK, arrived + (node.depth / DRAIN_SECONDS).min(room), mix)
+        }
+    } else if type_code == solver.component.CDC {
+        let changes: f64 = 0.0
+        for kind in WRITE_KINDS { changes += rates[kind] * share }
+        p.route(board, carry, weights, mut splits, slot, solver.kind.CHANGE, changes, mix)
+    } else if type_code == solver.component.LOG {
+        if share > 0.0 { p.send_log(board, carry, weights, mut splits, slot, rates[solver.kind.TASK] * share, rates[solver.kind.CHANGE] * share, mix) }
+    } else {
+        p.relay(board, carry, weights, mut splits, slot, rates, order, kept, mix)
+    }
+}
+
+/// The Components that pass each kind on, some after they answer a part of it.
+fn Pass.relay(mut p: Pass, board: Board, carry: Carry, weights: Weights, mut splits: Splits, slot: u64, rates: [f64; 33], order: Order, kept: [f64; 33], mix: Mix) {
+    let game = board.game
+    let node = board.nodes[slot]
+    let type_code = node.type_code
+    let cache = type_code == solver.component.CACHE
+    let gateway = type_code == solver.component.GW
+    let cdn = type_code == solver.component.CDN
+    let firewall = type_code == solver.component.WAF
+    let passes_on = type_code == solver.component.USERS || type_code == solver.component.LB || type_code == solver.component.POOLER || type_code == solver.component.DNS
+    if !(cache || gateway || cdn || firewall || passes_on) { return }
+    let served = Served { hit: 0.0, stale: 0.0, sent: 1.0, flush: 1.0 }
+    let waf = Waf { block: 0.0, false_positive: 0.0, cpu: 1.0 }
+    let through: f64 = 1.0
+    if cache {
+        served = cache_serve(game, node, rates[solver.kind.Q_READ], rates[solver.kind.Q_WRITE])
+        p.hits[slot] = served.hit
+        p.stale_hits[slot] = served.stale
+    } else if cdn {
+        p.hits[slot] = cdn_hit(game, node, solver.kind.PAGE)
+    } else if firewall {
+        waf = waf_of(node, game)
+    } else if gateway {
+        through = gateway_kept_share(board.nodes, p)
+    }
+    for index in 0..order.len {
+        let kind = order.at(index)
+        let rate = kept[kind]
+        if rate > 0.0 {
+            if cache {
+                if kind == solver.kind.CHANGE { continue }
+                if kind == solver.kind.Q_READ { rate = rate * served.sent }
+                if kind == solver.kind.Q_WRITE && served.flush < 1.0 { rate = rate * served.flush }
+            } else if gateway {
+                rate = rate * through * (1.0 - merged_share(node, kind, rate * through))
+            } else if cdn {
+                rate = rate * (1.0 - cdn_hit(game, node, kind))
+            } else if firewall {
+                rate = rate * (1.0 - waf.stops(kind))
+            }
+            p.route(board, carry, weights, mut splits, slot, kind, rate, mix)
+        }
+    }
+}
+
+/// An event log sends each consumer kind its share of what it reads, and works off its backlog.
+fn Pass.send_log(mut p: Pass, board: Board, carry: Carry, weights: Weights, mut splits: Splits, slot: u64, task: f64, change: f64, mix: Mix) {
+    let node = board.nodes[slot]
+    let arrived = task + change
+    let room = (drainable(board, carry, slot, solver.kind.TASK) + drainable(board, carry, slot, solver.kind.CHANGE) - arrived).max(0.0)
+    let read = LOG_READ_RATE * node.partitions.floor().max(1.0)
+    let backlog = (node.depth / DRAIN_SECONDS).min(room).min(read)
+    if arrived > 0.0 {
+        let ratio = (arrived + backlog).min(read) / arrived
+        p.route(board, carry, weights, mut splits, slot, solver.kind.TASK, task * ratio, mix)
+        p.route(board, carry, weights, mut splits, slot, solver.kind.CHANGE, change * ratio, mix)
+    } else if backlog > 0.0 {
+        let tasks = false
+        let changes = false
+        for edge in board.design.outs.of(slot) {
+            let type_code = board.design.target_type(edge)
+            if accepts(type_code, solver.kind.TASK) { tasks = true }
+            if accepts(type_code, solver.kind.CHANGE) { changes = true }
+        }
+        let each: f64 = if tasks && changes { backlog / 2.0 } else { backlog }
+        if tasks { p.route(board, carry, weights, mut splits, slot, solver.kind.TASK, each, mix) }
+        if changes { p.route(board, carry, weights, mut splits, slot, solver.kind.CHANGE, each, mix) }
+    }
+}
+
+/// Finds the database connections, the tasks each queue drains, and the replication lag.
+fn Pass.connect(mut p: Pass, board: Board, mut splits: Splits, weights: Weights, boosted: u64) {
+    let design = board.design
+    let game = board.game
+    for slot in design.order {
+        let node = board.nodes[slot]
+        let held = connections_of(game, node, p.models[slot].processes, p.connected[slot])
+        if held > 0.0 {
+            let through = node.type_code == solver.component.LB
+            let slots = if through { splits.slots(design, slot, solver.kind.Q_READ, weights) } else { Slots {} }
+            for edge in design.outs.of(slot) {
+                let child = design.target(edge)
+                let child_type = design.nodes[child].type_code
+                if accepts(child_type, solver.kind.Q_READ) || accepts(child_type, solver.kind.Q_WRITE) {
+                    let share: f64 = if through { 0.0 } else { 1.0 }
+                    for at in slots.first..slots.end { if splits.pair(at).edge == edge { share = splits.pair(at).share } }
+                    p.connected[child] += held * share
+                }
+            }
+        }
+    }
+
+    let writes: f64 = 0.0
+    for slot in 0..board.nodes.len() {
+        let node = board.nodes[slot]
+        if node.type_code == solver.component.DATABASE || node.type_code == solver.component.REPLICA {
+            let engine = at_most(node.db_engine, 1)
+            p.pools[slot] = .Some(Gauge { used: p.connected[slot], total: DB_CONNECTIONS[engine] * (if slot == boosted { BOOST_FACTOR } else { 1.0 }) })
+            writes += p.arriving[slot][solver.kind.Q_WRITE] * DB_LAG[engine]
+        } else if node.type_code == solver.component.QUEUE {
+            for edge in design.outs.of(slot) {
+                let child = board.nodes[design.target(edge)]
+                if child.type_code == solver.component.WORKER {
+                    p.drained[slot] += p.links[edge][solver.kind.TASK] * (if child.down { 0.0 } else { p.models[child.id].share })
+                }
+            }
+        }
+    }
+    p.gateway_kept = gateway_kept_share(board.nodes, p)
+
+    let lag = REPLICA_LAG_MS + REPLICA_LAG_MS_PER_WRITE_PER_SECOND * writes
+    if game.incident == Incident.ReplLag {
+        p.lag_ms = lag * LAG_SURGE
+        p.stale_share = (lag * LAG_SURGE / MS_PER_SECOND).min(MAX_SURGE_STALE_SHARE)
+    } else {
+        p.lag_ms = lag
+        p.stale_share = (lag * JUST_WRITTEN_READ_SHARE / MS_PER_SECOND).min(MAX_STALE_SHARE)
+    }
+}
+
+@inline
+fn near(a: f64, b: f64) -> bool {
+    if a == b { return true }
+    if !a.is_finite() || !b.is_finite() { return false }
+    (a - b).abs() <= REPEAT_RELATIVE_EPSILON * a.abs().max(b.abs())
+}
+
+fn near_rates(a: [f64; 33], b: [f64; 33]) -> bool {
+    for kind in 0..NK {
+        if (a[kind] != 0.0) != (b[kind] != 0.0) || !near(a[kind], b[kind]) { return false }
+    }
+    true
+}
+
+fn near_gauge(a: Option<Gauge>, b: Option<Gauge>) -> bool {
+    match a {
+        .Some(was) => match b {
+            .Some(now) => near(was.used, now.used) && near(was.total, now.total)
+            .None => false
+        }
+        .None => b is .None
+    }
+}
+
+fn near_model(a: Model, b: Model) -> bool {
+    if !near(a.capacity, b.capacity) || !near(a.utilization, b.utilization) || !near(a.share, b.share) || !near(a.tail_p, b.tail_p) || !near(a.tail_ms, b.tail_ms) { return false }
+    if a.limit != b.limit || a.throttled != b.throttled || a.swapping != b.swapping || a.disk != b.disk || a.service_mask != b.service_mask { return false }
+    for kind in 0..NK {
+        if !near(a.service_fixed[kind], b.service_fixed[kind]) || !near(a.service_variable[kind], b.service_variable[kind]) { return false }
+    }
+    near_gauge(a.resources.cpu_cores, b.resources.cpu_cores) && near_gauge(a.resources.ram_gb, b.resources.ram_gb) && near_gauge(a.resources.slots, b.resources.slots) && near_gauge(a.resources.network_kbps, b.resources.network_kbps)
+}
+
+/// Whether two passes gave the same figures, so that a third would too.
+pub fn Pass.repeats(p: Pass, before: Pass) -> bool {
+    if !near(p.lag_ms, before.lag_ms) || !near(p.stale_share, before.stale_share) { return false }
+    for slot in 0..p.models.len() {
+        if !near_rates(before.arriving[slot], p.arriving[slot]) || !near_model(before.models[slot], p.models[slot]) || !near_rates(before.tasks[slot], p.tasks[slot]) { return false }
+        if !near(before.hits[slot], p.hits[slot]) || !near(before.stale_hits[slot], p.stale_hits[slot]) || !near(before.repeated[slot], p.repeated[slot]) || !near(before.drained[slot], p.drained[slot]) { return false }
+        if !near(before.stranded[slot], p.stranded[slot]) || before.stranded_kinds[slot].len != p.stranded_kinds[slot].len { return false }
+        if !near_gauge(before.pools[slot], p.pools[slot]) { return false }
+    }
+    for edge in 0..p.links.len() { if !near_rates(before.links[edge], p.links[edge]) { return false } }
+    true
+}

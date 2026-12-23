@@ -1,13 +1,13 @@
-// Drives the clock through `update` (PaletteOpened, PaletteClosed, PanelOpened 'menu',
-// PanelClosed, PauseToggled, WindowBlurred, WindowFocused, Ticked) and the session's `leaveBoard`
-// and `continued`, and checks each run against `code` in verification/clock_reasons.spock. Easy
-// mode and blurPause are on, as the model assumes; Rooms, the Exit, the Era panel, the boot overlay
-// and Severe incidents are not driven. `ui` is what is on screen: the palette, and the menu or
-// settings panel, on the board. A tick is a step when the Game's time moves; the model's
-// `pw`, `bw` and `iw` record reasons the code does not keep, so they are not logged.
+// Drives the clock through `update` (PaletteOpened, PaletteClosed, PanelOpened 'menu', PanelClosed,
+// PauseToggled, WindowBlurred, WindowFocused, Ticked) and the session's `leaveBoard` and
+// `continued`, and checks each run against packages/verification/clock_reasons.blood. Easy mode and
+// blurPause are on, as the model assumes; Rooms, the Exit, the Era panel, the boot overlay and
+// Severe incidents are not driven. `ui` is what is on screen: the palette, and the menu or settings
+// panel, on the board. A tick is a step when the Game's time moves; the model's `pw`, `bw` and `iw`
+// record reasons the code does not keep, so they are not logged.
 import { expect, test } from 'vitest'
 import { newGame } from '@quorum/simulation/company'
-import { seeded, traceRefusal, type TraceLine } from '../../test/spock.ts'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 import { Message } from './message.ts'
 import { TICK_MS, initialModel, update } from './update.ts'
 import { continued, leaveBoard } from './update/session.ts'
@@ -122,7 +122,7 @@ const actionOf = (move: Move, model: Model): string | null => {
   }
 }
 
-test('the clock follows clock_reasons.spock through random moves', () => {
+test('the clock follows clock_reasons.blood through random moves', () => {
   const seen = new Set<string>()
   for (let seed = 1; seed <= 40; seed += 1) {
     const random = seeded(seed)
@@ -176,7 +176,7 @@ test('the clock follows clock_reasons.spock through random moves', () => {
       })
       model = next
     }
-    expect(traceRefusal('clock_reasons.spock', 'code', lines), `seed ${seed}`).toBeNull()
+    expect(traceRefusal('clock_reasons', lines), `seed ${seed}`).toBeNull()
   }
   expect([...seen].sort()).toEqual([
     'blur',

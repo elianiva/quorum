@@ -18,12 +18,12 @@ feature, and the flags stop composing. The core here is deliberately smaller tha
   Node, or every Node of the Component with `:scope all-of-type`.
 - `table`: a header row and data rows, optionally keyed by one column. A `-` cell omits that column
   from one row. `:refs (:column table)` says a column holds keys of another table, and qmc checks
-  them. `:export-rust` marks a table whose columns the Solver catalog exports; such a table fills
+  them. `:export-solver` marks a table whose columns the Solver catalog exports; such a table fills
   every column with one type of value.
 - `records`: a keyed or array record with one vertical entry per row, an optional shared `:defaults`
-  record, and optional `:ids`, `:id-type`, `:refs`, and `:export-rust` declarations.
+  record, and optional `:ids`, `:id-type`, `:refs`, and `:export-solver` declarations.
 - `solver`: the Solver's ABI. Its clauses (`axis`, `columns`, `matrix`, `masks`, `mask`,
-  `member`, and `pairs`) each name one Rust item in `catalog.rs` and the catalog value it reads,
+  `member`, and `pairs`) each name one item in `catalog.blood` and the catalog value it reads,
   so qmc writes the Solver catalog from declarations and not from a hand-kept list.
 - `text`: prose with holes such as `{profiles.page.apdex}` or `{eras.garage.apdexTarget %}`. qmc
   fills each hole from the checked catalog, so the glossary does not repeat a catalog number by
@@ -49,16 +49,16 @@ for every form, so the reader does not need a grammar per feature. Forms compose
 Component file can hold its Component, state, tables, and gates without a file-format layer.
 Macros let repeated shapes stay sugar, such as a research that shares a framework's name and blurb,
 without adding a keyword to the core. The risk is the usual one: macros compose badly when they
-hide too much. qmc keeps macros for naming and repetition, and keeps the meaning of a form in Rust,
+hide too much. qmc keeps macros for naming and repetition, and keeps the meaning of a form in qmc's source,
 where diagnostics can point at the form that broke a rule.
 
 A DSL is worth building here because the checks are cross-entry and repeated. TypeScript can say a
 field is a number. It cannot say a default is one of the field's values, a gate names real research,
 a table key is unique, or a Component file declares every field its schema exports. qmc checks
-those rules once, reports every failure in one run, and writes the TypeScript and Rust that would
+those rules once, reports every failure in one run, and writes the TypeScript and Blood that would
 otherwise drift. A schema alone would catch the shape of one entry. It would not catch the catalog.
 
-This costs a Rust compiler and a content language to learn. The language pays for itself when a
+This costs a second compiler and a content language to learn. The language pays for itself when a
 wrong catalog entry fails the build instead of a game state, and when one declaration replaces the
 schema, the default, the gate, and the setter that used to live in three files.
 

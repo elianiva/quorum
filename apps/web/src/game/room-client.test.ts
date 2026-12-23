@@ -1,11 +1,11 @@
 // Drives the browser Room phase (room-machine.ts `roomStep`, and the RoomStatusChanged handler in
 // update/room.ts for the socket's statuses) through random moves and checks each run against
-// `code` in verification/room_client.spock. The socket's status is an event the handler reads,
-// not state the app keeps, so only the phase is logged. Each move is also tried from every state
-// the run reaches, and the code's answer (the phase changed or not) is compared with the model's
-// guard for that move; a move the code takes and the model refuses is not made in the run.
+// packages/verification/room_client.blood. The socket's status is an event the handler reads, not
+// state the app keeps, so only the phase is logged. Each move is also tried from every state the
+// run reaches, and the code's answer (the phase changed or not) is compared with the model's guard
+// for that move; a move the code takes and the model refuses is not made in the run.
 import { expect, test } from 'vitest'
-import { seeded, traceRefusal, type TraceLine } from '../../test/spock.ts'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 import { roomStep, type RoomPhase } from './room-machine.ts'
 import { Message } from './message.ts'
 import { initialModel, update } from './update.ts'
@@ -36,7 +36,7 @@ const codeStep = (phase: RoomPhase, move: Move): RoomPhase => {
   }
 }
 
-// Whether room_client.spock has a step for the move that changes the phase. Its `fail` on a
+// Whether room_client.blood has a step for the move that changes the phase. Its `fail` on a
 // Reconnecting phase changes only the status, which the app does not keep. `full` needs status
 // Full, which no step of the model sets, and the model has no step for the server's Ended.
 const modelAllows = (phase: Phase, move: Move): boolean => {
@@ -74,7 +74,7 @@ const lineOf = (move: Move, before: RoomPhase, after: RoomPhase): TraceLine => {
   return { action: move, state }
 }
 
-test('the Room phase follows room_client.spock through random moves', () => {
+test('the Room phase follows room_client.blood through random moves', () => {
   const disagreements = new Set<string>()
   const seen = new Set<string>()
   for (let seed = 1; seed <= 60; seed += 1) {
@@ -101,7 +101,7 @@ test('the Room phase follows room_client.spock through random moves', () => {
       lines.push(line)
       phase = next
     }
-    expect(traceRefusal('room_client.spock', 'code', lines), `seed ${seed}`).toBeNull()
+    expect(traceRefusal('room_client', lines), `seed ${seed}`).toBeNull()
   }
   expect([...seen].sort()).toEqual(['connect', 'drop', 'fail', 'left', 'welcome'])
   // Where the code and the model disagree; see the report in the model's test notes.

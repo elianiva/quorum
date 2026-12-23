@@ -14,5 +14,8 @@
     "@sentry/effect": "11.23.0",
     "@typeonce/effect-machine": "0.48.0",
     "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@quorum/verification": "workspace:*"
   }
 }

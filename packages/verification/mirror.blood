@@ -1,0 +1,398 @@
+// One Mirror (packages/simulation/src/mirror.ts) and its `sync` machine
+// (packages/simulation/src/mirror-machine.ts: `Applying { readyAt } | InSync | Drifted { since }`)
+// with one Node it manages, on Terraform (`refreshOnPlan`, so every Apply is `Applying` for
+// `REFRESH_TIME_MINUTES` and no change is hidden from a plan). The tool and the switch rules are
+// in iac.blood. Drift is not a stored fact: `driftOf` recomputes it from the Nodes, and `sync` is
+// only the clock `advanceMirrors` keeps for it.
+//
+// `hand_edit` is the player changing a Mirror's Node (a managed field), `design_edit` the source
+// region's design moving on (`drift.behind`), `sell` is `actions.ts sell` on the Mirror's Node,
+// `set_mode` is `setSyncMode`. `tick` is one step of the clock followed by `advanceMirrors`: an
+// Applying Mirror lands once `time >= readyAt` and goes no further (`continue`); a Mirror with a
+// sync mode and drift becomes `Drifted { since }` (kept while drift lasts), loses `Drifted` when
+// drift is gone, and starts an Apply once `time >= since + syncDelay(mode)`. `apply` is
+// `applyMirror` (`applyRefusal` refuses an Applying Mirror), both it and `tick` ending in
+// `write`: the plan is read now, the create is billed now (`applyCost`), the design change is
+// in the plan (`behind` clears) and the Mirror becomes Applying. `land` is `land`: it writes the
+// plan over the live Node, so a hand edit is overwritten, a Node that is gone is created again,
+// and it sets InSync. A design change after `write` is not in the plan and stays `behind`.
+//
+// `sell` refuses a Node while its Mirror applies (`sell_refused` = true); otherwise
+// `land_is_billed` fails: a Node sold while its Mirror applies comes back unbilled when the Apply
+// lands.
+//
+// Delays: SYNC_POLL = 1, STAGE_WAIT = 2, refresh = 2 (the code's values are larger). The clock
+// stops at `max_time`, and the player sells and Applies at most `max_runs` times each: 5 and 2 in
+// the finite models, up to a bound in the bounded check.
+//
+// A tick is one of the steps named after the innermost action it reaches: `land`,
+// `wait_applying`, `scan_off`, `scan_clean`, `scan_drifted` or `scan_write`, each with the time
+// `t` the clock moved to, and the scan's `first`, the first tick that saw the drift (`first_of`).
+namespace models.mirror
+
+/// The rules of the code, each a guard of the code when it is true. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// `sell` refuses a Node its Mirror is applying ("An Apply is landing."). Off lets the sell
+    /// through.
+    pub sell_refused: bool = true
+    /// `advanceMirrors` ends an Applying Mirror's turn. Off lets the drift scan run on it.
+    pub skip_applying: bool = true
+    /// Land when `time >= readyAt`. Off lands at once.
+    pub land_wait: bool = true
+    /// `since` stays while Drifted. Off restarts it each tick.
+    pub keep_since: bool = true
+    /// An automatic Apply waits `syncDelay` from `since`. Off drops the wait.
+    pub auto_wait: bool = true
+    /// `syncDelay` for All and for Staged, the refresh every Apply waits, and the extra wait of an
+    /// Apply that creates the Node (`MIRROR_TIME_MINUTES`): 1, 2, 2 and 0 in the finite models and
+    /// the proof, the code's ratios in `played`.
+    pub poll_delay: u16 = 1
+    pub stage_delay: u16 = 2
+    pub refresh_wait: u16 = 2
+    pub create_wait: u16 = 0
+    pub max_time: u16 = 5
+    pub max_runs: u8 = 2
+    /// The last time a check explores: a state past it is checked but has no step. The `played`
+    /// model sets 24; no other check sets a bound.
+    pub explore_until: u16 = 65_535
+    /// A run may stop taking steps at any state: liveness checks offer a `Stutter`
+    /// that changes nothing, so only fairness forces a step.
+    pub stutters: bool = false
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Sync {
+    InSync
+    Drifted
+    Applying
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Mode {
+    NoSync
+    All
+    Staged
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub sync: Sync = .InSync
+    pub since: u16 = 0
+    pub ready_at: u16 = 0
+    pub time: u16 = 0
+    pub mode: Mode = .NoSync
+    pub node_live: bool = true
+    pub hand: bool = false
+    pub behind: bool = false
+    pub paid: u8 = 0
+    pub created: u8 = 0
+    pub sold: u8 = 0
+    pub applies: u8 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    HandEdit
+    DesignEdit
+    Sell
+    SetMode { mode: Mode }
+    Apply
+    Land { t: u16 }
+    WaitApplying { t: u16 }
+    ScanOff { t: u16 }
+    ScanClean { t: u16 }
+    ScanDrifted { t: u16, first: u16 }
+    ScanWrite { t: u16, first: u16 }
+    Stutter
+}
+
+/// mirror.ts `syncDelay`.
+fn delay(m: Rules, mode: Mode) -> u16 { if mode == .Staged { m.stage_delay } else { m.poll_delay } }
+
+/// mirror.ts `driftOf`: a hand edit, a design change, or a Node that is gone.
+pub fn drift(s: State) -> bool { s.hand || s.behind || !s.node_live }
+
+/// mirror.ts `write`: the create is billed now, the design change is in the plan.
+fn write(m: Rules, s: State, t: u16) -> State {
+    State {
+        sync: .Applying
+        ready_at: t + m.refresh_wait + (if s.node_live { 0 } else { m.create_wait })
+        paid: s.paid + (if s.node_live { 0 } else { 1 })
+        behind: false
+        applies: s.applies + 1
+        ..s
+    }
+}
+
+/// Whether the clock has a tick left, and the time it moves to.
+fn ticks(m: Rules, s: State) -> bool { s.time < m.max_time }
+
+/// Whether an Applying Mirror lands on the tick to `t`.
+fn ready(m: Rules, s: State, t: u16) -> bool { t >= s.ready_at || !m.land_wait }
+
+/// The first tick that saw the drift, for a scan at `t`.
+fn first_of(m: Rules, s: State, t: u16) -> u16 { if s.sync == .Drifted && m.keep_since { s.since } else { t } }
+
+/// Whether the clock's tick takes the drift scan: `tick_scan` rather than `land` or `tick_applying`.
+fn scans(m: Rules, s: State, t: u16) -> bool {
+    !(s.sync == .Applying && ready(m, s, t)) && (s.sync != .Applying || (!m.skip_applying && !ready(m, s, t)))
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        if m.stutters { out.push(.Stutter) }
+        if s.time > m.explore_until { return }
+        out.push(.HandEdit)
+        out.push(.DesignEdit)
+        out.push(.Sell)
+        for mode in [Mode.NoSync, Mode.All, Mode.Staged] { out.push(.SetMode { mode }) }
+        out.push(.Apply)
+        if !ticks(m, s) { return }
+        let t = s.time + 1
+        let first = first_of(m, s, t)
+        out.push(.Land { t })
+        out.push(.WaitApplying { t })
+        out.push(.ScanOff { t })
+        out.push(.ScanClean { t })
+        out.push(.ScanDrifted { t, first })
+        out.push(.ScanWrite { t, first })
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // The player edits a managed field on the Mirror's Node.
+            .HandEdit => {
+                if !(s.node_live && !s.hand) { return .None }
+                .Some(State { hand: true, ..s })
+            }
+            // The source region's design changes.
+            .DesignEdit => {
+                if s.behind { return .None }
+                .Some(State { behind: true, ..s })
+            }
+            // actions.ts `sell` on the Mirror's Node.
+            .Sell => {
+                if !s.node_live { return .None }
+                if m.sell_refused && s.sync == .Applying { return .None }
+                if s.sold >= m.max_runs { return .None }
+                .Some(State { node_live: false, hand: false, sold: s.sold + 1, ..s })
+            }
+            // mirror.ts `setSyncMode`: changes `iac.sync` only, in any Mirror state.
+            .SetMode { mode } => .Some(State { mode, ..s })
+            // mirror.ts `applyMirror` (via `applyRefusal`).
+            .Apply => {
+                if s.sync == .Applying || s.applies >= m.max_runs { return .None }
+                .Some(write(m, s, s.time))
+            }
+            // The clock moves, then mirror.ts `advanceMirrors` runs for the Mirror. An Applying
+            // Mirror that is ready lands (mirror.ts `land`): the plan overwrites the Node, or
+            // creates it when it is gone.
+            .Land { t } => {
+                if !ticks(m, s) || t != s.time + 1 { return .None }
+                if !(s.sync == .Applying && ready(m, s, t)) { return .None }
+                let created = s.created + (if s.node_live { 0 } else { 1 })
+                .Some(State { sync: .InSync, node_live: true, hand: false, created, time: t, ..s })
+            }
+            // `advanceMirrors` on an Applying Mirror that is not ready: the clock moves, nothing
+            // else (`tick_applying`).
+            .WaitApplying { t } => {
+                if !ticks(m, s) || t != s.time + 1 { return .None }
+                if !(s.sync == .Applying && !ready(m, s, t) && m.skip_applying) { return .None }
+                .Some(State { time: t, ..s })
+            }
+            // `advanceMirrors` drift scan, after the clock moved to `t` (`tick_scan`, `scan`): no
+            // sync mode, nothing to do.
+            .ScanOff { t } => {
+                if !ticks(m, s) || t != s.time + 1 || !scans(m, s, t) { return .None }
+                if s.mode != .NoSync { return .None }
+                .Some(State { time: t, ..s })
+            }
+            // Drift is gone: Drifted goes back to InSync.
+            .ScanClean { t } => {
+                if !ticks(m, s) || t != s.time + 1 || !scans(m, s, t) { return .None }
+                if !(s.mode != .NoSync && !drift(s)) { return .None }
+                let sync: Sync = if s.sync == .Drifted { .InSync } else { s.sync }
+                .Some(State { time: t, sync, ..s })
+            }
+            // Drift, not yet time: Drifted since the first tick that saw it.
+            .ScanDrifted { t, first } => {
+                if !ticks(m, s) || t != s.time + 1 || !scans(m, s, t) || first != first_of(m, s, t) { return .None }
+                if !(s.mode != .NoSync && drift(s)) { return .None }
+                if m.auto_wait && !(t < first + delay(m, s.mode)) { return .None }
+                .Some(State { time: t, sync: .Drifted, since: first, ..s })
+            }
+            // Drift, time is up: write.
+            .ScanWrite { t, first } => {
+                if !ticks(m, s) || t != s.time + 1 || !scans(m, s, t) || first != first_of(m, s, t) { return .None }
+                if !(s.mode != .NoSync && drift(s)) { return .None }
+                if s.applies >= m.max_runs { return .None }
+                if m.auto_wait && !(t >= first + delay(m, s.mode)) { return .None }
+                .Some(State { time: t, ..write(m, s, t) })
+            }
+            .Stutter => .Some(s)
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // Landing never creates a Node no Apply billed: every create `land` makes was paid for in
+        // `write`.
+        models.breaks(mut broken, s.created <= s.paid, "land_is_billed")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        let ticked = next.time > s.time
+        // An Applying Mirror leaves Applying only by landing, and only once `readyAt` has passed,
+        // whatever the sync mode and whatever drifted meanwhile.
+        if s.sync == .Applying && next.sync != .Applying && !(next.sync == .InSync && next.time >= s.ready_at) {
+            broken.push("applying_only_lands")
+        }
+        // ... and it lands on the first tick that reaches `readyAt`.
+        if s.sync == .Applying && next.time >= s.ready_at && ticked && next.sync == .Applying {
+            broken.push("applying_lands_when_ready")
+        }
+        // After a tick with a sync mode, drift never sits unnoticed in InSync.
+        if ticked && s.sync != .Applying && s.mode != .NoSync && drift(next) && !(next.sync == .Drifted || next.sync == .Applying) {
+            broken.push("tick_notices_drift")
+        }
+        // `since` stays put while the Mirror stays Drifted.
+        if s.sync == .Drifted && next.sync == .Drifted && next.since != s.since { broken.push("since_kept") }
+        // An automatic Apply waits `syncDelay(mode)` from the first tick that saw the drift.
+        if ticked && s.sync != .Applying && next.sync == .Applying && !(s.sync == .Drifted && next.time >= s.since + delay(m, s.mode)) {
+            broken.push("auto_apply_waits")
+        }
+    }
+}
+
+/// Strengthens the induction: every create needed a sell, the creates billed are the creates made
+/// plus one for a gone Node whose Mirror applies, an Apply is ready one refresh after it was
+/// written, `since` is a tick that has passed (before the Apply, while one runs), and only an
+/// Apply clears drift, so before the first one a Drifted Mirror still drifts and only Drifted has
+/// a `since`. The fields are unsigned, so the proof's `>= 0` bounds hold by their type.
+pub fn applying_is_billed(m: Rules, s: State) -> bool {
+    let gone: u8 = if s.node_live { 0 } else { 1 }
+    let gone_applying: u8 = if s.sync == .Applying && !s.node_live { 1 } else { 0 }
+    s.time <= m.max_time
+        && s.sold <= m.max_runs
+        && s.applies <= m.max_runs
+        && s.paid <= s.applies
+        && s.created + gone <= s.sold
+        && s.paid == s.created + gone_applying
+        && (s.sync != .Applying || (
+            s.applies >= 1 && s.time < s.ready_at
+                && s.ready_at >= m.refresh_wait && s.ready_at <= s.time + m.refresh_wait
+                && s.since + m.refresh_wait <= s.ready_at
+        ))
+        && (if s.applies == 0 { s.ready_at == 0 } else { s.ready_at >= m.refresh_wait })
+        && s.ready_at <= s.time + m.refresh_wait
+        && s.since <= s.time
+        && (s.sync != .Drifted || s.since >= 1)
+        && (!(s.since > 0 && s.sync != .Drifted) || s.applies >= 1)
+        && (!(s.applies == 0 && s.sync == .Drifted) || drift(s))
+}
+
+impl models.Inductive<State> for Rules {
+    fn inductive(m: Self, s: State) -> bool { applying_is_billed(m, s) }
+}
+
+/// Every state at this `time` with `since` up to `max_time`, `ready_at` up to `max_time` plus the
+/// refresh, and every count up to `max_runs`: one slice of the domain of the bounded check.
+pub fn domain(m: Rules, time: u16) -> Vec<State> {
+    let out: Vec<State> = []
+    let runs = m.max_runs
+    for sync in [Sync.InSync, Sync.Drifted, Sync.Applying] {
+        for since in 0..=m.max_time {
+            for ready_at in 0..=m.max_time + m.refresh_wait {
+                for mode in [Mode.NoSync, Mode.All, Mode.Staged] {
+                    for flags in 0u8..8 {
+                        for paid in 0..=runs {
+                            for created in 0..=runs {
+                                for sold in 0..=runs {
+                                    for applies in 0..=runs {
+                                        out.push(State {
+                                            sync, since, ready_at, time, mode, paid, created, sold, applies
+                                            node_live: flags & 1 != 0
+                                            hand: flags & 2 != 0
+                                            behind: flags & 4 != 0
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+@derive(Copy, Eq, Show)
+pub enum Pred {
+    /// Applying, and ready before the clock stops.
+    Lands
+    NotApplying
+}
+
+@derive(Copy, Eq)
+pub enum Law {
+    Tick
+}
+
+impl verify.Temporal<State, Act, Pred, Law> for Rules {
+    fn holds(m: Self, p: Pred, s: State) -> bool {
+        match p {
+            .Lands => s.sync == .Applying && s.ready_at <= m.max_time,
+            .NotApplying => s.sync != .Applying,
+        }
+    }
+
+    fn law(_m: Self, a: Act) -> Option<Law> {
+        match a {
+            .Land { .. } | .WaitApplying { .. } | .ScanOff { .. } | .ScanClean { .. } | .ScanDrifted { .. } | .ScanWrite { .. } => .Some(.Tick),
+            _ => .None,
+        }
+    }
+}
+
+/// packages/simulation/test/mirror-model.test.ts logs the player's moves and each tick under the
+/// name of the step it took, with its time, and the scan's `first` as unknown.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .HandEdit => .{ name: "hand_edit" }
+            .DesignEdit => .{ name: "design_edit" }
+            .Sell => .{ name: "sell" }
+            .SetMode { mode } => .{ name: "set_mode", args: [models.json_variant("$mode")] }
+            .Apply => .{ name: "apply" }
+            .Land { t } => .{ name: "land", args: [models.json_u64(t.to_u64())] }
+            .WaitApplying { t } => .{ name: "wait_applying", args: [models.json_u64(t.to_u64())] }
+            .ScanOff { t } => .{ name: "scan_off", args: [models.json_u64(t.to_u64())] }
+            .ScanClean { t } => .{ name: "scan_clean", args: [models.json_u64(t.to_u64())] }
+            .ScanDrifted { t, first } => .{ name: "scan_drifted", args: [models.json_u64(t.to_u64()), models.json_u64(first.to_u64())] }
+            .ScanWrite { t, first } => .{ name: "scan_write", args: [models.json_u64(t.to_u64()), models.json_u64(first.to_u64())] }
+            .Stutter => .{ name: "stutter", hidden: true }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("sync", models.json_variant("${s.sync}"))
+        out.push("since", models.json_u64(s.since.to_u64()))
+        out.push("ready_at", models.json_u64(s.ready_at.to_u64()))
+        out.push("time", models.json_u64(s.time.to_u64()))
+        out.push("mode", models.json_variant("${s.mode}"))
+        out.push("node_live", models.json_bool(s.node_live))
+        out.push("hand", models.json_bool(s.hand))
+        out.push("behind", models.json_bool(s.behind))
+        out.push("paid", models.json_int(s.paid))
+        out.push("created", models.json_int(s.created))
+        out.push("sold", models.json_int(s.sold))
+        out.push("applies", models.json_int(s.applies))
+        out.finish()
+    }
+}

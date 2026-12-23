@@ -1,0 +1,262 @@
+// A guided Sandbox objective that has an incident: sandbox.ts `advanceSandbox` and the browser
+// clock that calls it (apps/web/src/game/update/clock.ts `tick`). The player acts between ticks;
+// each tick runs `n` Simulation steps (0 to `maxStepsPerTick`), and then `advanceSandbox` runs
+// with the game from before those steps as `from`.
+//
+// `held` counts the time the objective's condition was met, in units of time; `fired` says the
+// objective's incident started (INCIDENT_AFTER_SIM_SECONDS = `after` units after `held` began).
+// With `survive`, an incident that ends while the objective is broken arms the incident again.
+// A step of the director (director.ts `advanceIncident`) counts a running incident down and may
+// end it at any step, which covers every incident length and the incidents it ends early
+// (`fixed`); an incident that the player answered (`remaining` 0, set by actions.ts `restart` and
+// action-kit.ts `endIncident`) ends in the next step. Sandboxes start no other incident
+// (`directIncidents` skips a Sandbox), so `forceIncident` starts one whenever none is running.
+//
+// What the objective's condition sees is a free choice of each tick (`met`), because a player
+// can break the design at any time, for example by restarting a lone server. With `breaks` false
+// the condition breaks only while an unanswered incident ran in the tick, which is what a player
+// who answers and leaves the design alone sees. The model follows one objective until it passes;
+// the next objective starts the same way from `held` 0. It leaves out the `users` change on
+// passing, and incidents that the player answers by shortening `remaining` without ending it.
+namespace models.sandbox_progress
+
+/// The `survive` re-arm rule. Now is the code since e5a231e2. Before88 is the rule before it,
+/// without the `answered` check on `from` (issue #88). Lenient never re-arms an answered
+/// incident, even when the objective breaks after the answer.
+@derive(Copy, Eq, Show)
+pub enum Rule {
+    Before88
+    Now
+    Lenient
+}
+
+/// The rules of the code. A bug model changes one. One unit is 5 s: the incident arms at 20 s, the
+/// audit objective holds 30 s, a tick runs 10 s.
+@derive(Copy)
+pub struct Rules {
+    pub rule: Rule = .Now
+    /// objective.incident.survive.
+    pub survive: bool = true
+    /// Whether the objective can break while no unanswered incident runs.
+    pub breaks: bool = true
+    /// INCIDENT_AFTER_SIM_SECONDS, objective.hold and the most steps one tick runs, in units of time.
+    pub after: u16 = 4
+    pub hold: u16 = 6
+    pub max_steps: u16 = 2
+    /// The step rules `broken_after_answer_rearms` and `run_out_broken_rearms`, which hold only with
+    /// `survive`. They are checked when this is set.
+    pub rearm_rules: bool = true
+    /// A run may stop taking steps at any state: liveness checks offer a `Stutter`
+    /// that changes nothing, so only fairness forces a step.
+    pub stutters: bool = false
+}
+
+/// The objective's incident: none, running, or answered (`remaining` <= 0 between ticks).
+@derive(Copy, Eq, Hash, Show)
+pub enum Incident {
+    Quiet
+    Running
+    Answered
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub passed: bool = false
+    pub held: u16 = 0
+    pub fired: bool = false
+    pub incident: Incident = .Quiet
+    /// Ghost: the last tick cleared `fired`.
+    pub rearmed: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Answer
+    /// `after` is the incident the director leaves after the `n` steps.
+    Tick { n: u16, met: bool, after: Incident }
+    Stutter
+}
+
+/// The incident after `n` steps of director.ts `advanceIncident`: an answered incident ends in the
+/// first step, and a running one may end at any step.
+fn director_allows(s: State, n: u16, after: Incident) -> bool {
+    if n == 0 { return after == s.incident }
+    match s.incident {
+        .Quiet => after == .Quiet,
+        .Answered => after == .Quiet,
+        .Running => after == .Running || after == .Quiet,
+    }
+}
+
+/// sandbox.ts `advanceSandbox(sandbox, progress, from, game, ledger, seconds)`: `s` holds
+/// `progress` and `from`'s incident, and `after` is `game`'s.
+fn advance(m: Rules, s: State, n: u16, met: bool, after: Incident) -> State {
+    if s.passed { return State { incident: after, rearmed: false, ..s } }
+    let held: u16 = if met { s.held + n } else { 0 }
+    let answered = s.incident == .Answered
+    let rearm = m.survive && after == .Quiet && match m.rule {
+        .Before88 => held == 0 || s.held == 0,
+        .Now => held == 0 || (s.held == 0 && !answered),
+        .Lenient => !answered && (held == 0 || s.held == 0),
+    }
+    let kept = s.fired && !rearm
+    // director.ts `forceIncident` starts the incident only when none is running.
+    let start = !kept && held >= m.after && after == .Quiet
+    let fired = kept || start
+    let incident: Incident = if start { .Running } else { after }
+    if held >= m.hold && fired {
+        State { passed: true, held: 0, fired: false, incident, rearmed: s.fired && rearm }
+    } else {
+        State { passed: false, held, fired, incident, rearmed: s.fired && rearm }
+    }
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, _s: State, mut out: Vec<Act>) {
+        out.push(.Answer)
+        for n in 0..=m.max_steps {
+            for met in [true, false] {
+                for after in [Incident.Quiet, Incident.Running, Incident.Answered] {
+                    out.push(.Tick { n, met, after })
+                }
+            }
+        }
+        if m.stutters { out.push(.Stutter) }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // Between ticks: actions.ts `restart` of the incident's target, `rollBackConfig`,
+            // `pinAndRedeploy`, action-kit.ts `endIncident`: the incident's `remaining` becomes 0.
+            .Answer => {
+                if s.incident != .Running { return .None }
+                .Some(State { incident: .Answered, rearmed: false, ..s })
+            }
+            // clock.ts `tick`: `n` steps of step.ts `step`, then `advanceSandbox` with `met`, what
+            // `objective.met` says of the game after the steps.
+            .Tick { n, met, after } => {
+                if !(met || m.breaks || s.incident == .Running) { return .None }
+                if !director_allows(s, n, after) { return .None }
+                .Some(advance(m, s, n, met, after))
+            }
+            .Stutter => .Some(s)
+        }
+    }
+
+    fn check(m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // Before it fires, the incident is not running, and `held` is under `after`.
+        models.breaks(mut broken, s.passed || s.fired || (s.incident == .Quiet && s.held < m.after), "quiet_until_fired")
+        // An objective that held for its hold has passed.
+        models.breaks(mut broken, s.passed || s.held < m.hold, "held_below_hold")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // An incident the player answered stays fired when the objective holds after the answer.
+        if !s.passed && s.incident == .Answered && (next.held > 0 || next.passed) && next.rearmed {
+            broken.push("answered_stays_fired")
+        }
+        if m.rearm_rules {
+            // An answered incident is armed again when the objective breaks after the answer, such
+            // as when the restart takes down the only server.
+            let broke_after_answer = !s.passed && s.incident == .Answered && next.incident == .Quiet && !next.passed && next.held == 0
+            if broke_after_answer && !next.rearmed { broken.push("broken_after_answer_rearms") }
+            // An incident that runs out while the objective is broken, at the tick before it ended
+            // or after, is armed again. Doing nothing while the incident breaks the objective is
+            // this case.
+            let ran_out = !s.passed && s.incident == .Running && next.incident == .Quiet && (s.held == 0 || (!next.passed && next.held == 0))
+            if ran_out && !next.rearmed { broken.push("run_out_broken_rearms") }
+        }
+        // An objective passes only after its incident fired in an earlier tick and stayed fired.
+        if !s.passed && next.passed && !(s.fired && !next.rearmed) { broken.push("passes_after_fire") }
+    }
+}
+
+/// The incident arms after its delay and the objective holds past it (every incident objective's
+/// hold is at least 30 s, INCIDENT_AFTER_SIM_SECONDS is 20 s), and a tick runs at most the time
+/// between them. A Sandbox has no perks, so its fastest clock is 10x, and `maxStepsPerTick(10)`
+/// is 100 steps of 0.1 s: 10 s, which is exactly the 30 s audit objective's room.
+pub fn bounds(m: Rules) -> bool {
+    m.after >= 1 && m.hold > m.after && m.max_steps >= 1 && m.max_steps <= m.hold - m.after
+}
+
+impl models.Inductive<State> for Rules {
+    /// `held` within its range `0..=hold + max_steps`, and the two invariants.
+    fn inductive(m: Self, s: State) -> bool {
+        let broken: Vec<verify.FailureId> = []
+        verify.Model.check(m, s, mut broken)
+        s.held <= m.hold + m.max_steps && broken.len() == 0
+    }
+}
+
+/// Every state whose `held` is in its range: the domain of the bounded check for one `m`.
+pub fn domain(m: Rules) -> Vec<State> {
+    let out: Vec<State> = []
+    for held in 0..=m.hold + m.max_steps {
+        for incident in [Incident.Quiet, Incident.Running, Incident.Answered] {
+            for passed in [false, true] {
+                for fired in [false, true] {
+                    for rearmed in [false, true] { out.push(State { passed, held, fired, incident, rearmed }) }
+                }
+            }
+        }
+    }
+    out
+}
+
+@derive(Copy, Eq, Show)
+pub enum Pred {
+    Passed
+}
+
+@derive(Copy, Eq)
+pub enum Law {
+    /// A tick that ran at least one step and met the objective.
+    Run
+    Answer
+}
+
+impl verify.Temporal<State, Act, Pred, Law> for Rules {
+    fn holds(_m: Self, _p: Pred, s: State) -> bool { s.passed }
+
+    fn law(_m: Self, a: Act) -> Option<Law> {
+        match a {
+            .Answer => .Some(.Answer),
+            .Tick { n, met, .. } => if n >= 1 && met { .Some(.Run) } else { .None },
+            .Stutter => .None,
+        }
+    }
+
+    fn law_bit(_m: Self, law: Law) -> u8 {
+        match law {
+            .Run => 0,
+            .Answer => 1,
+        }
+    }
+}
+
+/// Real Sandboxes in the browser's order with steps of STEP_SECONDS (0.1 s), so one unit is one
+/// step. The player's answer is logged, and each tick is logged with its steps and what
+/// `objective.met` said.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Answer => .{ name: "answer" }
+            .Tick { n, met, .. } => .{ name: "tick", args: [models.json_u64(n.to_u64()), models.json_bool(met)] }
+            .Stutter => .{ name: "stutter", hidden: true }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("passed", models.json_bool(s.passed))
+        out.push("held", models.json_u64(s.held.to_u64()))
+        out.push("fired", models.json_bool(s.fired))
+        out.push("incident", models.json_variant("${s.incident}"))
+        out.push("rearmed", models.json_bool(s.rearmed))
+        out.finish()
+    }
+}

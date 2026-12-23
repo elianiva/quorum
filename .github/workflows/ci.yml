@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 # Every check runs as its own job, so the five start together and the run ends when the slowest one
-# does instead of adding them up. Each job installs Rust, because `check`, `typecheck`, `test`, and
+# does instead of adding them up. Each job installs Blood, because `check`, `typecheck`, `test`, and
 # `build` first run the `content` task, which builds the generated catalog and solver.wasm.
 # `typecheck`, `test`, and `build` keep Turbo's cache between runs: a package whose inputs did not
 # change replays its last result instead of doing the work again.
@@ -31,10 +31,10 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: ./.github/actions/rust
+      - uses: ./.github/actions/blood
       - run: pnpm check
 
-  # semguard's rules read the source graph, so the job needs no Rust and no generated catalog.
+  # semguard's rules read the source graph, so the job needs no Blood and no generated catalog.
   guard:
     runs-on: ubuntu-latest
     steps:
@@ -64,7 +64,7 @@ jobs:
           restore-keys: |
             turbo-${{ runner.os }}-typecheck-
       - run: pnpm install --frozen-lockfile
-      - uses: ./.github/actions/rust
+      - uses: ./.github/actions/blood
       - run: pnpm typecheck
 
   test:
@@ -86,25 +86,11 @@ jobs:
           restore-keys: |
             turbo-${{ runner.os }}-test-
       - run: pnpm install --frozen-lockfile
-      - uses: ./.github/actions/rust
+      - uses: ./.github/actions/blood
+      # `pnpm test` also model-checks every machine in packages/verification.
       # The whole-game runs (`pnpm test:full`) take over a minute each, so they run by hand when
       # balance moves, not on every push.
       - run: pnpm test
-
-  # spock is a pinned devDependency (a native binary), so this job needs no Rust and no Java. Its
-  # proofs need z3.
-  verify:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: sudo apt-get install -y z3
-      - run: pnpm verify
 
   build:
     runs-on: ubuntu-latest
@@ -123,11 +109,11 @@ jobs:
           restore-keys: |
             turbo-${{ runner.os }}-build-
       - run: pnpm install --frozen-lockfile
-      - uses: ./.github/actions/rust
+      - uses: ./.github/actions/blood
       - run: pnpm build
 
   deploy:
-    needs: [check, guard, typecheck, test, verify, build]
+    needs: [check, guard, typecheck, test, build]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
@@ -157,7 +143,7 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: ./.github/actions/rust
+      - uses: ./.github/actions/blood
       # The generated catalog and solver.wasm are not committed, so the deploy builds them first.
       - run: pnpm exec turbo run content
       - run: pnpm exec alchemy deploy --stage prod --yes

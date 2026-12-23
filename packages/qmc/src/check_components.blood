@@ -1,0 +1,391 @@
+/// Rules for components, their settings, and the gates on those settings.
+namespace qmc
+
+/// The flags a component can carry.
+priv const COMPONENT_FLAGS: [str; 12] = [
+    "sized", "stack", "limiting", "cold-start", "tap", "mirror", "control", "fixed", "standby",
+    "global", "zone-spanning", "tls",
+]
+
+/// The names component entries may use, gathered once.
+priv struct Known {
+    ids: Vec<str>
+    builds: Vec<str>
+    docks: Vec<str>
+    research: Vec<str>
+    /// Every request and backend kind.
+    kinds: Vec<str>
+    request: Vec<str>
+    external: Vec<str>
+    /// The kinds some component accepts, and the ones some component sends.
+    accepted: Set<str> = Set.new()
+    sent: Set<str> = Set.new()
+}
+
+/// Components belong to declared groups, carry known flags that agree with each other, and pass
+/// kinds that someone can receive.
+pub fn check_components(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let _ = unique([c.id.clone() for c in catalog.components], "the component", mut sink)
+    let _ = unique([c.code.clone() for c in catalog.components], "the component code", mut sink)
+    let known = Known {
+        ids: [c.id.text.clone() for c in catalog.components],
+        builds: unique([g.key.clone() for g in catalog.build_groups], "the build group", mut sink),
+        docks: unique([g.key.clone() for g in catalog.dock_groups], "the dock group", mut sink),
+        research: [r.id.text.clone() for r in catalog.research],
+        kinds: texts(catalog.request_kinds),
+        request: texts(catalog.request_kinds),
+        external: texts(catalog.external_kinds),
+    }
+    known.kinds.append_move(texts(catalog.backend_kinds))
+    for g in catalog.dock_groups {
+        if g.family is .Some(family) && !known.builds.contains(family.text) {
+            sink.push(unknown("unknown-group", family, "build group", known.builds))
+        }
+    }
+    for kind in catalog.external_kinds {
+        if names_have(catalog.backend_kinds, kind.text) { continue }
+        sink.push(unknown("unknown-kind", kind, "backend kind", known.kinds))
+    }
+    for c in catalog.components {
+        for kind in catalog.kinds(c.accepts) { let _ = known.accepted.insert(kind.clone()) }
+        for kind in catalog.kinds(c.sends) { let _ = known.sent.insert(kind.clone()) }
+    }
+    for c in catalog.components {
+        check_component_names(c, known, mut sink)
+        check_flags(c, mut sink)
+        check_traffic(c, catalog, known, mut sink)
+        check_neighbors(c, catalog, mut sink)
+    }
+    sink
+}
+
+/// Reports a name that a list repeats.
+priv fn check_repeats(names: [Name], tail: str, mut sink: Sink) {
+    let seen: Map<str, Span> = Map.new()
+    for name in names {
+        let .Some(first) = seen.replace(name.text.clone(), name.span) else { continue }
+        sink.push(
+            Diagnostic.warning("duplicate", name.span, "`${name.text}` is $tail").note(first, "first here"),
+        )
+    }
+}
+
+/// The names that are in `known`. The others are reported as unknown.
+priv fn known_names(names: [Name], code: str, what: str, known: [str], mut sink: Sink) -> Vec<Name> {
+    let found: Vec<Name> = []
+    for name in names {
+        if is_one_of(name.text, known) {
+            found.push(name.clone())
+        } else {
+            sink.push(unknown(code, name, what, known))
+        }
+    }
+    found
+}
+
+priv fn check_component_names(c: Component, known: Known, mut sink: Sink) {
+    if !known.builds.contains(c.group.text) {
+        sink.push(unknown("unknown-group", c.group, "build group", known.builds))
+    }
+    if !known.docks.contains(c.dock.text) {
+        sink.push(unknown("unknown-group", c.dock, "dock group", known.docks))
+    }
+    if c.unlock is .Some(unlock) && !known.research.contains(unlock.text) {
+        sink.push(unknown("unknown-research", unlock, "research", known.research))
+    }
+    let inbound = known_names(c.inbound, "unknown-component", "component", known.ids, mut sink)
+    check_repeats(inbound, "listed twice in :inbound", mut sink)
+    let outbound = known_names(c.outbound, "unknown-component", "component", known.ids, mut sink)
+    check_repeats(outbound, "listed twice in :outbound", mut sink)
+    match c.latency.value {
+        .Num(n) => if n.unit.dimension() != .Time {
+            sink.push(
+                Diagnostic.error("unit", c.latency.span, "a latency is a time, found ${n.unit.dimension().name()}")
+                    .label("write it in ms"),
+            )
+        }
+        .Str(_) | .Ref(_) => sink.error("bad-value", c.latency.span, "a latency is a time or a constant")
+        .Const(_) => {}
+    }
+}
+
+priv fn check_flags(c: Component, mut sink: Sink) {
+    let flags = known_names(c.flags, "unknown-flag", "flag", COMPONENT_FLAGS, mut sink)
+    check_repeats(flags, "flagged twice", mut sink)
+    let sized = c.flags.find_index { flag => flag.text == "sized" }
+    let fixed = c.flags.find_index { flag => flag.text == "fixed" }
+    if sized is .Some(at) {
+        if c.capacity_span is .Some(span) {
+            clash(
+                c, c.flags[at].span, span,
+                "sized and a fixed capacity: its size would not change what it serves", mut sink,
+            )
+        }
+        if fixed is .Some(f) {
+            clash(
+                c, c.flags[f].span, c.flags[at].span, "fixed and sized: a fixed node cannot be resized", mut sink,
+            )
+        }
+    }
+    if fixed is .Some(f) && c.unlock is .Some(unlock) {
+        clash(
+            c, c.flags[f].span, unlock.span,
+            "fixed and unlocked by research: a fixed node is never bought", mut sink,
+        )
+    }
+}
+
+priv fn clash(c: Component, span: Span, other: Span, why: str, mut sink: Sink) {
+    sink.push(
+        Diagnostic.error("flag-clash", span, "`${c.id.text}` cannot be both $why")
+            .note(other, "this says otherwise"),
+    )
+}
+
+/// Every kind a component names exists and has somewhere to go.
+priv fn check_traffic(c: Component, catalog: Catalog, known: Known, mut sink: Sink) {
+    let id = c.id.text
+    check_kind_list(c.accepts, known, mut sink)
+    check_kind_list(c.sends, known, mut sink)
+    check_kind_list(c.fallback, known, mut sink)
+    let accepts = catalog.kinds(c.accepts)
+    for kind in catalog.kinds(c.fallback) {
+        if accepts.contains(kind) { continue }
+        sink.push(
+            Diagnostic.error(
+                "fallback-not-accepted", c.id.span, "`$id` falls back for `$kind`, which it never accepts",
+            )
+                .help("add `$kind` to :accepts, or remove it from :fallback"),
+        )
+    }
+    for kind in accepts {
+        if known.external.contains(kind) {
+            sink.push(
+                Diagnostic.error("external-accepted", c.id.span, "`$id` accepts `$kind`, which is external")
+                    .label("an external kind leaves the system"),
+            )
+        }
+        if known.kinds.contains(kind) && !known.sent.contains(kind) {
+            sink.push(
+                Diagnostic.error("nobody-sends", c.id.span, "`$id` accepts `$kind`, but no component sends it")
+                    .label("this path never carries traffic"),
+            )
+        }
+    }
+    for kind in catalog.kinds(c.sends) {
+        let lands = known.accepted.contains(kind) || known.external.contains(kind)
+        if lands || !known.kinds.contains(kind) { continue }
+        sink.push(
+            Diagnostic.error("nobody-accepts", c.id.span, "`$id` sends `$kind`, but no component accepts it")
+                .help("add `$kind` to a component's :accepts, or to :external in (kinds …)"),
+        )
+    }
+}
+
+priv fn check_kind_list(list: Option<KindList>, known: Known, mut sink: Sink) {
+    match list {
+        .Some(.Names(names)) => {
+            let found = known_names(names, "unknown-kind", "kind", known.kinds, mut sink)
+            check_repeats(found, "listed twice", mut sink)
+        }
+        .Some(.Requests { except }) => {
+            let _ = known_names(except, "unknown-kind", "request kind", known.request, mut sink)
+        }
+        .None => {}
+    }
+}
+
+/// A Link is written on both sides: each outbound component lists this one as inbound, and back.
+priv fn check_neighbors(c: Component, catalog: Catalog, mut sink: Sink) {
+    let id = c.id.text
+    for target in c.outbound {
+        let .Some(at) = catalog.find_component(target.text) else { continue }
+        let other = catalog.components[at]
+        if names_have(other.inbound, id) { continue }
+        let name = target.text
+        sink.push(
+            Diagnostic.error(
+                "inbound-mismatch", target.span,
+                "`$id` lists `$name` in :outbound, but `$name` does not list `$id` in :inbound",
+            )
+                .note(other.id.span, "this component's :inbound"),
+        )
+    }
+    for source in c.inbound {
+        let .Some(at) = catalog.find_component(source.text) else { continue }
+        let other = catalog.components[at]
+        if names_have(other.outbound, id) { continue }
+        let name = source.text
+        sink.push(
+            Diagnostic.error(
+                "outbound-mismatch", source.span,
+                "`$id` lists `$name` in :inbound, but `$name` does not list `$id` in :outbound",
+            )
+                .note(other.id.span, "this component's :outbound"),
+        )
+    }
+}
+
+/// Where a component is. When an id is declared twice, which is an error, the later one counts.
+pub fn Catalog.find_component(c: Catalog, id: str) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..c.components.len() { if c.components[i].id.text == id { found = .Some(i) } }
+    found
+}
+
+/// Gates name a real component and research, give each field one gate, lock something, and do
+/// not repeat the research the component already needs.
+pub fn check_gates(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let ids = [c.id.text.clone() for c in catalog.components]
+    let research = [r.id.text.clone() for r in catalog.research]
+    let seen: Map<str, Span> = Map.new()
+    for gate in catalog.gates {
+        let id = gate.component.text
+        let setting = "$id.${gate.field.text}"
+        let component = catalog.find_component(id)
+        if component.is_none() {
+            sink.push(unknown("unknown-component", gate.component, "component", ids))
+        } else {
+            check_gated_field(gate, catalog, mut sink)
+        }
+        if !research.contains(gate.research.text) {
+            sink.push(unknown("unknown-research", gate.research, "research", research))
+        }
+        if seen.replace(setting.clone(), gate.span) is .Some(first) {
+            sink.push(
+                Diagnostic.error("gate-twice", gate.field.span, "`$setting` has two gates")
+                    .label("second gate")
+                    .note(first, "first gate"),
+            )
+        }
+        if gate.open.locked && gate.open.values.is_empty() {
+            sink.error("dead-gate", gate.span, "the gate on `$setting` locks no value")
+        }
+        if gate.what is .Table(table) { check_gate_labels(gate, table, catalog, mut sink) }
+        let written: Vec<str> = []
+        for value in gate.open.values {
+            let text = ts(value, 0, 0)
+            if written.contains(text) { sink.error("duplicate", value.span, "$text appears twice in one gate") }
+            written.push(move text)
+        }
+        let .Some(at) = component else { continue }
+        if catalog.components[at].unlock is .Some(unlock) && unlock.text == gate.research.text {
+            sink.push(
+                Diagnostic.warning(
+                    "redundant-gate", gate.research.span,
+                    "`$id` already needs `${unlock.text}` to build, so this gate never refuses",
+                )
+                    .note(unlock.span, "the component's own unlock"),
+            )
+        }
+    }
+    sink
+}
+
+priv fn check_gated_field(gate: Gate, catalog: Catalog, mut sink: Sink) {
+    let id = gate.component.text
+    let field = gate.field.text
+    let help = "write the gate on the (field …) it locks"
+    let .Some(at) = catalog.states.find_index({ state => state.component.text == id }) else {
+        sink.push(
+            Diagnostic.error(
+                "unknown-field", gate.field.span, "`$id` declares no state, so `$field` has no field to gate",
+            )
+                .help(help),
+        )
+        return
+    }
+    let key = camel(field)
+    if catalog.states[at].fields.any({ f => camel(f.key.text) == key }) { return }
+    sink.push(
+        Diagnostic.error("unknown-field", gate.field.span, "`$id.$field` is not a field of the component's state")
+            .help(help),
+    )
+}
+
+/// Every value a gate names has a label in the gate's table.
+priv fn check_gate_labels(gate: Gate, table: Name, catalog: Catalog, mut sink: Sink) {
+    let at = catalog.defs.find_index { def => def.export == table.text }
+    let is_record = at is .Some(at) && catalog.defs[at].value.kind is .Record
+    if !is_record {
+        sink.push(
+            Diagnostic.error(
+                "unknown-table", table.span, "`${table.text}` is not a record def, so it cannot label a gate",
+            )
+                .label("not a table"),
+        )
+        return
+    }
+    let keys = texts(catalog.defs[at ?? 0].value.keys())
+    for value in gate.open.values {
+        if value.kind is .Str(id) && keys.contains(id) { continue }
+        sink.push(
+            Diagnostic.error(
+                "unlabeled-value", value.span,
+                "${ts(value, 0, 0)} is not a key of `${table.text}`, so the refusal has no name for it",
+            )
+                .help("its keys are ${std.text.join(keys, ", ")}"),
+        )
+    }
+}
+
+/// The name of the Schema const a field exports: its `:schema`, or its key when it has a type of
+/// its own.
+pub fn StateField.schema_name(f: StateField) -> str {
+    if f.schema is .Some(name) { name.text.clone() } else { pascal(camel(f.key.text)) }
+}
+
+/// The object that holds a component's fields.
+pub fn State.object_name(s: State) -> str { "${camel(s.component.text)}Fields" }
+
+/// A `(state …)` names a real Component, appears once per Component, and gives each field a key
+/// no other state uses. The fields share one `GameNode` struct, so a repeated key would silently
+/// replace the first one.
+pub fn check_states(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let states: Map<str, Span> = Map.new()
+    let fields: Map<str, Span> = Map.new()
+    let exported: Map<str, Span> = Map.new()
+    for def in catalog.defs { exported.insert(def.export.clone(), def.name.span) }
+    for state in catalog.states {
+        let id = state.component.text
+        if catalog.find_component(id).is_none() {
+            sink.error("unknown-component", state.component.span, "`$id` is not a component")
+        }
+        if states.replace(id.clone(), state.span) is .Some(first) {
+            sink.push(
+                Diagnostic.error("state-twice", state.span, "`$id` has two state forms")
+                    .label("second state")
+                    .note(first, "first state"),
+            )
+        } else {
+            claim_export(state.object_name(), state.span, mut exported, mut sink)
+        }
+        for field in state.fields {
+            let key = camel(field.key.text)
+            if fields.replace(key.clone(), field.key.span) is .Some(first) {
+                sink.push(
+                    Diagnostic.error("duplicate", field.key.span, "the field `$key` is declared twice")
+                        .label("second declaration")
+                        .note(first, "first declaration"),
+                )
+            }
+            if field.schema.is_some() || field.ty is .Enum(_) | .KeyOf(_) {
+                claim_export(field.schema_name(), field.span, mut exported, mut sink)
+            }
+            if field.values_name is .Some(name) {
+                claim_export(name.text.clone(), field.span, mut exported, mut sink)
+            }
+        }
+    }
+    sink
+}
+
+priv fn claim_export(move name: str, span: Span, mut exported: Map<str, Span>, mut sink: Sink) {
+    let .Some(first) = exported.replace(name.clone(), span) else { return }
+    sink.push(
+        Diagnostic.error("duplicate", span, "`$name` is already declared").note(first, "first declared here"),
+    )
+}

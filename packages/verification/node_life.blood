@@ -1,0 +1,281 @@
+// One Node's `life` (life.ts) and `service` (node-service-machine.ts), moved by the writers
+// in actions.ts, director.ts, runway.ts, lookups.ts `restarted` and step.ts `advanceNode`.
+// `left` is the seconds a Restarting Node still has to wait; `wait` is the longest, 2 in the finite
+// models and up to a bound in the bounded check.
+namespace models.node_life
+
+@derive(Copy, Eq, Show)
+pub enum Guard {
+    /// The code (isDown).
+    Down
+    NotStopped
+    NoGuard
+}
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    pub wait: u8 = 2
+    /// Down is the code; NotStopped and NoGuard remove the guard.
+    pub resize_guard: Guard = .Down
+    /// A run may stop taking steps at any state: liveness checks offer a `Stutter`
+    /// that changes nothing, so only fairness forces a step.
+    pub stutters: bool = false
+    /// Liveness checks offer `Calm`, which guesses that the Node never fails again from here on.
+    /// It is the ghost bit for `eventually(always(!fails_again))`.
+    pub calms: bool = false
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Life {
+    Running
+    Restarting
+    Warming
+    Stopped
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Service {
+    InService
+    Draining
+    Shut
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Last {
+    Start
+    DirectorFails
+    YouRestart
+    TimePasses
+    RestartEnds
+    WarmUpEnds
+    CashRunsOut
+    YouDrain
+    DrainEnds
+    YouResize
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub life: Life = .Running
+    pub left: u8 = 0
+    pub service: Service = .InService
+    pub last: Last = .Start
+    /// The ghost bit of `Rules.calms`: no step fails the Node again.
+    pub calm: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Fail
+    PlayerRestart
+    Wait
+    Recover
+    WarmUp
+    RunwayShut
+    Drain
+    DrainDone
+    Resize
+    Stutter
+    Calm
+}
+
+/// lookups.ts `restarted`: the Node restarts, and a Shut Node comes back in service.
+fn restarted(m: Rules, s: State, why: Last) -> State {
+    let service: Service = if s.service == .Shut { .InService } else { s.service }
+    State { life: .Restarting, left: m.wait, service, last: why, ..s }
+}
+
+/// A step that fails the Node again, rather than repeating the failure it is already in.
+pub fn fails_again(s: State, next: State) -> bool { next.last == .DirectorFails && next != s }
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        out.push(.Fail)
+        out.push(.PlayerRestart)
+        out.push(.Wait)
+        out.push(.Recover)
+        out.push(.WarmUp)
+        out.push(.RunwayShut)
+        out.push(.Drain)
+        out.push(.DrainDone)
+        out.push(.Resize)
+        if m.stutters { out.push(.Stutter) }
+        if m.calms && !s.calm { out.push(.Calm) }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // director.ts 1123-1136, step.ts 590.
+            .Fail => {
+                let next = restarted(m, s, .DirectorFails)
+                if s.calm && fails_again(s, next) { return .None }
+                .Some(next)
+            }
+            // actions.ts 1207.
+            .PlayerRestart => {
+                if s.life == .Restarting || s.life == .Stopped { return .None }
+                .Some(restarted(m, s, .YouRestart))
+            }
+            // step.ts `advanceNode`: the wait counts down, then the Node warms up and runs.
+            .Wait => {
+                if !(s.life == .Restarting && s.left > 0) { return .None }
+                .Some(State { left: s.left - 1, last: .TimePasses, ..s })
+            }
+            .Recover => {
+                if !(s.life == .Restarting && s.left == 0) { return .None }
+                .Some(State { life: .Warming, last: .RestartEnds, ..s })
+            }
+            .WarmUp => {
+                if s.life != .Warming { return .None }
+                .Some(State { life: .Running, last: .WarmUpEnds, ..s })
+            }
+            // runway.ts `shutdownNode`.
+            .RunwayShut => {
+                if s.service == .Shut { return .None }
+                .Some(State { service: .Shut, life: .Stopped, left: 0, last: .CashRunsOut, ..s })
+            }
+            // actions.ts `drain` and step.ts `DrainFinished`.
+            .Drain => {
+                if !(s.service == .InService && s.life != .Restarting && s.life != .Stopped) { return .None }
+                .Some(State { service: .Draining, last: .YouDrain, ..s })
+            }
+            .DrainDone => {
+                if s.service != .Draining { return .None }
+                .Some(State { service: .InService, last: .DrainEnds, ..s })
+            }
+            // actions.ts `resize` on a Doc, Wide-column or Log Node, and setQuorum, setLogReplicas:
+            // `life: warming(0)` when the Node is not Stopped.
+            .Resize => {
+                let allowed = match m.resize_guard {
+                    .NotStopped => s.life != .Stopped,
+                    .Down => s.life != .Stopped && s.life != .Restarting,
+                    .NoGuard => true,
+                }
+                if !allowed { return .None }
+                .Some(State { life: .Warming, left: 0, last: .YouResize, ..s })
+            }
+            .Stutter => .Some(s)
+            .Calm => .Some(State { calm: true, ..s })
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // A Shut Node is Stopped: it serves nothing and bills nothing.
+        models.breaks(mut broken, s.service != .Shut || s.life == .Stopped, "shut_is_stopped")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // A Node that is down comes back only when its wait is over.
+        if s.life == .Restarting && s.left > 0 && !(next.life == .Restarting || next.service == .Shut) {
+            broken.push("no_early_recovery")
+        }
+    }
+}
+
+/// Strengthens the induction: the wait is within `wait` and only a Restarting Node has one, the start
+/// is the first state only, and Stopped is Shut.
+pub fn consistent(m: Rules, s: State) -> bool {
+    s.left <= m.wait
+        && (s.life == .Restarting || s.left == 0)
+        && (s.last != .Start || (s.life == .Running && s.service == .InService))
+        && ((s.life == .Stopped) == (s.service == .Shut))
+}
+
+impl models.Inductive<State> for Rules {
+    fn inductive(m: Self, s: State) -> bool { (s.service != .Shut || s.life == .Stopped) && consistent(m, s) }
+}
+
+/// Every state whose `left` is at most `m.wait`: the domain of the bounded check.
+pub fn domain(m: Rules) -> Vec<State> {
+    let out: Vec<State> = []
+    let lives = [Life.Running, Life.Restarting, Life.Warming, Life.Stopped]
+    let services = [Service.InService, Service.Draining, Service.Shut]
+    let lasts = [
+        Last.Start, Last.DirectorFails, Last.YouRestart, Last.TimePasses, Last.RestartEnds,
+        Last.WarmUpEnds, Last.CashRunsOut, Last.YouDrain, Last.DrainEnds, Last.YouResize,
+    ]
+    for life in lives {
+        for left in 0..=m.wait {
+            for service in services {
+                for last in lasts { out.push(State { life, left, service, last }) }
+            }
+        }
+    }
+    out
+}
+
+@derive(Copy, Eq, Show)
+pub enum Pred {
+    /// Restarting, after the Node stopped failing again.
+    CalmRestarting
+    NotRestarting
+}
+
+@derive(Copy, Eq)
+pub enum Law {
+    Wait
+    Recover
+}
+
+impl verify.Temporal<State, Act, Pred, Law> for Rules {
+    fn holds(_m: Self, p: Pred, s: State) -> bool {
+        match p {
+            .CalmRestarting => s.calm && s.life == .Restarting,
+            .NotRestarting => s.life != .Restarting,
+        }
+    }
+
+    fn law(_m: Self, a: Act) -> Option<Law> {
+        match a {
+            .Wait => .Some(.Wait),
+            .Recover => .Some(.Recover),
+            _ => .None,
+        }
+    }
+
+    fn law_bit(_m: Self, law: Law) -> u8 {
+        match law {
+            .Wait => 0,
+            .Recover => 1,
+        }
+    }
+}
+
+/// What test/node-life-model.test.ts plays on a Document Store (a Node that rebalances): the
+/// player's `restart` (player_restart), `drain` and `resize` are logged, and each one-second
+/// `step` is a line without an action. `life`, `service` and `left` (the whole seconds a
+/// Restarting Node still waits; the code's restart wait is 2 seconds) are observed. Inside a
+/// `step`, the wait counts down and may end in the same Step, so `wait` is not logged, nor are a
+/// failure, a runway shutdown and the end of a drain. Recovering and warming up are the step of a
+/// line, so they never come between the player's moves.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Fail => .{ name: "fail", hidden: true }
+            .PlayerRestart => .{ name: "player_restart" }
+            .Wait => .{ name: "wait", hidden: true }
+            .Recover => .{ name: "recover" }
+            .WarmUp => .{ name: "warm_up" }
+            .RunwayShut => .{ name: "runway_shut", hidden: true }
+            .Drain => .{ name: "drain" }
+            .DrainDone => .{ name: "drain_done", hidden: true }
+            .Resize => .{ name: "resize" }
+            .Stutter => .{ name: "stutter", hidden: true }
+            .Calm => .{ name: "calm", hidden: true }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("life", models.json_variant("${s.life}"))
+        out.push("left", models.json_int(s.left))
+        out.push("service", models.json_variant("${s.service}"))
+        out.push("last", models.json_variant("${s.last}"))
+        out.finish()
+    }
+}

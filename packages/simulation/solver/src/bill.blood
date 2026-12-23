@@ -1,0 +1,217 @@
+//! What the Design costs, by line, by kind, and by Service.
+namespace solver.egress
+
+pub const CROSS_ZONE: u64 = 1
+pub const CROSS_REGION: u64 = 2
+
+namespace solver
+
+const KB_PER_GB: f64 = 1000000.0
+const TOKENS_PER_THOUSAND: f64 = 1000.0
+const BILLED_BOTH_WAYS: f64 = 2.0
+
+@derive(Copy)
+pub struct Bill {
+    pub egress: f64
+    pub retrieval: f64
+    pub third_party: f64
+    pub requests: f64
+    pub total: f64
+}
+
+fn mean_service_of(t: Tree, slot: u64) -> f64 {
+    let rates = t.pass.arriving[slot]
+    let model = t.pass.models[slot]
+    let order = t.pass.order[slot]
+    let spent: f64 = 0.0
+    let rate: f64 = 0.0
+    for index in 0..order.len {
+        let kind = order.at(index)
+        if bit_set(model.service_mask, kind) && rates[kind] > 0.0 {
+            spent += rates[kind] * (model.service_fixed[kind] + model.service_variable[kind])
+            rate += rates[kind]
+        }
+    }
+    let cold = model.tail_p * model.tail_ms
+    if rate > 0.0 { spent / rate + cold } else { cold }
+}
+
+fn egress_of(t: Tree, rows: [NodeRow]) -> f64 {
+    let game = t.board.game
+    let design = t.board.design
+    let egress: f64 = 0.0
+    for slot in 0..rows.len() {
+        let node = t.board.nodes[slot]
+        let rates = t.pass.arriving[slot]
+        if node.type_code == solver.component.SERVER {
+            let bytes: f64 = match t.pass.models[slot].resources.network_kbps {
+                .Some(gauge) => gauge.used
+                .None => 0.0
+            }
+            let r2_share: f64 = 0.0
+            if game.has(solver.research.EGRESS_OPTIMIZATION) && rows[slot].inbound > 0.0 {
+                for edge in design.outs.of(slot) {
+                    let child = t.board.nodes[design.target(edge)]
+                    if child.type_code == solver.component.STORAGE && child.r2 { r2_share = (rates[solver.kind.UPLOAD] + rates[solver.kind.MEDIA]) / rows[slot].inbound }
+                }
+            }
+            egress += ((bytes * (1.0 - r2_share)) / KB_PER_GB) * EGRESS_ORIGIN
+        }
+        if node.type_code == solver.component.CDN && !node.down {
+            for kind in 0..NR { egress += ((rates[kind] * cdn_hit(game, node, kind) * PROFILE_PAYLOAD_KB[kind]) / KB_PER_GB) * EGRESS_CDN }
+        }
+    }
+    for edge in t.pass.link_order {
+        let place = design.edges[edge].egress
+        if place != 0 {
+            let kinds = t.pass.link_kinds[edge]
+            for index in 0..kinds.len {
+                let kind = kinds.at(index)
+                let kb: f64 = if kind >= NR { BACKEND_KB } else { PROFILE_PAYLOAD_KB[kind] }
+                let gb = (t.pass.links[edge][kind] * kb) / KB_PER_GB
+                egress += if place == solver.egress.CROSS_REGION { gb * EGRESS_CROSS_REGION } else { gb * EGRESS_CROSS_ZONE * BILLED_BOTH_WAYS }
+            }
+        }
+    }
+    if game.spread_regions > 1.0 {
+        for slot in 0..rows.len() {
+            let node = t.board.nodes[slot]
+            if node.type_code == solver.component.WIDE && node.spread && !node.down {
+                egress += ((split_work(t.pass.arriving[slot]).writes * (game.spread_regions - 1.0) * SPREAD_REPLICATION_KB) / KB_PER_GB) * EGRESS_CROSS_REGION
+            }
+        }
+    }
+    egress * (game.cost_index * game.egress_factor)
+}
+
+/// The bill for one second. `checkouts` is the rate of purchases that succeed.
+pub fn bill_of(t: Tree, rows: [NodeRow], checkouts: f64) -> Bill {
+    let game = t.board.game
+    let cost_index = game.cost_index
+    let egress: f64 = if game.stage >= 2.0 { egress_of(t, rows) } else { 0.0 }
+    let retrieval: f64 = 0.0
+    let usage_fees: f64 = 0.0
+    let requests: f64 = 0.0
+    let box_burn: f64 = 0.0
+    let second_provider = false
+    for slot in 0..rows.len() {
+        let node = t.board.nodes[slot]
+        let type_code = node.type_code
+        let rates = t.pass.arriving[slot]
+        box_burn += node.burn
+        if type_code == solver.component.PSP && node.second_provider { second_provider = true }
+        if node.down { continue }
+        if type_code == solver.component.STORAGE && node.retrieval > 0.0 {
+            retrieval += ((rates[solver.kind.BLOB_GET] * PROFILE_PAYLOAD_KB[solver.kind.MEDIA]) / KB_PER_GB) * node.retrieval * cost_index
+        }
+        let completed = rows[slot].inbound - rows[slot].dropped
+        if completed <= 0.0 { continue }
+        if type_code == solver.component.WAREHOUSE {
+            usage_fees += completed * SCAN_PRICE
+        } else if type_code == solver.component.LLM {
+            usage_fees += ((completed * TOKENS_PER_PROMPT) / TOKENS_PER_THOUSAND) * LLM_PRICE
+        } else if type_code == solver.component.MSGP {
+            usage_fees += completed * MSGP_PRICE
+        } else if type_code == solver.component.GW {
+            requests += completed * t.pass.gateway_kept * GATEWAY_PRICE
+        } else if type_code == solver.component.FN {
+            requests += completed * (SERVERLESS_REQUEST_PRICE + SERVERLESS_GB_SECOND * SERVERLESS_MEMORY_GB * (mean_service_of(t, slot) / MS_PER_SECOND)) * cost_index
+        } else if type_code == solver.component.EDGE {
+            requests += completed * EDGE_REQUEST_PRICE * cost_index
+        } else if type_code == solver.component.STORAGE {
+            requests += (rates[solver.kind.BLOB_GET] * node.store_get + rates[solver.kind.BLOB_PUT] * node.store_put) * cost_index
+        } else if type_code == solver.component.QUEUE {
+            requests += completed * QUEUE_MESSAGE_PRICE * cost_index
+        }
+    }
+    let third_party: f64 = 0.0
+    if checkouts > 0.0 {
+        third_party = checkouts * (KIND_VALUE[solver.kind.BUY] * game.value[solver.kind.BUY] * PSP_RATE + PSP_FIXED) * (if second_provider { SECOND_PROVIDER_FEE } else { 1.0 })
+    }
+    if usage_fees > 0.0 { third_party = third_party + usage_fees * cost_index }
+    let total = (if third_party > 0.0 { box_burn + third_party } else { box_burn }) + game.salaries + egress + retrieval + requests
+    Bill { egress, retrieval, third_party, requests, total }
+}
+
+@derive(Copy)
+struct ServiceRow {
+    kinds: Order = Order {}
+    rate: f64 = 0.0
+    served: f64 = 0.0
+    satisfied: f64 = 0.0
+    latency: f64 = 0.0
+    p99: f64 = 0.0
+}
+
+@derive(Copy)
+struct ServiceCost {
+    service: u64
+    burn: f64
+}
+
+/// Writes what each kind and each Service costs, and how each Service does.
+fn put_costs(mut w: Vec<f64>, game: Game, kinds: [KindRow; 17], demand: f64, burn: f64) {
+    let services: Vec<ServiceRow> = Vec.filled(game.service_count, ServiceRow {})
+    let costs: Vec<ServiceCost> = []
+    let per_kind = Keyed {}
+    for kind in 0..NR {
+        let row = kinds[kind]
+        if row.rate <= 0.0 || !PROFILE_SCORED[kind] { continue }
+        let service = game.kind_service[kind]
+        let served = row.rate * row.success
+        if service < services.len() {
+            services[service].kinds.push(kind)
+            services[service].rate += row.rate
+            services[service].served += served
+            services[service].satisfied += row.rate * row.apdex
+            services[service].latency += served * row.mean
+            services[service].p99 = if services[service].p99.is_nan() || row.p99.is_nan() { std.f64.NAN } else { services[service].p99.max(row.p99) }
+        }
+        if demand > 0.0 && burn > 0.0 {
+            let kind_burn = burn * (row.rate / demand)
+            if served > 0.0 { per_kind.add(kind, kind_burn / served) }
+            let at = costs.find_index({ each => each.service == service }) ?? costs.len()
+            if at == costs.len() { costs.push(ServiceCost { service, burn: 0.0 }) }
+            costs[at].burn += kind_burn
+        }
+    }
+    put_keyed(mut w, per_kind.keys, per_kind.values)
+    put_index(mut w, costs.len())
+    for cost in costs {
+        put(mut w, if cost.service == NOTHING { -1.0 } else { cost.service.to_f64() })
+        put(mut w, cost.burn)
+    }
+    put_index(mut w, services.len())
+    for row in services {
+        put_index(mut w, row.kinds.len)
+        for index in 0..row.kinds.len { put_index(mut w, row.kinds.at(index)) }
+        put(mut w, row.rate)
+        put(mut w, row.served)
+        put(mut w, row.satisfied)
+        put(mut w, row.latency)
+        put(mut w, row.p99)
+    }
+}
+
+/// How fast the team ships, weighed by the traffic of each server.
+fn velocity_of(t: Tree, rows: [NodeRow]) -> f64 {
+    let servers: f64 = 0.0
+    let traffic: f64 = 0.0
+    for slot in 0..rows.len() {
+        if t.board.nodes[slot].type_code == solver.component.SERVER {
+            servers += 1.0
+            traffic += rows[slot].inbound
+        }
+    }
+    if servers == 0.0 { return 1.0 }
+    let verification: f64 = if t.board.game.has(solver.research.FORMAL_VERIFICATION) { FORMAL_VERIFICATION_VELOCITY } else { 1.0 }
+    let velocity: f64 = 0.0
+    for slot in 0..rows.len() {
+        let node = t.board.nodes[slot]
+        if node.type_code == solver.component.SERVER {
+            let weight: f64 = if traffic > 0.0 { rows[slot].inbound / traffic } else { 1.0 / servers }
+            velocity += weight * LANGUAGE_VELOCITY[RUNTIME_LANGUAGE[node.runtime]] * verification * FRAMEWORK_VELOCITY[node.framework] * RUNTIME_VELOCITY[node.runtime]
+        }
+    }
+    velocity
+}

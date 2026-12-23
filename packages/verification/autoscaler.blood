@@ -1,0 +1,256 @@
+// One Server's `scaler` (packages/simulation/src/autoscaler-machine.ts: Steady | Scaling {
+// pending, readyIn }) and the copies it runs, against an autoscaling group in a real cloud.
+//
+// Each `tick` is one `step` (step.ts `advanceNode`, then `scale`). A Scaling Node counts its
+// readyIn down whether it is up or not, and at 0 adds `pending` to `replicas` and goes Steady
+// (Ready). A Steady Node with an Autoscaler that is up, not in its cool-down, and not down itself
+// reads `scaleStateOf` (scaling.ts): demand = min(max, max(min, raw)), where `raw` is the copies
+// the load wants; above `replicas` it starts Scaling with pending = demand - replicas, readyIn =
+// VM_REACTION_SECONDS, and sets `scaledAt`; when the load falls (which needs raw < replicas) and
+// replicas > min, it drops one copy at once. The cool-down is SCALE_COOLDOWN_SECONDS from
+// `scaledAt`. The solver serves with `replicas` (solver.ts row `replicas`); lookups.ts `copiesOf`
+// = replicas + pending is what the Node pays for. `setAutoscaler` (components/autoscaler.rule.ts)
+// takes a min of 1 to 16, a max of 4, 8, 16 or none (0), and refuses a min above a max; it and
+// `scale` both run scaling.ts `withinMax`, which stops the copies above the max, booting ones
+// first (a Scaling Node with no room left goes Steady). actions.ts
+// `restart` puts an up Node down for a few seconds; an instance incident (director.ts) stops it
+// for good.
+//
+// `raw` is the tick's argument `want`, since the model has no load; `wake` says whether a restart
+// ends in this tick. Copied constants in `code`, with 10-second ticks: VM_REACTION_SECONDS = 180
+// (18 ticks), SCALE_COOLDOWN_SECONDS = 30 (3 ticks), SCALE_MAXIMA = [4, 8, 16, 0], a min of 1 to
+// 16. With no max, `want` stops at `cap` = 16. `small` has smaller numbers for the liveness check.
+// Selling the Node drops its scaler with it, and a resize of a sized Node restarts it like
+// `restart`; neither is a step here.
+namespace models.autoscaler
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    pub cap: u8 = 16
+    pub top_min: u8 = 16
+    /// The maxes `setAutoscaler` takes, one bit per value: 0 (none), 4, 8 and 16.
+    pub maxes: u32 = 0x1_0111
+    pub ready: u8 = 18
+    pub cool: u8 = 3
+    /// A Scaling Node takes no new scaling decision until its copies land.
+    pub boot_guard: bool = true
+    /// Landing clears `pending` (Ready goes Steady).
+    pub land_guard: bool = true
+    /// Demand is capped at the max.
+    pub cap_guard: bool = true
+    /// The solver serves with `replicas` only.
+    pub serve_guard: bool = true
+    /// A Scaling Node counts down even while it is down.
+    pub down_guard: bool = true
+    /// scaling.ts `withinMax` stops the copies above a lowered max.
+    pub max_cap: bool = true
+    /// A run may stop in any state. Only the liveness checks need these steps.
+    pub stutters: bool = false
+}
+
+/// Small numbers for the liveness check: maxes 0, 2 and 3.
+pub const SMALL: Rules = Rules { cap: 4, top_min: 2, maxes: 0b1101, ready: 2, cool: 2, stutters: true }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Scaler { Steady, Scaling }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub scaler: Scaler = .Steady
+    pub replicas: u8 = 1
+    pub pending: u8 = 0
+    pub ready_in: u8 = 0
+    pub cool: u8 = 0
+    pub down: bool = false
+    /// Down for good (Life Stopped, from an instance incident in director.ts); no restart ends it.
+    pub stopped: bool = false
+    pub min_copies: u8
+    pub max_copies: u8
+    pub serving: u8 = 1
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Stop
+    /// `decide` picks the decision branch for a Scaling Node when `boot_guard` is off.
+    Tick { want: u8, wake: bool, decide: bool }
+    SetScaler { lo: u8, hi: u8 }
+    Restart
+    Stutter
+}
+
+priv fn is_max(m: Rules, value: u8) -> bool { value <= 16 && m.maxes & (1u32 << value) != 0 }
+
+priv fn demand(m: Rules, min_copies: u8, max_copies: u8, want: u8) -> u8 {
+    let floor = std.num.max(want, min_copies)
+    if m.cap_guard && max_copies > 0 && floor > max_copies { max_copies } else { floor }
+}
+
+priv fn with_serving(m: Rules, s: State) -> State {
+    State { serving: if m.serve_guard { s.replicas } else { s.replicas + s.pending }, ..s }
+}
+
+/// scaling.ts `withinMax`.
+priv fn capped(m: Rules, s: State) -> State {
+    if !m.max_cap || s.max_copies == 0 || s.replicas + s.pending <= s.max_copies { return s }
+    let replicas = std.num.min(s.replicas, s.max_copies)
+    let room = std.num.min(s.pending, s.max_copies - replicas)
+    if s.scaler == .Scaling && room > 0 {
+        with_serving(m, State { replicas, pending: room, ..s })
+    } else {
+        with_serving(m, State { replicas, pending: 0, ready_in: 0, scaler: .Steady, ..s })
+    }
+}
+
+/// step.ts `scale`: the Scaling branch, which returns before any new decision.
+priv fn boot(m: Rules, s: State, down: bool, cool: u8) -> State {
+    if !m.down_guard && down { return State { down, cool, ..s } }
+    if s.ready_in > 1 { return State { down, cool, ready_in: s.ready_in - 1, ..s } }
+    if m.land_guard {
+        return with_serving(m, State { down, cool, scaler: .Steady, replicas: s.replicas + s.pending, pending: 0, ready_in: 0, ..s })
+    }
+    with_serving(m, State { down, cool, scaler: .Steady, replicas: std.num.min(m.cap, s.replicas + s.pending), ready_in: 0, ..s })
+}
+
+/// step.ts `scale`: a Steady Node, or (without `boot_guard`) a Scaling one, decides.
+priv fn decide(m: Rules, s: State, want: u8, down: bool, cool: u8) -> State {
+    let wanted = demand(m, s.min_copies, s.max_copies, want)
+    if down || s.cool > 0 { return State { down, cool, ..s } }
+    if wanted > s.replicas {
+        let pending = if s.scaler == .Scaling { std.num.min(m.cap, s.pending + wanted - s.replicas) } else { wanted - s.replicas }
+        return with_serving(m, State { down, cool: m.cool - 1, scaler: .Scaling, pending, ready_in: m.ready, ..s })
+    }
+    if want < s.replicas && s.replicas > s.min_copies && s.scaler == .Steady {
+        return with_serving(m, State { down, cool: m.cool - 1, replicas: s.replicas - 1, ..s })
+    }
+    State { down, cool, ..s }
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(m: Self, mut out: Vec<State>) {
+        for min_copies in 1..=m.top_min {
+            for max_copies in 0..=16u8 {
+                if is_max(m, max_copies) && (max_copies == 0 || min_copies <= max_copies) {
+                    out.push(State { min_copies, max_copies })
+                }
+            }
+        }
+    }
+
+    fn actions(m: Self, _s: State, mut out: Vec<Act>) {
+        out.push(.Stop)
+        for want in 1..=m.cap {
+            for wake in [false, true] {
+                out.push(.Tick { want, wake, decide: false })
+                if !m.boot_guard { out.push(.Tick { want, wake, decide: true }) }
+            }
+        }
+        for lo in 1..=m.top_min {
+            for hi in 0..=16u8 {
+                if is_max(m, hi) { out.push(.SetScaler { lo, hi }) }
+            }
+        }
+        out.push(.Restart)
+        if m.stutters { out.push(.Stutter) }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // director.ts: an instance incident stops the Node for good.
+            .Stop => if s.stopped { .None } else { .Some(State { down: true, stopped: true, ..s }) }
+            // step.ts `step`: a restart may end, the cool-down runs, and the Node scales.
+            .Tick { want, wake, decide: decides } => {
+                let down = s.down && !(wake && !s.stopped)
+                let cool = if s.cool > 0 { s.cool - 1 } else { 0 }
+                let c = capped(m, s)
+                if c.scaler == .Scaling {
+                    if decides { return .Some(decide(m, c, want, down, cool)) }
+                    return .Some(boot(m, c, down, cool))
+                }
+                if decides { return .None }
+                .Some(decide(m, c, want, down, cool))
+            }
+            // components/autoscaler.rule.ts `setAutoscaler` with `minCopies` and `maxCopies`.
+            .SetScaler { lo, hi } => {
+                if hi != 0 && lo > hi { return .None }
+                .Some(capped(m, State { min_copies: lo, max_copies: hi, ..s }))
+            }
+            // actions.ts `restart`: refused while the Node is down.
+            .Restart => if s.down { .None } else { .Some(State { down: true, ..s }) }
+            .Stutter => .Some(s)
+        }
+    }
+
+    fn check(m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // Copies still booting take no traffic: the Node serves with its ready copies.
+        models.breaks(mut broken, s.serving == s.replicas, "booting_not_serving")
+        // A Steady Node has nothing booting, so `copiesOf` never counts a landed copy twice.
+        let steady = s.scaler == .Steady
+        models.breaks(mut broken, steady == (s.pending == 0) && (!steady || s.ready_in == 0), "steady_has_nothing_pending")
+        // An autoscaling group never runs more than its max size, even after the max is lowered.
+        models.breaks(mut broken, s.max_copies == 0 || s.replicas + s.pending <= s.max_copies, "within_max")
+        // The declared range of every field is checked on every state.
+        let ranges = s.replicas >= 1 && s.replicas <= m.cap && s.pending <= m.cap && s.ready_in <= m.ready
+            && s.cool <= m.cool && s.min_copies >= 1 && s.min_copies <= m.top_min && s.max_copies <= m.cap
+            && s.serving <= m.cap
+        models.breaks(mut broken, ranges, "State.ranges")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // While copies boot, nothing launches more on top: landing moves them from pending to
+        // ready, and only a lowered max takes some away.
+        if s.scaler == .Scaling && next.replicas + next.pending > s.replicas + s.pending { broken.push("booting_keeps_copies") }
+    }
+}
+
+@derive(Copy)
+pub enum Pred { Scaling, Steady }
+
+@derive(Copy, Eq)
+pub enum Law { Tick }
+
+/// A launch ends: a Scaling Node becomes Steady (`lands`), as long as time runs.
+impl verify.Temporal<State, Act, Pred, Law> for Rules {
+    fn holds(_m: Self, p: Pred, s: State) -> bool {
+        match p {
+            .Scaling => s.scaler == .Scaling
+            .Steady => s.scaler == .Steady
+        }
+    }
+
+    fn law(_m: Self, a: Act) -> Option<Law> {
+        if a is .Tick { .. } { .Some(.Tick) } else { .None }
+    }
+}
+
+/// Every step is logged: `tick` with its `want` and `wake` unknown (null), `set_scaler` and
+/// `restart`. `serving` is left out when the solver gives the same capacity either way.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Stop => .{ name: "stop" }
+            .Tick { want, wake, .. } => .{ name: "tick", args: [models.json_int(want), models.json_bool(wake)] }
+            .SetScaler { lo, hi } => .{ name: "set_scaler", args: [models.json_int(lo), models.json_int(hi)] }
+            .Restart => .{ name: "restart" }
+            .Stutter => .{ name: "stutter", hidden: true }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("scaler", models.json_str(if s.scaler == .Steady { "Steady" } else { "Scaling" }))
+        out.push("replicas", models.json_int(s.replicas))
+        out.push("pending", models.json_int(s.pending))
+        out.push("ready_in", models.json_int(s.ready_in))
+        out.push("cool", models.json_int(s.cool))
+        out.push("down", models.json_bool(s.down))
+        out.push("stopped", models.json_bool(s.stopped))
+        out.push("min_copies", models.json_int(s.min_copies))
+        out.push("max_copies", models.json_int(s.max_copies))
+        out.push("serving", models.json_int(s.serving))
+        out.finish()
+    }
+}

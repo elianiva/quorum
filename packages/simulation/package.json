@@ -12,7 +12,7 @@
   },
   "scripts": {
     "typecheck": "tsrs --noEmit -p tsconfig.json && tsrs --noEmit -p tsconfig.hosts.json && effect-tsgo diagnostics --strict --project tsconfig.json",
-    "content": "cargo run --quiet --release --manifest-path ../qmc/Cargo.toml -- build content src/generated --solver solver/src/catalog.rs && solver/build.sh",
+    "content": "../qmc/run.sh build content src/generated --solver solver/src/catalog.blood && solver/build.sh",
     "test": "vitest run",
     "test:full": "FULL_TESTS=1 vitest run",
     "test:engines": "vitest run --config vitest.engines.config.ts && node engines/workerd.mjs"
@@ -22,6 +22,7 @@
     "effect": "4.2.0"
   },
   "devDependencies": {
+    "@quorum/verification": "workspace:*",
     "@vitest/browser-playwright": "5.1.2",
     "esbuild": "0.28.2",
     "fast-check": "4.11.0",

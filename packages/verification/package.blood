@@ -1,0 +1,7 @@
+Package {
+    name: "models"
+    entry: "models.root"
+    caps: []
+    ffi: Ffi { symbols: ["trace_*"] }
+    deps: [Dep { name: "verify", source: .Blood }]
+}

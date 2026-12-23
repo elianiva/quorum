@@ -1,0 +1,331 @@
+// A Database's standby and its Read Replica through a primary failing, failover, promotion and
+// the old primary coming back, next to what real PostgreSQL or MySQL replication does.
+//
+// The code: actions.ts `setStandby`, `failOver` (and `failOverZone`, which calls it for each
+// standby in the zone) and `setZone` (moving a serving Node restarts it); replica.rule.ts `setSync`
+// and `promoteReplica`; `connect` and `disconnect` of the Database-to-replica Link; director.ts
+// `startIncident` (a Zone outage takes the Node down, and charges PROMOTE_DATA_LOSS when it has an
+// asynchronous standby: the standby takes over after `failoverSeconds`); step.ts brings a downed
+// Node back. The game draws a primary and its standby as one Node, so a standby has no life of
+// its own; a promoted replica becomes the Database and the old primary becomes a replica.
+//
+// Observed: `up` (the Database serves), its `standby` and `sync` (standbySync), whether a
+// Database `linked` into the replica, the replica's `replica_sync` and `replica_up`, the standby
+// fields the replica Node still carries from a time it was the Database, `leaders` (Database
+// Nodes), `reverse` (a Link from the replica to the Database, as a promotion leaves), `losses`
+// (times game.data shrank by PROMOTE_DATA_LOSS), and `replica_writes` (the solver sends the
+// replica `q-write`). Ghosts: what the standby and the replica hold (`Copy`),
+// whether the primary will come back by promoting its standby (`auto`), the losses of the current
+// outage, and which step ran (`event`).
+namespace models.replication
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// `failOver` refuses a serving Node.
+    pub down_guard: bool = true
+    /// `promoteReplica` turns the old primary into a replica.
+    pub demote: bool = true
+    /// `startIncident` charges an asynchronous standby's lag when the primary dies.
+    pub crash_rpo: bool = true
+    /// ... and charges nothing for a synchronous standby.
+    pub sync_safe: bool = true
+    /// `failOver` and `promoteReplica` charge nothing when the crash already charged the standby's
+    /// lag (director.ts `crashCharged`).
+    pub charge_once: bool = true
+    /// `setStandby` refuses a change while the Node is down.
+    pub freeze_standby: bool = true
+    /// `setSync` refuses a change while the Database it copies is down.
+    pub freeze_sync: bool = true
+    /// `promoteReplica` refuses a replica nothing links into.
+    pub promote_linked: bool = true
+    /// `promoteReplica` refuses a replica that is down.
+    pub promote_live: bool = true
+    /// `linkRefusalOf` refuses a Database-to-replica Link while the Database is down.
+    pub link_live: bool = true
+    /// The most losses a finite check explores: a state past it is checked but has no step.
+    pub max_losses: u8 = 3
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Copy {
+    Empty
+    Lagging
+    Full
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Event {
+    Settings
+    Crash
+    Move
+    FailOver
+    AutoFailOver
+    Return
+    Promote
+    ReplicaDown
+    ReplicaBack
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub up: bool = true
+    pub standby: bool = false
+    pub sync: bool = true
+    pub linked: bool = true
+    pub reverse: bool = false
+    pub replica_sync: bool = false
+    pub replica_up: bool = true
+    pub replica_standby: bool = false
+    pub replica_standby_sync: bool = true
+    pub leaders: u8 = 1
+    pub losses: u8 = 0
+    pub replica_writes: bool = false
+    pub standby_copy: Copy = .Empty
+    pub replica_copy: Copy = .Lagging
+    pub auto: bool = false
+    pub outage: u8 = 0
+    pub event: Event = .Settings
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    SetStandby { on: bool, sync: bool }
+    SetSync { on: bool }
+    Link
+    Unlink
+    Crash
+    MoveZone
+    FailOver
+    Recover
+    Promote
+    CrashReplica
+    RecoverReplica
+}
+
+fn copy_of(on: bool, sync: bool) -> Copy {
+    if !on { .Empty } else if sync { .Full } else { .Lagging }
+}
+
+/// What the standby and the replica hold after a step. While the primary serves, a synchronous
+/// copy has every acknowledged write and an asynchronous one lags. Once it is down nothing new
+/// reaches them, so a setting changed then does not change what they hold, and a standby or a
+/// Link added then holds nothing.
+fn settled(s: State, before: State) -> State {
+    let standby_copy = if s.up { copy_of(s.standby, s.sync) } else if s.standby { before.standby_copy } else { Copy.Empty }
+    let replica_copy = if !s.linked { Copy.Empty } else if s.up { copy_of(true, s.replica_sync) } else { before.replica_copy }
+    State { standby_copy, replica_copy, ..s }
+}
+
+/// Whether the finite check explores `s`.
+pub fn bounded(m: Rules, s: State) -> bool { s.losses <= m.max_losses }
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        if !bounded(m, s) { return }
+        out.push(.SetStandby { on: true, sync: true })
+        out.push(.SetStandby { on: true, sync: false })
+        out.push(.SetStandby { on: false, sync: true })
+        out.push(.SetStandby { on: false, sync: false })
+        out.push(.SetSync { on: true })
+        out.push(.SetSync { on: false })
+        out.push(.Link)
+        out.push(.Unlink)
+        out.push(.Crash)
+        out.push(.MoveZone)
+        out.push(.FailOver)
+        out.push(.Recover)
+        out.push(.Promote)
+        out.push(.CrashReplica)
+        out.push(.RecoverReplica)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // actions.ts `setStandby`: any Database may keep a standby once Multiple zones is
+            // researched. While the Node is down its standby holds what it copied, so a change is
+            // refused.
+            .SetStandby { on, sync } => {
+                if m.freeze_standby && !s.up { return .None }
+                .Some(settled(State { standby: on, sync, event: .Settings, ..s }, s))
+            }
+            // replica.rule.ts `setSync`: a replica turns synchronous only while a Database links
+            // into it, and keeps its setting while that Database is down.
+            .SetSync { on } => {
+                if on && !s.linked { return .None }
+                if m.freeze_sync && s.linked && !s.up { return .None }
+                .Some(settled(State { replica_sync: on, event: .Settings, ..s }, s))
+            }
+            // `connect(database, replica)`: the Link that ships the write log.
+            .Link => {
+                if s.linked { return .None }
+                if m.link_live && !s.up { return .None }
+                .Some(settled(State { linked: true, event: .Settings, ..s }, s))
+            }
+            // `disconnect(database, replica)`.
+            .Unlink => {
+                if !s.linked { return .None }
+                .Some(settled(State { linked: false, event: .Settings, ..s }, s))
+            }
+            // director.ts `startIncident` 'zone' over the primary's zone. A Node with a standby
+            // comes back after `failoverSeconds`, as its standby; an asynchronous one is charged its
+            // lag here.
+            .Crash => {
+                if !s.up { return .None }
+                let charged = m.crash_rpo && s.standby && (!s.sync || !m.sync_safe)
+                let loss: u8 = if charged { 1 } else { 0 }
+                .Some(settled(State { up: false, auto: s.standby, losses: s.losses + loss, outage: loss, event: .Crash, ..s }, s))
+            }
+            // actions.ts `setZone` on the serving Database restarts it: a planned move, no standby
+            // taking over, nothing charged.
+            .MoveZone => {
+                if !s.up { return .None }
+                .Some(settled(State { up: false, auto: false, outage: 0, event: .Move, ..s }, s))
+            }
+            // actions.ts `failOver`: the standby takes over at once in another zone, charged its
+            // lag if it is asynchronous, and the Node keeps no standby.
+            .FailOver => {
+                if !s.standby { return .None }
+                if m.down_guard && s.up { return .None }
+                let charged = m.charge_once && !s.up && s.outage >= 1
+                let loss: u8 = if !s.sync && !charged { 1 } else { 0 }
+                let before: u8 = if s.up { 0 } else { s.outage }
+                .Some(settled(State { up: true, standby: false, auto: false, losses: s.losses + loss, outage: before + loss, event: .FailOver, ..s }, s))
+            }
+            // step.ts: the Node's downtime runs out. With a standby at the crash this is the
+            // standby taking over; without one it is the old primary returning with its own disk.
+            .Recover => {
+                if s.up { return .None }
+                let event: Event = if s.auto { .AutoFailOver } else { .Return }
+                .Some(settled(State { up: true, auto: false, event, ..s }, s))
+            }
+            // replica.rule.ts `promoteReplica`: it needs exactly one Database, a Database linked
+            // into the replica, and the replica serving. The replica becomes the Database (Warming,
+            // so serving), charged PROMOTE_DATA_LOSS unless it is synchronous, and the old primary
+            // becomes a replica, with its life as it was. The Links stay as they are, so the one
+            // that shipped the log now runs from the replica to the Database, and a Link from the
+            // old replica to the old primary, left by an earlier promotion, now ships the log again.
+            .Promote => {
+                if s.leaders != 1 { return .None }
+                if m.promote_linked && !s.linked { return .None }
+                if m.promote_live && !s.replica_up { return .None }
+                let charged = m.charge_once && !s.up && s.outage >= 1
+                let loss: u8 = if s.replica_sync || charged { 0 } else { 1 }
+                let before: u8 = if s.up { 0 } else { s.outage }
+                if m.demote {
+                    return .Some(settled(State {
+                        up: true
+                        standby: s.replica_standby
+                        sync: s.replica_standby_sync
+                        replica_up: s.up
+                        replica_standby: s.standby
+                        replica_standby_sync: s.sync
+                        replica_sync: false
+                        linked: s.reverse
+                        reverse: s.linked
+                        auto: false
+                        losses: s.losses + loss
+                        outage: before + loss
+                        event: .Promote
+                        ..s
+                    }, s))
+                }
+                .Some(settled(State { leaders: 2, losses: s.losses + loss, outage: before + loss, event: .Promote, ..s }, s))
+            }
+            // director.ts `startIncident` 'zone' over the replica's zone, or `setZone` on it.
+            .CrashReplica => {
+                if !s.replica_up { return .None }
+                .Some(settled(State { replica_up: false, event: .ReplicaDown, ..s }, s))
+            }
+            // step.ts: the replica (or an old primary that is now one) comes back.
+            .RecoverReplica => {
+                if s.replica_up { return .None }
+                .Some(settled(State { replica_up: true, event: .ReplicaBack, ..s }, s))
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // Single leader: after any failover or promotion exactly one Node takes writes, and an old
+        // primary that comes back follows the new one (fenced), so no split brain.
+        models.breaks(mut broken, s.leaders == 1, "one_leader")
+        // A Read Replica serves reads only.
+        models.breaks(mut broken, !s.replica_writes, "replica_takes_no_writes")
+        // One failure loses one lag window: only one copy replaces the primary.
+        models.breaks(mut broken, s.outage <= 1, "loss_at_most_once")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // Writes are lost only where a lagging copy replaces the primary: a crash that hands over
+        // to an asynchronous standby, a failover, or a promotion. A serving primary that is
+        // reconfigured or moved loses nothing (a planned switchover waits for the standby to
+        // catch up).
+        if s.up && next.event != .Promote && next.event != .Crash && next.losses != s.losses { broken.push("serving_loses_nothing") }
+        // A synchronous standby holds every acknowledged write, so the primary dying loses none.
+        if next.event == .Crash && s.standby && s.sync && next.losses != s.losses { broken.push("sync_crash_loses_nothing") }
+        // An asynchronous standby that takes over by itself loses the writes in its lag (RPO > 0).
+        if next.event == .AutoFailOver && s.standby_copy == .Lagging && next.outage < 1 { broken.push("async_failover_loses_lag") }
+        // A standby can take over only with the data it copied while the primary was alive.
+        if next.event == .FailOver && s.standby_copy == .Empty { broken.push("standby_promote_has_copy") }
+        // A promotion loses what the promoted copy lacked: nothing from a copy that was
+        // synchronous when the primary died, the lag from one that was not (charged by this step
+        // or by the crash), whatever the setting says now.
+        let lost = next.losses > s.losses
+        let promoted = next.event == .Promote || next.event == .FailOver
+        let copy = if next.event == .Promote { s.replica_copy } else { s.standby_copy }
+        if promoted && !((copy != .Full || !lost) && (copy != .Lagging || next.outage >= 1)) { broken.push("promotion_loses_its_lag") }
+        // The part of that rule `promoteReplica` decides: a Database links into the replica.
+        if next.event == .Promote && !s.linked { broken.push("promote_needs_link") }
+        // A replica that is down cannot be promoted.
+        if next.event == .Promote && !s.replica_up { broken.push("promote_needs_live_replica") }
+        // A replica can be promoted only when it follows the primary.
+        if next.event == .Promote && s.replica_copy == .Empty { broken.push("replica_promote_has_copy") }
+    }
+}
+
+/// test/replication-model.test.ts logs every action above but the two returns, with what the code
+/// shows after it; each `step` of the game is a line without an action, and the returns it causes
+/// are hidden.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .SetStandby { on, sync } => .{ name: "set_standby", args: [models.json_bool(on), models.json_bool(sync)] }
+            .SetSync { on } => .{ name: "set_sync", args: [models.json_bool(on)] }
+            .Link => .{ name: "link" }
+            .Unlink => .{ name: "unlink" }
+            .Crash => .{ name: "crash" }
+            .MoveZone => .{ name: "move_zone" }
+            .FailOver => .{ name: "fail_over" }
+            .Recover => .{ name: "recover", hidden: true }
+            .Promote => .{ name: "promote" }
+            .CrashReplica => .{ name: "crash_replica" }
+            .RecoverReplica => .{ name: "recover_replica", hidden: true }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("up", models.json_bool(s.up))
+        out.push("standby", models.json_bool(s.standby))
+        out.push("sync", models.json_bool(s.sync))
+        out.push("linked", models.json_bool(s.linked))
+        out.push("reverse", models.json_bool(s.reverse))
+        out.push("replica_sync", models.json_bool(s.replica_sync))
+        out.push("replica_up", models.json_bool(s.replica_up))
+        out.push("replica_standby", models.json_bool(s.replica_standby))
+        out.push("replica_standby_sync", models.json_bool(s.replica_standby_sync))
+        out.push("leaders", models.json_int(s.leaders))
+        out.push("losses", models.json_int(s.losses))
+        out.push("replica_writes", models.json_bool(s.replica_writes))
+        out.push("standby_copy", models.json_variant("${s.standby_copy}"))
+        out.push("replica_copy", models.json_variant("${s.replica_copy}"))
+        out.push("auto", models.json_bool(s.auto))
+        out.push("outage", models.json_int(s.outage))
+        out.push("event", models.json_variant("${s.event}"))
+        out.finish()
+    }
+}

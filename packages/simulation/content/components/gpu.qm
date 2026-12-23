@@ -34,18 +34,18 @@
     :schema  GpuBatch))
 
 (table gpu-types
-  :key         id
-  :export-rust
-  :ids         gpu-type-ids
+  :key           id
+  :export-solver
+  :ids           gpu-type-ids
   [id    name    burn  tokens  gb]
   [t4    "T4"    0.53     200  16]
   [a100  "A100"   1.8     900  80]
   [h100  "H100"   3.3   2_000  80])
 
 (table gpu-models
-  :key         id
-  :export-rust
-  :ids         gpu-model-ids
+  :key           id
+  :export-solver
+  :ids           gpu-model-ids
   [id      name           gb  speed  value]
   [small   "Small (3B)"    6      2    0.6]
   [medium  "Medium (7B)"  14      1      1]
@@ -56,16 +56,16 @@
   (first-token-ms 300))
 
 (table gpu-precisions
-  :key         id
-  :export-rust
-  :ids         gpu-precision-ids
+  :key           id
+  :export-solver
+  :ids           gpu-precision-ids
   [id    name    speed  value  memory]
   [fp16  "FP16"      1      1       1]
   [int8  "INT8"      2   0.99     0.5]
   [int4  "INT4"      3   0.97    0.25])
 
 (table gpu-batches
-  :export-rust
+  :export-solver
   [batch  gain  ttft   int4]
   [    1     1      0     1]
   [    8   1.6    700  0.75]

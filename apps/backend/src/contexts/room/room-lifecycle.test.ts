@@ -1,16 +1,16 @@
 // Drives a Room's lifecycle through room.ts (`openRoom`, `join`, `leave`, `resting`, `expired`,
 // `advance`, `startVote`, `ballot`, `restoreRoom`) and the machine's own `step` (Revived), with
-// random moves, and checks each run against `code` in apps/web/verification/room_lifecycle.spock.
-// The test plays the RoomObject around them: it counts the one socket (`fetch` refuses an Ended
-// Room or a gone one), and a `wake` drops it. One seat, as in the model. `now` is the wall clock
-// at W0 or W1, more than ROOM_IDLE_MS apart. `steps`, `revivals` and `rests` count the moves the
-// code accepted, and `vote` is the model's flag: true from the first vote opened until it passes.
-// A run ends when the Room is gone. Each move is also tried from every state the run reaches, and
-// the code's answer is compared with the model's guard for it.
+// random moves, and checks each run against packages/verification/room_lifecycle.blood. The test
+// plays the RoomObject around them: it counts the one socket (`fetch` refuses an Ended Room or a
+// gone one), and a `wake` drops it. One seat, as in the model. `now` is the wall clock at W0 or W1,
+// more than ROOM_IDLE_MS apart. `steps`, `revivals` and `rests` count the moves the code accepted,
+// and `vote` is the model's flag: true from the first vote opened until it passes. A run ends when
+// the Room is gone. Each move is also tried from every state the run reaches, and the code's answer
+// is compared with the model's guard for it.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import { newGame } from '@quorum/simulation/company'
-import { seeded, traceRefusal, type TraceLine } from '../../../test/spock.ts'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 import { RoomLifecycleEvent, step as stepLifecycle } from './room-lifecycle-machine.ts'
 import {
   advance,
@@ -162,7 +162,7 @@ const codeStep = (world: World, move: Move): Readonly<{ world: World; action: st
   }
 }
 
-// room_lifecycle.spock's guards, without its bounds, for the moves the pure code decides.
+// room_lifecycle.blood's guards, without its bounds, for the moves the pure code decides.
 const modelAllows = (world: World, move: Move): boolean => {
   const tag = world.state.lifecycle._tag
   const seats = world.state.seats.length
@@ -188,7 +188,7 @@ const modelAllows = (world: World, move: Move): boolean => {
 
 const CHECKED: ReadonlyArray<Move> = ['hello', 'expire', 'step', 'start_vote', 'revive']
 
-test('the Room lifecycle follows room_lifecycle.spock through random moves', () => {
+test('the Room lifecycle follows room_lifecycle.blood through random moves', () => {
   const seen = new Set<string>()
   const disagreements = new Set<string>()
   for (let seed = 1; seed <= 80; seed += 1) {
@@ -247,7 +247,7 @@ test('the Room lifecycle follows room_lifecycle.spock through random moves', () 
         lines.push({ action: 'clear', state: observed(world) })
       }
     }
-    expect(traceRefusal('room_lifecycle.spock', 'code', lines), `seed ${seed}`).toBeNull()
+    expect(traceRefusal('room_lifecycle', lines), `seed ${seed}`).toBeNull()
   }
   expect([...seen].sort()).toEqual(
     [...MOVES.filter((move) => move !== 'hello'), 'join', 'rejoin'].sort(),

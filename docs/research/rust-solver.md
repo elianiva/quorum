@@ -3,7 +3,8 @@
 This note was written while the Solver in `packages/simulation/solver` was research. The TypeScript harnesses it names
 (`forward.ts`, `challenges.ts`, `trajectory.ts`, and the others) compared the solver with
 the TypeScript solve, and were deleted with that solve. The game's test suites now check
-the solver.
+the solver. The Solver is written in Blood today ([ADR 0036](../adr/0036-blood-builds-the-solver-qmc-and-the-models.md)) and
+keeps this data layout; the Rust file and crate names below are the ones the note was written for.
 
 Before writing more Rust I read what the ecosystem currently recommends for a numeric
 solver compiled to `wasm32-unknown-unknown`. This note records the sources, what they

@@ -1,0 +1,323 @@
+// The data move machine (packages/simulation/src/data-move-machine.ts: Idle | Building | Copying;
+// events Queued, Built, Finished) as `Game.reshard.phase` and `Game.engineChange.phase` use it,
+// and what a Node's sale, drain or shutdown does to a move.
+// work.ts `queueReshard` and `queueTopology` send Queued and `queueEngineChange` sends Queued; each
+// also puts one `move` item on the backlog (`reshard`, `engine`). `moved` sends Built when that
+// item completes, `cancelItem` on an unassigned item deletes it and sends Finished, and
+// `finishReshard` / `finishEngineChange` (end of the work step) send Finished once Copying is over.
+// A move finishes only while no Database it writes is Shut (`finishReshard` and
+// `finishEngineChange` wait), and `sell` of a move's target drops its item and sends Finished.
+// An assigned (Held) cancel and the copy deadline `until` are outside this model: a Copying move
+// may finish at any time. Two databases n1, n2: the engine change rewrites `dbEngine` and the
+// reshard rewrites `topology` on every database (of the group), and `shards` only on the target.
+// A reshard and an engine change may overlap: they are separate fields, and the design document
+// does not forbid it. An engine change rewrites every Database by design ("it copies every copy
+// at once"). The model treats every Node as a Database of the group.
+namespace models.data_move
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// The Databases, n1, n2 and so on.
+    pub nodes: u8 = 2
+    /// Both queue functions refuse while the phase is not Idle or an item is queued.
+    pub single_guard: bool = true
+    /// A move does not finish while a Node is Shut.
+    pub shut_guard: bool = true
+    /// Selling a move's target cancels the move.
+    pub sell_guard: bool = true
+    /// A run may stop in any state. Only the liveness checks need these steps.
+    pub stutters: bool = false
+}
+
+const NO_NODE: u8 = 255
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase { Idle, Building, Copying }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Event { Queued, Built, Finished }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Service { InService, Draining, Shut }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub rphase: Phase = .Idle
+    /// The reshard's target, or NO_NODE.
+    pub rnode: u8 = 255
+    pub ritems: u8 = 0
+    pub ephase: Phase = .Idle
+    pub enode: u8 = 255
+    pub eitems: u8 = 0
+    /// The Nodes still on the board, one bit each.
+    pub present: u8
+    pub service: [Service; 4] = [.InService, .InService, .InService, .InService]
+    /// The Nodes the last finished move wrote, one bit each.
+    pub applied: u8 = 0
+    pub orphan: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    QueueReshard { n: u8 }
+    QueueEngine { n: u8 }
+    BuiltReshard
+    BuiltEngine
+    CancelReshard
+    CancelEngine
+    FinishReshard
+    FinishEngine
+    Sell { n: u8 }
+    Drain { n: u8 }
+    DrainDone { n: u8 }
+    Shut { n: u8 }
+    Revive { n: u8 }
+    Stutter
+}
+
+/// data-move-machine.ts `step`: an event with no transition leaves the phase as it is.
+priv fn moved(p: Phase, e: Event) -> Phase {
+    match (p, e) {
+        (.Idle, .Queued) => .Building
+        (.Building, .Built) => .Copying
+        (.Building, .Finished) => .Idle
+        (.Copying, .Finished) => .Idle
+        _ => p
+    }
+}
+
+priv fn bit(n: u8) -> u8 { 1u8 << n }
+priv fn present(s: State, n: u8) -> bool { s.present & bit(n) != 0 }
+priv fn service(s: State, n: u8) -> Service { s.service[n.to_u64()] }
+
+priv fn with_service(s: State, n: u8, to: Service) -> State {
+    let service = s.service
+    service[n.to_u64()] = to
+    State { service, applied: 0, ..s }
+}
+
+/// Whether a move's target was sold.
+priv fn sold(s: State, target: u8) -> bool { target != NO_NODE && !present(s, target) }
+
+/// Strengthens the induction: a move under way aims at a Node that is still there.
+priv fn target_present(s: State) -> bool {
+    (s.rphase == .Idle || (s.rnode != NO_NODE && present(s, s.rnode)))
+        && (s.ephase == .Idle || (s.enode != NO_NODE && present(s, s.enode)))
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(m: Self, mut out: Vec<State>) { out.push(State { present: bit(m.nodes) - 1 }) }
+
+    fn actions(m: Self, _s: State, mut out: Vec<Act>) {
+        out.push(.BuiltReshard)
+        out.push(.BuiltEngine)
+        out.push(.CancelReshard)
+        out.push(.CancelEngine)
+        out.push(.FinishReshard)
+        out.push(.FinishEngine)
+        for n in 0..m.nodes {
+            out.push(.QueueReshard { n })
+            out.push(.QueueEngine { n })
+            out.push(.Sell { n })
+            out.push(.Drain { n })
+            out.push(.DrainDone { n })
+            out.push(.Shut { n })
+            out.push(.Revive { n })
+        }
+        if m.stutters { out.push(.Stutter) }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        // The Nodes a finishing move writes are not Shut.
+        let none_shut = true
+        for n in 0..m.nodes {
+            if present(s, n) && service(s, n) == .Shut { none_shut = false }
+        }
+        match a {
+            // work.ts `queueReshard`, `queueTopology`: the target is a Database that exists. It may
+            // be Draining or Shut; the code does not look. It does not look at `engineChange` either.
+            .QueueReshard { n } => {
+                if !present(s, n) || s.ritems >= 2 { return .None }
+                if m.single_guard && (s.rphase != .Idle || s.ritems != 0) { return .None }
+                .Some(State { rphase: moved(s.rphase, .Queued), rnode: n, ritems: s.ritems + 1, applied: 0, ..s })
+            }
+            // work.ts `queueEngineChange`.
+            .QueueEngine { n } => {
+                if !present(s, n) || s.eitems >= 2 { return .None }
+                if m.single_guard && (s.ephase != .Idle || s.eitems != 0) { return .None }
+                .Some(State { ephase: moved(s.ephase, .Queued), enode: n, eitems: s.eitems + 1, applied: 0, ..s })
+            }
+            // work.ts `moved`: the `reshard` item completes (`Idle` leaves the game as it was).
+            .BuiltReshard => {
+                if s.ritems == 0 { return .None }
+                .Some(State { ritems: s.ritems - 1, rphase: moved(s.rphase, .Built), applied: 0, ..s })
+            }
+            // work.ts `moved`: the `engine` item completes.
+            .BuiltEngine => {
+                if s.eitems == 0 { return .None }
+                .Some(State { eitems: s.eitems - 1, ephase: moved(s.ephase, .Built), applied: 0, ..s })
+            }
+            // work.ts `cancelItem` on an unassigned `reshard` / `engine` item: deleted, then Finished.
+            .CancelReshard => {
+                if s.ritems == 0 { return .None }
+                .Some(State { ritems: s.ritems - 1, rphase: moved(s.rphase, .Finished), applied: 0, ..s })
+            }
+            .CancelEngine => {
+                if s.eitems == 0 { return .None }
+                .Some(State { eitems: s.eitems - 1, ephase: moved(s.ephase, .Finished), applied: 0, ..s })
+            }
+            // work.ts `finishReshard`: Copying is over; every database of the group gets the
+            // topology, and the target gets the shards. `applied` is the Nodes written. A sold
+            // target is an orphan.
+            .FinishReshard => {
+                if s.rphase != .Copying || (m.shut_guard && !none_shut) { return .None }
+                .Some(State { rphase: moved(s.rphase, .Finished), applied: s.present, orphan: s.orphan || sold(s, s.rnode), ..s })
+            }
+            // work.ts `finishEngineChange`: every database gets `dbEngine`.
+            .FinishEngine => {
+                if s.ephase != .Copying || (m.shut_guard && !none_shut) { return .None }
+                .Some(State { ephase: moved(s.ephase, .Finished), applied: s.present, orphan: s.orphan || sold(s, s.enode), ..s })
+            }
+            // actions.ts `sell`: the Node leaves, and a move aimed at it is cancelled
+            // (`cancelMoves`): its item is deleted and Finished is sent.
+            .Sell { n } => {
+                if !present(s, n) { return .None }
+                let cr = m.sell_guard && s.rnode == n && s.rphase != .Idle
+                let ce = m.sell_guard && s.enode == n && s.ephase != .Idle
+                .Some(State {
+                    present: s.present & ~bit(n)
+                    applied: 0
+                    rphase: if cr { moved(s.rphase, .Finished) } else { s.rphase }
+                    ritems: if cr { 0 } else { s.ritems }
+                    ephase: if ce { moved(s.ephase, .Finished) } else { s.ephase }
+                    eitems: if ce { 0 } else { s.eitems }
+                    ..s
+                })
+            }
+            // actions.ts `drain` and step.ts `DrainFinished`.
+            .Drain { n } => {
+                if !present(s, n) || service(s, n) != .InService { return .None }
+                .Some(with_service(s, n, .Draining))
+            }
+            .DrainDone { n } => {
+                if !present(s, n) || service(s, n) != .Draining { return .None }
+                .Some(with_service(s, n, .InService))
+            }
+            // runway.ts `shutdownNode`, and lookups.ts `restarted` bringing a Shut Node back.
+            .Shut { n } => {
+                if !present(s, n) || service(s, n) == .Shut { return .None }
+                .Some(with_service(s, n, .Shut))
+            }
+            .Revive { n } => {
+                if !present(s, n) || service(s, n) != .Shut { return .None }
+                .Some(with_service(s, n, .InService))
+            }
+            .Stutter => .Some(s)
+        }
+    }
+
+    fn check(m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // At most one move item per kind, and Building matches a queued item.
+        models.breaks(mut broken, s.ritems <= 1 && s.eitems <= 1, "at_most_one_item")
+        // A move item sits on the backlog only while its phase is Building.
+        let building = (s.ritems == 0 || s.rphase == .Building) && (s.eitems == 0 || s.ephase == .Building)
+        models.breaks(mut broken, building, "item_means_building")
+        // A move never finishes on a Shut Node, and never after its target was sold.
+        let on_shut = false
+        for n in 0..m.nodes {
+            if s.applied & bit(n) != 0 && service(s, n) == .Shut { on_shut = true }
+        }
+        models.breaks(mut broken, !on_shut, "no_move_on_shut")
+        models.breaks(mut broken, !s.orphan, "no_orphan_move")
+    }
+}
+
+impl models.Inductive<State> for Rules {
+    fn inductive(m: Self, s: State) -> bool { models.keeps_invariants<Rules, State, Act>(m, s) && target_present(s) }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, _s: State, _a: Act, _next: State, mut _broken: Vec<str>) {}
+}
+
+@derive(Copy)
+pub enum Pred { ReshardItem, NoReshardItem, EngineItem, NoEngineItem }
+
+@derive(Copy, Eq)
+pub enum Law { BuiltReshard, BuiltEngine }
+
+/// A queued move item leaves the backlog: built, cancelled, or dropped by a sale (`item_leaves`).
+impl verify.Temporal<State, Act, Pred, Law> for Rules {
+    fn holds(_m: Self, p: Pred, s: State) -> bool {
+        match p {
+            .ReshardItem => s.ritems > 0
+            .NoReshardItem => s.ritems == 0
+            .EngineItem => s.eitems > 0
+            .NoEngineItem => s.eitems == 0
+        }
+    }
+
+    fn law(_m: Self, a: Act) -> Option<Law> {
+        match a {
+            .BuiltReshard => .Some(.BuiltReshard)
+            .BuiltEngine => .Some(.BuiltEngine)
+            _ => .None
+        }
+    }
+
+    fn law_bit(_m: Self, law: Law) -> u8 {
+        match law {
+            .BuiltReshard => 0
+            .BuiltEngine => 1
+        }
+    }
+}
+
+priv fn node_name(n: u8) -> str { "n${n + 1}" }
+
+priv fn phase_name(p: Phase) -> str {
+    match p { .Idle => "Idle", .Building => "Building", .Copying => "Copying" }
+}
+
+priv fn service_name(s: Service) -> str {
+    match s { .InService => "InService", .Draining => "Draining", .Shut => "Shut" }
+}
+
+/// The player's `queue_reshard`, `queue_engine`, `cancel_reshard`, `cancel_engine`, `sell` and
+/// `drain` are logged, and each Step of the game is a line without an action. The team builds the
+/// move items and the copies finish inside a Step, and a drain ends there, so those are not logged;
+/// neither is a runway shutdown or a revival.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .QueueReshard { n } => .{ name: "queue_reshard", args: [models.json_str(node_name(n))] }
+            .QueueEngine { n } => .{ name: "queue_engine", args: [models.json_str(node_name(n))] }
+            .BuiltReshard => .{ name: "built_reshard", hidden: true }
+            .BuiltEngine => .{ name: "built_engine", hidden: true }
+            .CancelReshard => .{ name: "cancel_reshard" }
+            .CancelEngine => .{ name: "cancel_engine" }
+            .FinishReshard => .{ name: "finish_reshard", hidden: true }
+            .FinishEngine => .{ name: "finish_engine", hidden: true }
+            .Sell { n } => .{ name: "sell", args: [models.json_str(node_name(n))] }
+            .Drain { n } => .{ name: "drain", args: [models.json_str(node_name(n))] }
+            .DrainDone { n } => .{ name: "drain_done", args: [models.json_str(node_name(n))], hidden: true }
+            .Shut { n } => .{ name: "shut", args: [models.json_str(node_name(n))], hidden: true }
+            .Revive { n } => .{ name: "revive", args: [models.json_str(node_name(n))], hidden: true }
+            .Stutter => .{ name: "stutter", hidden: true }
+        }
+    }
+
+    fn observe(m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("rphase", models.json_str(phase_name(s.rphase)))
+        out.push("ephase", models.json_str(phase_name(s.ephase)))
+        out.push("ritems", models.json_int(s.ritems))
+        out.push("eitems", models.json_int(s.eitems))
+        for n in 0..m.nodes {
+            out.push("present[${node_name(n)}]", models.json_bool(present(s, n)))
+            out.push("service[${node_name(n)}]", models.json_str(service_name(service(s, n))))
+        }
+        out.finish()
+    }
+}

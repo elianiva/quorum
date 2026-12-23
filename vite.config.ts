@@ -10,8 +10,7 @@ const ignored = [
   'dist/**',
   'coverage/**',
   'apps/web/art/kit/**',
-  'packages/simulation/solver/target/**',
-  'packages/qmc/target/**',
+  '**/.blood/**',
 ]
 
 export default defineConfig({

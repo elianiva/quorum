@@ -1,5 +1,0 @@
-# The same compiler as the Solver, so the orb and CI install one toolchain.
-[toolchain]
-channel = "1.100.1"
-components = ["clippy", "rustfmt"]
-profile = "minimal"

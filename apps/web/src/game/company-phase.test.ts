@@ -1,12 +1,12 @@
 // Drives the Company phase through `update` (SavesLoaded, CompanyOpened, CompanyFounded,
 // CompanyLoaded, CompanyUnread, the delete confirmation, ExitTaken) and `leaveExited`, and checks
-// each run against `code` in verification/company_phase.spock. The test plays the runtime: it keeps
-// the files on disk (written by `found`, removed by every DeleteCompany command) and the LoadCompany
-// commands in flight, and answers each Load in any order. Real ids map to the model's atoms c1 and
-// c2 in the order they appear; a founding that would need a third id is not made.
+// each run against packages/verification/company_phase.blood. The test plays the runtime: it keeps
+// the files on disk (written by `found`, removed by every DeleteCompany command) and the
+// LoadCompany commands in flight, and answers each Load in any order. Real ids map to the model's
+// atoms c1 and c2 in the order they appear; a founding that would need a third id is not made.
 import { expect, test } from 'vitest'
 import { newGame, preseedGame } from '@quorum/simulation/company'
-import { seeded, traceRefusal, type TraceLine } from '../../test/spock.ts'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 import { Message } from './message.ts'
 import { initialModel, update } from './update.ts'
 import type { UpdateResult } from './update/shared.ts'
@@ -180,7 +180,7 @@ const movesOf = (world: World, random: () => number): ReadonlyArray<Move> => {
   return moves
 }
 
-test('the Company phase follows company_phase.spock through random moves', () => {
+test('the Company phase follows company_phase.blood through random moves', () => {
   const seen = new Set<string>()
   for (let seed = 1; seed <= 30; seed += 1) {
     const random = seeded(seed)
@@ -207,7 +207,7 @@ test('the Company phase follows company_phase.spock through random moves', () =>
       lines.push({ action: move.action, ...(args ? { args } : {}), state: after })
       world = next
     }
-    expect(traceRefusal('company_phase.spock', 'code', lines), `seed ${seed}`).toBeNull()
+    expect(traceRefusal('company_phase', lines), `seed ${seed}`).toBeNull()
   }
   expect([...seen].sort()).toEqual([
     'boot_saves',

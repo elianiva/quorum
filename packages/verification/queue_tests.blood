@@ -1,0 +1,79 @@
+namespace models.queue
+
+priv fn verdict(m: TaskRules) -> str { models.step_verdict<TaskRules, Tasks, TaskAct>(m) }
+
+priv fn tasks_count(m: TaskRules) -> u64 needs { std.test.Asserts } {
+    let space = verify.spec<TaskRules, Tasks, TaskAct>(m).explore(.{ name: "queue" })
+    assert models.broken_step(m, space) == .None
+    space.states_len()
+}
+
+// A Queue whose Worker is not down for good drains once input stops. Input stops after 2 tasks;
+// the Worker crashes at most once and comes back, and the player may restart it, change the max
+// length or delete tasks at any time.
+priv fn drains(fair: Vec<verify.Fairness<TaskLaw>>) -> str {
+    let m = TaskRules { n: 2, stutters: true }
+    let sp = verify.spec<TaskRules, Tasks, TaskAct>(m)
+    let space = sp.try_explore(.{ name: "queue" }).space
+    let props: Vec<verify.Property<TaskPred>> = [.LeadsTo { trigger: .InputStopped, response: .DrainedOrStopped }]
+    models.property_verdict(sp.try_liveness_of(space, props, fair, .{ name: "drains" }))
+}
+
+test "queue: the tasks of the code keep every rule" {
+    assert tasks_count(TaskRules {}) == 1587
+}
+
+// Without a dead-letter queue a task that always fails is tried FOREVER times, then counted
+// failed (ledger.blood `attempts_allowed`). The counts still add up.
+test "queue: without a dead-letter queue the counts still add up" {
+    assert tasks_count(TaskRules { dlq: false }) == 2129
+}
+
+// The old step.ts `lostOnCrash`, `lost += node.concurrency * copiesOf(node)`, charged every slot
+// however many tasks the Worker held, so a crash with an idle slot charged a task that never
+// existed. test/queue-model.test.ts keeps the real sequence as a regression test.
+test "queue: charging every slot charges tasks that never existed" {
+    assert verdict(TaskRules { charge_every_slot: true }) == "charged_is_lost"
+}
+
+// Without the refusal at the max length the Queue grows past it.
+test "queue: without the refusal the Queue grows past its max length" {
+    assert verdict(TaskRules { refuse_guard: false }) == "bounded"
+}
+
+// Without the clamp in `setMaxLength` a lower max length leaves the Queue over it.
+test "queue: without the clamp a lower max length leaves the Queue over it" {
+    assert verdict(TaskRules { clamp_guard: false }) == "bounded"
+}
+
+// One try too many: the task gets ATTEMPTS + 1 tries before the dead-letter queue.
+test "queue: one try too many" {
+    assert verdict(TaskRules { tries_guard: false }) == "tries_within"
+}
+
+// A Worker slot that is enabled again and again eventually works, and a down Worker eventually
+// comes back (step.ts counts its restart down every step).
+test "queue: the Queue drains once input stops" {
+    assert drains([.Strong { law: .Work }, .Weak { law: .Recover }]) == "proved"
+}
+
+// Without fairness the Worker may never take the task.
+test "queue: without fairness the Queue may never drain" {
+    assert drains([]) == "drains"
+}
+
+// Weak fairness is not enough: the player can restart the Worker after each take, forever, so
+// `work` is never enabled for good.
+test "queue: weak fairness is not enough to drain" {
+    assert drains([.Weak { law: .Work }, .Weak { law: .Recover }]) == "drains"
+}
+
+test "queue: the board of the code keeps every rule" {
+    let space = verify.spec<BoardRules, Board, BoardAct>(BoardRules {}).explore(.{ name: "queue" })
+    assert space.states_len() == 3136
+    assert models.broken_step(BoardRules {}, space) == .None
+}
+
+test "queue: without the clamp the board's depth passes its max length" {
+    assert models.step_verdict<BoardRules, Board, BoardAct>(BoardRules { clamp: false }) == "within_max_length"
+}

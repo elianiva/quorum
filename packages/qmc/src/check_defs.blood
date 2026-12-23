@@ -1,0 +1,171 @@
+/// Rules for defs: names are unique, references and types resolve, record keys appear once, no two
+/// defs read each other, and every Era exists.
+namespace qmc
+
+pub fn check_defs(catalog: Catalog, scope: Scope) -> Sink {
+    let sink = Sink {}
+    for ty in catalog.type_defs { check_types(ty.ty, ty.span, scope, mut sink) }
+    let seen: Map<str, Span> = Map.new()
+    for def in catalog.defs {
+        let export = def.export
+        if seen.replace(export.clone(), def.name.span) is .Some(first) {
+            sink.push(
+                Diagnostic.error("duplicate", def.name.span, "the def `$export` is defined twice")
+                    .label("second definition")
+                    .note(first, "first defined here"),
+            )
+        } else if scope.typed.contains(export) {
+            sink.error("duplicate", def.name.span, "`$export` is already declared by another form")
+        }
+        for extra in [def.ids.clone(), def.id_type.clone()] {
+            let .Some(extra) = extra else { continue }
+            if seen.replace(extra.clone(), def.name.span) is .Some(first) {
+                sink.push(
+                    Diagnostic.error("duplicate", def.span, "`$extra` is declared twice")
+                        .label("second declaration")
+                        .note(first, "first declared here"),
+                )
+            } else if scope.typed.contains(extra) {
+                sink.error("duplicate", def.span, "`$extra` is already declared by another form")
+            }
+        }
+        def.value.each_read { name =>
+            if name.text == export {
+                sink.error("self-reference", name.span, "`${name.text}` reads itself")
+            } else if !scope.values.contains_str(name.text) {
+                let d = unknown("unknown-name", name, "value", scope.values.keys_view())
+                sink.push(d.or_help("define it with (def …), or name a generated value"))
+            }
+        }
+        for ty in [def.ty.clone(), def.satisfies.clone()] {
+            check_types(ty ?? "", def.span, scope, mut sink)
+        }
+        def.value.visit { d => if d.kind is .Record | .Mix { check_record_keys(d.parts, mut sink) } }
+    }
+    sink
+}
+
+priv fn check_types(ty: str, span: Span, scope: Scope, mut sink: Sink) {
+    for used in type_names(ty) {
+        if scope.has_type(used) { continue }
+        let name = Name { text: used.text.clone(), span }
+        let d = unknown("unknown-type", name, "type", scope.types.keys_view())
+        sink.push(d.or_help("declare it in content with (type NAME expression)"))
+    }
+}
+
+/// Adds a help text to a diagnostic that has none.
+priv fn Diagnostic.or_help(move d: Diagnostic, move text: str) -> Diagnostic {
+    if d.help.is_none() { d.help = .Some(move text) }
+    d
+}
+
+priv fn check_record_keys(parts: Vec<Part>, mut sink: Sink) {
+    let seen: Map<str, Span> = Map.new()
+    for part in parts {
+        let .Some(key) = part.key else { continue }
+        let .Some(first) = seen.replace(key.text.clone(), key.span) else { continue }
+        sink.push(
+            Diagnostic.error("duplicate-key", key.span, "the key `${key.text}` appears twice in one record")
+                .note(first, "first here"),
+        )
+    }
+}
+
+/// A cycle between defs cannot be emitted as top-level constants: one constant would read another
+/// before it is initialized. The graph is catalog-wide because two files still initialize in one
+/// order.
+pub fn check_def_cycles(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    let defs: Map<str, u64> = Map.new()
+    for i in 0..catalog.defs.len() { defs.insert(catalog.defs[i].export.clone(), i) }
+    let graph: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    for def in catalog.defs {
+        let edges: std.BTreeSet<str> = std.BTreeSet.new()
+        def.value.each_read { name =>
+            if name.text != def.export && defs.contains_str(name.text) { let _ = edges.insert(name.text.clone()) }
+        }
+        graph.insert(def.export.clone(), edges.to_vec_cloned())
+    }
+    for cycle in Graph.from_map(move graph).cycles() {
+        // `check_defs` already reports a def that reads itself.
+        if cycle.len() == 1 { continue }
+        let .Some(at) = defs.lookup_str(cycle[0]) else { continue }
+        let start = catalog.defs[at].name
+        let d = Diagnostic.error(
+            "def-cycle", start.span, "`${start.text}` is part of a definition cycle, so it cannot be initialized",
+        )
+            .label("part of a cycle")
+            .help(cycle_path(cycle))
+        for i in 0..cycle.len() {
+            let from = cycle[i]
+            let to = cycle[(i + 1) % cycle.len()]
+            if first_read(catalog, from, to) is .Some(span) { d = d.note(span, "`$from` reads `$to`") }
+        }
+        sink.push(move d)
+    }
+    sink
+}
+
+/// `a → b → a`.
+pub fn cycle_path(cycle: Vec<str>) -> str { "${std.text.join(cycle, " → ")} → ${cycle[0]}" }
+
+/// Where a def named `from` first reads `to`.
+priv fn first_read(catalog: Catalog, from: str, to: str) -> Option<Span> {
+    let found: Option<Span> = .None
+    for def in catalog.defs {
+        if def.export != from { continue }
+        def.value.each_read { name => if found.is_none() && name.text == to { found = .Some(name.span) } }
+    }
+    found
+}
+
+/// Reports every `(era NAME)` that names no declared Era.
+pub fn check_eras_exist(catalog: Catalog) -> Sink {
+    let sink = Sink {}
+    for def in catalog.defs { check_datum_eras(def.value, catalog, mut sink) }
+    for state in catalog.states {
+        for field in state.fields { check_datum_eras(field.default, catalog, mut sink) }
+    }
+    sink
+}
+
+priv fn check_datum_eras(value: Datum, catalog: Catalog, mut sink: Sink) {
+    value.visit { d =>
+        if d.kind is .Era(name) && catalog.era_index(name.text).is_none() {
+            let error = Diagnostic.error("unknown-era", name.span, "`${name.text}` is not a declared Era")
+                .label("unknown Era")
+            if !catalog.eras.is_empty() { error = error.help(catalog.era_help()) }
+            sink.push(move error)
+        }
+    }
+}
+
+/// Lists the Eras a name can be.
+pub fn Catalog.era_help(c: Catalog) -> str {
+    let known = [era.id.text.clone() for era in c.eras]
+    "write one of: ${std.text.join(known, ", ")}"
+}
+
+/// An `(id NAME VALUES)` needs a generated array of string ids. The array may be a def or one of
+/// the typed exports, such as `COMPONENT_IDS` or `RESEARCH_IDS`.
+pub fn check_ids(catalog: Catalog, scope: Scope) -> Sink {
+    let sink = Sink {}
+    let _ = unique([id.name.clone() for id in catalog.ids], "the id", mut sink)
+    for id in catalog.ids {
+        if !scope.values.contains_str(id.values.text) {
+            sink.push(unknown("unknown-name", id.values, "value", scope.values.keys_view()))
+            continue
+        }
+        let .Some(at) = catalog.defs.find_index({ def => def.export == id.values.text }) else { continue }
+        let value = catalog.defs[at].value
+        let valid = value.kind is .Array && value.parts.all { part => !part.spread && part.value.kind is .Str(_) }
+        if !valid {
+            sink.push(
+                Diagnostic.error("id-values", id.values.span, "`${id.values.text}` needs an array of strings")
+                    .label("not an id list"),
+            )
+        }
+    }
+    sink
+}

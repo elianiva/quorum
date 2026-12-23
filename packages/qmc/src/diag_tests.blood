@@ -1,0 +1,29 @@
+namespace qmc
+
+test "suggests only close names" {
+    let known = ["load-balancing", "caching", "pooling"]
+    assert suggest("load-balanicng", known) == .Some("load-balancing")
+    assert suggest("polling", known) == .Some("pooling")
+    assert suggest("sharding", known) == .None
+}
+
+test "renders a caret under the span and a note" {
+    let sources = SourceMap { files: [] }
+    let file = sources.add("research.qm", "(research a\n  :requires (b))\n")
+    let text = Diagnostic.error("unknown-id", Span.new(file, 25, 26), "no research is named `b`")
+        .label("not defined")
+        .note(Span.new(file, 10, 11), "required by this research")
+        .render(sources)
+    assert text == """
+        error[unknown-id]: no research is named `b`
+         --> research.qm:2:14
+          |
+        2 |   :requires (b))
+          |              ^ not defined
+         --> research.qm:1:11
+          |
+        1 | (research a
+          |           - required by this research
+
+        """
+}

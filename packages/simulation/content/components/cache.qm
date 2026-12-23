@@ -44,15 +44,15 @@
     :default false))
 
 (table cache-engines
-  :key         id
-  :export-rust
-  :ids         cache-engine-ids
+  :key           id
+  :export-solver
+  :ids           cache-engine-ids
   [id         name         growth  memory  speed  warmAfterRestart]
   [redis      "Redis"         1.7       1      1               0.5]
   [memcached  "Memcached"       2    1.12    1.2                 0])
 
 (table cache-ttls
-  :export-rust
+  :export-solver
   [ttl    factor  stale]
   [   10     0.6  0.005]
   [   60    0.85   0.02]
@@ -63,9 +63,9 @@
 (def write-behind-seconds 10)
 
 (table cache-strategies
-  :key         id
-  :export-rust
-  :ids         cache-strategy-ids
+  :key           id
+  :export-solver
+  :ids           cache-strategy-ids
   [id             name             stale  write      writeMs  flush  loadMs]
   [aside          "Cache-aside"        1  "bypass"         0      1       0]
   [read-through   "Read-through"    0.75  "bypass"         0      1       1]

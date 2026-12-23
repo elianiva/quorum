@@ -1,0 +1,466 @@
+/// Macros: `defmacro` with quasiquote templates.
+///
+/// ```lisp
+/// (defmacro framework (id name &key (cost 20) (era 0) (requires ()))
+///   `(research ,(sym "fw-" id) :name ,name :track frameworks
+///      :cost ,cost :era ,era :requires ,requires :unlocks (framework ,id)))
+/// ```
+///
+/// A template only substitutes: `,x` puts an argument in, `,@x` splices a list argument, and
+/// `,(sym …)` and `,(str …)` join symbols and strings. Templates run no code, and a macro whose
+/// template reaches itself through other macros is refused where it is defined. So expansion always
+/// ends, and its output depends only on the text, never on evaluation order.
+///
+/// A macro call is a top-level form, so a list in a data position, such as `:unlocks (framework x)`,
+/// is never mistaken for a call. `(begin a b …)` splices its forms into the top level, so one call
+/// can define several entries.
+namespace qmc
+
+/// A `&key` parameter, with its default when it has one.
+priv struct MacroKey { name: str, default: Option<Sexp> }
+
+pub struct Macro {
+    name: str
+    span: Span
+    positional: Vec<str> = []
+    rest: Option<str> = .None
+    keys: Vec<MacroKey> = []
+    template: Sexp
+}
+
+pub struct Macros {
+    priv by_name: Map<str, Macro> = Map.new()
+    /// Macros refused where they were defined. Calls to them drop out without a second error.
+    priv broken: Set<str> = Set.new()
+}
+
+/// Forms the compiler defines. A macro may not take one of these names.
+priv const BUILTIN_FORMS: [str; 20] = [
+    "defmacro", "begin", "quote", "ref", "import", "tracks", "study-shapes", "research", "mix",
+    "era", "fallacies", "const", "incident", "kinds", "build-groups", "dock-groups", "component",
+    "def", "types", "gate",
+]
+
+priv const MAX_MACRO_DEPTH: u64 = 64
+
+/// How many nodes one top-level form may expand to. Templates may use an argument many times and
+/// call each other in a chain, so without a budget a few lines could expand to billions of nodes.
+priv const MAX_NODES: u64 = 100_000
+
+/// The error is already in the sink.
+@derive(Copy)
+priv struct Reported {}
+
+/// Collects every `defmacro` from every file. Runs once, between reading and expansion, because a
+/// macro defined in one file may be used in another.
+pub fn Macros.collect(files: [Read], mut sink: Sink) -> Macros {
+    let macros = Macros {}
+    for file in files {
+        for form in file.forms {
+            if !form.has_head("defmacro") { continue }
+            let .Some(m) = parse_defmacro(form, mut sink) else { continue }
+            if is_one_of(m.name, BUILTIN_FORMS) {
+                sink.push(
+                    Diagnostic.error("macro-name", m.span, "`${m.name}` is a built-in form")
+                        .label("a macro cannot take this name"),
+                )
+            } else if macros.by_name.get_view_str(m.name) is .Some(first) {
+                sink.push(
+                    Diagnostic.error("duplicate-macro", m.span, "the macro `${m.name}` is defined twice")
+                        .label("second definition")
+                        .note(first.span, "first defined here"),
+                )
+            } else {
+                macros.by_name.insert(m.name.clone(), move m)
+            }
+        }
+    }
+    macros.refuse_recursion(mut sink)
+    macros
+}
+
+pub fn is_one_of(name: str, names: [str]) -> bool {
+    for known in names { if known == name { return true } }
+    false
+}
+
+@derive(Copy)
+priv enum ParamMode { Positional, Rest, Key }
+
+priv fn parse_defmacro(form: Sexp, mut sink: Sink) -> Option<Macro> {
+    let items = form.list() ?? []
+    let well_formed = items.len() == 4 && items[1].kind is .Symbol(_) && items[2].kind is .List(_)
+    if !well_formed {
+        sink.push(
+            Diagnostic.error("bad-form", form.span, "malformed defmacro")
+                .help("write (defmacro name (params …) `template)"),
+        )
+        return .None
+    }
+    let body = items[3].list() ?? []
+    if body.len() != 2 || !body[0].is_symbol("quasiquote") {
+        sink.push(
+            Diagnostic.error("bad-form", items[3].span, "a macro body is one quasiquoted template")
+                .help("start the body with a backquote: `(research …)"),
+        )
+        return .None
+    }
+    let m = Macro { name: items[1].symbol()?.to_owned(), span: items[1].span, template: body[1].clone() }
+    let mode: ParamMode = .Positional
+    let seen: Set<str> = Set.new()
+    for param in items[2].list()? {
+        if param.is_symbol("&rest") {
+            mode = .Rest
+            continue
+        }
+        if param.is_symbol("&key") {
+            mode = .Key
+            continue
+        }
+        let .Some(key) = macro_param(param, mode is .Key) else {
+            sink.error("bad-form", param.span, "a parameter is a symbol, or `(name default)` after &key")
+            return .None
+        }
+        if !seen.insert(key.name.clone()) {
+            sink.error("bad-form", param.span, "the parameter `${key.name}` appears twice")
+            return .None
+        }
+        match mode {
+            .Positional => m.positional.push(move key.name)
+            .Rest => {
+                if m.rest.is_some() {
+                    sink.error("bad-form", param.span, "&rest takes one parameter")
+                    return .None
+                }
+                m.rest = .Some(move key.name)
+            }
+            .Key => m.keys.push(move key)
+        }
+    }
+    .Some(move m)
+}
+
+/// A parameter's name, and its default when it is `(name default)` after `&key`.
+priv fn macro_param(param: Sexp, after_key: bool) -> Option<MacroKey> {
+    if param.symbol() is .Some(name) { return .Some(MacroKey { name: name.to_owned(), default: .None }) }
+    let pair = param.list()?
+    if !after_key || pair.len() != 2 { return .None }
+    let name = pair[0].symbol()?
+    .Some(MacroKey { name: name.to_owned(), default: .Some(pair[1].clone()) })
+}
+
+/// Every top-level head a template can produce: its own head, and the heads inside `begin`. A head
+/// built by `,(sym …)` is not known, so `sym` may not build a macro name; `eval` checks that.
+priv fn add_heads(form: Sexp, macros: Macros, mut out: std.BTreeSet<str>) {
+    let .Some(head) = form.head() else { return }
+    if head == "begin" {
+        for item in form.list() ?? [] { add_heads(item, macros, mut out) }
+    } else if macros.by_name.contains_str(head) {
+        let _ = out.insert(head.to_owned())
+    }
+}
+
+priv fn Macros.refuse_recursion(mut macros: Macros, mut sink: Sink) {
+    let edges: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    macros.by_name.for_each { name, m =>
+        let heads: std.BTreeSet<str> = std.BTreeSet.new()
+        add_heads(m.template, macros, mut heads)
+        edges.insert(name.clone(), heads.to_vec_cloned())
+    }
+    for cycle in Graph.from_map(move edges).cycles() {
+        let first = cycle[0]
+        let path = "${std.text.join(cycle, " → ")} → $first"
+        let d = Diagnostic.error("macro-recursion", macros.span_of(first), "the macro `$first` expands into itself")
+            .label("defined here")
+            .help("macros may not recurse, so expansion always ends: $path")
+        for other in cycle.view_of()[1..] {
+            d = d.note(macros.span_of(other), "`$other` is part of the loop")
+        }
+        sink.push(move d)
+        for name in cycle { macros.broken.insert(name.clone()) }
+    }
+    for name in macros.broken.items() { let _ = macros.by_name.remove(name) }
+}
+
+priv fn Macros.span_of(macros: Macros, name: str) -> Span {
+    if macros.by_name.get_view_str(name) is .Some(m) { m.span } else { Span.new(0, 0, 0) }
+}
+
+priv enum Binding {
+    One(Sexp)
+    Many { items: Vec<Sexp>, span: Span }
+}
+
+/// One top-level form being expanded.
+priv struct Expansion {
+    /// The nodes the form may still expand to.
+    budget: u64 = MAX_NODES
+    out: Vec<Sexp> = []
+    sink: Sink = Sink {}
+}
+
+/// Expands one file's forms. Macro definitions drop out, `begin` splices, and every top-level call
+/// is replaced by its expansion.
+pub fn Macros.expand_file(macros: Macros, forms: [Sexp]) -> Read {
+    let x = Expansion {}
+    for form in forms {
+        if form.has_head("defmacro") { continue }
+        x.budget = MAX_NODES
+        macros.expand(form.clone(), 0, mut x)
+    }
+    Read { forms: move x.out, sink: move x.sink }
+}
+
+priv fn Macros.expand(macros: Macros, move form: Sexp, depth: u64, mut x: Expansion) {
+    let .Some(head) = form.head() else {
+        x.out.push(move form)
+        return
+    }
+    if head == "begin" {
+        let items = form.list() ?? []
+        for item in items[1..] { macros.expand(item.clone(), depth, mut x) }
+        return
+    }
+    if macros.broken.contains(head) { return }
+    let .Some(m) = macros.by_name.get_view_str(head) else {
+        x.out.push(move form)
+        return
+    }
+    // The error was reported where the budget ran out.
+    if x.budget == 0 { return }
+    if depth >= MAX_MACRO_DEPTH {
+        x.sink.error("macro-depth", form.span, "macro expansion is too deep")
+        return
+    }
+    let .Some(expanded) = macros.call(m, form, mut x) else { return }
+    if nesting(expanded) > MAX_NESTING {
+        x.sink.error("too-deep", form.span, "this call expands to forms that nest more than $MAX_NESTING deep")
+        return
+    }
+    macros.expand(move expanded, depth + 1, mut x)
+}
+
+priv fn Macros.call(macros: Macros, m: Macro, form: Sexp, mut x: Expansion) -> Option<Sexp> {
+    let .Some(bindings) = bind_arguments(m, form, mut x.sink) else { return .None }
+    let filled: Vec<Sexp> = []
+    try {
+        macros.fill(m.template, bindings, form.span, mut filled, mut x)?
+    } catch {
+        Reported {} => {
+            if x.budget == 0 {
+                x.sink.push(
+                    Diagnostic.error("macro-size", form.span, "this call expands to more than $MAX_NODES nodes")
+                        .note(m.span, "macro defined here"),
+                )
+            }
+            return .None
+        }
+    }
+    filled.try_remove(0)
+}
+
+/// Matches a call's arguments to the macro's parameters.
+priv fn bind_arguments(m: Macro, form: Sexp, mut sink: Sink) -> Option<Map<str, Binding>> {
+    let args = (form.list() ?? [])[1..]
+    let bindings: Map<str, Binding> = Map.new()
+    let at: u64 = 0
+    for name in m.positional {
+        if at >= args.len() || args[at].is_key() {
+            sink.push(
+                Diagnostic.error("macro-args", form.span, "`${m.name}` needs the argument `$name`")
+                    .note(m.span, "macro defined here"),
+            )
+            return .None
+        }
+        bindings.insert(name.clone(), .One(args[at].clone()))
+        at += 1
+    }
+    let rest: Vec<Sexp> = []
+    while at < args.len() {
+        let arg = args[at]
+        if !m.keys.is_empty() && arg.keyword() is .Some(key) {
+            if !m.keys.any({ k => k.name == key }) {
+                let known = std.text.join([":${k.name}" for k in m.keys], ", ")
+                sink.push(
+                    Diagnostic.error("macro-args", arg.span, "`${m.name}` takes no key `:$key`")
+                        .help("its keys are $known"),
+                )
+                return .None
+            }
+            if at + 1 >= args.len() {
+                sink.error("macro-args", arg.span, "`:$key` needs a value")
+                return .None
+            }
+            if bindings.contains_str(key) {
+                sink.error("macro-args", arg.span, "`:$key` is given twice")
+                return .None
+            }
+            bindings.insert(key.to_owned(), .One(args[at + 1].clone()))
+            at += 2
+        } else if m.rest.is_some() {
+            rest.push(arg.clone())
+            at += 1
+        } else {
+            sink.push(
+                Diagnostic.error("macro-args", arg.span, "`${m.name}` takes no more arguments")
+                    .note(m.span, "macro defined here"),
+            )
+            return .None
+        }
+    }
+    if m.rest is .Some(name) { bindings.insert(name.clone(), .Many { items: move rest, span: form.span }) }
+    for key in m.keys {
+        if bindings.contains_str(key.name) { continue }
+        let .Some(default) = key.default else {
+            sink.push(
+                Diagnostic.error("macro-args", form.span, "`${m.name}` needs `:${key.name}`")
+                    .note(m.span, "macro defined here"),
+            )
+            return .None
+        }
+        bindings.insert(key.name.clone(), .One(relocate(default, form.span)))
+    }
+    .Some(move bindings)
+}
+
+/// Gives template text the span of the call, so an error in it points where the macro was used.
+priv fn relocate(form: Sexp, span: Span) -> Sexp {
+    let kind: Kind = match form.kind {
+        .List(items) => .List([relocate(item, span) for item in items])
+        .Row(items) => .Row([relocate(item, span) for item in items])
+        other => other.clone()
+    }
+    Sexp { kind, span }
+}
+
+/// Fills a template into `out`. It can add several forms, because `,@x` splices a list.
+priv fn Macros.fill(
+    macros: Macros, t: Sexp, bindings: Map<str, Binding>, call: Span, mut out: Vec<Sexp>, mut x: Expansion,
+) fails { Reported } {
+    x.spend(1)?
+    let .Some(items) = t.children() else {
+        out.push(relocate(t, call))
+        return
+    }
+    if items.len() == 2 && t.has_head("unquote") {
+        let value = macros.eval(items[1], bindings, call, mut x.sink)?
+        x.spend(nodes(value))?
+        out.push(move value)
+        return
+    }
+    if items.len() == 2 && t.has_head("unquote-splicing") {
+        let value = macros.eval(items[1], bindings, call, mut x.sink)?
+        x.spend(nodes(value))?
+        match value.kind {
+            .List(inner) | .Row(inner) => for item in inner { out.push(item.clone()) }
+            _ => {
+                x.sink.push(
+                    Diagnostic.error("macro-splice", value.span, "`,@` needs a list, found ${value.describe()}")
+                        .note(items[1].span, "spliced here"),
+                )
+                fail Reported {}
+            }
+        }
+        return
+    }
+    if t.has_head("quasiquote") {
+        x.sink.error("macro-nested", t.span, "a template may not hold another quasiquote")
+        fail Reported {}
+    }
+    let filled = Vec.with_capacity<Sexp>(items.len())
+    for item in items { macros.fill(item, bindings, call, mut filled, mut x)? }
+    out.push(Sexp { kind: if t.kind is .List(_) { .List(move filled) } else { .Row(move filled) }, span: call })
+}
+
+/// Takes `n` nodes from the budget. Using it up fails and leaves it at 0, which is how `call` knows
+/// to report it and later calls know to stop without another error.
+priv fn Expansion.spend(mut x: Expansion, n: u64) fails { Reported } {
+    if n < x.budget {
+        x.budget -= n
+    } else {
+        x.budget = 0
+        fail Reported {}
+    }
+}
+
+priv fn nodes(form: Sexp) -> u64 {
+    match form.kind {
+        .List(items) | .Row(items) => {
+            let total: u64 = 1
+            for item in items { total += nodes(item) }
+            total
+        }
+        _ => 1
+    }
+}
+
+priv fn nesting(form: Sexp) -> u64 {
+    match form.kind {
+        .List(items) | .Row(items) => {
+            let deepest: u64 = 0
+            for item in items { deepest = std.num.max(deepest, nesting(item)) }
+            deepest + 1
+        }
+        _ => 0
+    }
+}
+
+/// The expressions allowed after `,`: a parameter, `(sym …)`, or `(str …)`.
+priv fn Macros.eval(
+    macros: Macros, e: Sexp, bindings: Map<str, Binding>, call: Span, mut sink: Sink,
+) -> Sexp fails { Reported } {
+    if e.symbol() is .Some(name) {
+        return match bindings.get_view_str(name) {
+            .Some(.One(value)) => value.clone()
+            .Some(.Many { items, span }) => Sexp { kind: .List(items.clone()), span }
+            .None => {
+                sink.error("macro-unbound", e.span, "`$name` is not a parameter of this macro")
+                fail Reported {}
+            }
+        }
+    }
+    let builds_name = e.has_head("sym")
+    if !builds_name && !e.has_head("str") {
+        sink.push(
+            Diagnostic.error("macro-unquote", e.span, "only a parameter, `(sym …)`, or `(str …)` can follow `,`")
+                .help("templates substitute; they do not run code"),
+        )
+        fail Reported {}
+    }
+    let joined = ""
+    for part in (e.list() ?? [])[1..] {
+        let value = match part.kind {
+            .Str(_) | .Num(_) => part.clone()
+            _ => macros.eval(part, bindings, call, mut sink)?
+        }
+        match value.kind {
+            .Symbol(s) | .Str(s) | .Keyword(s) => joined.push(s)
+            .Num(n) => joined.push("$n")
+            _ => {
+                let op = if builds_name { "sym" } else { "str" }
+                sink.error("macro-join", value.span, "`$op` cannot join ${value.describe()}")
+                fail Reported {}
+            }
+        }
+    }
+    if !builds_name { return Sexp { kind: .Str(move joined), span: call } }
+    if why_not_a_name(joined) is .Some(why) {
+        sink.push(
+            Diagnostic.error("bad-name", e.span, "`sym` builds `$joined`, which $why")
+                .help("a name uses ASCII letters, digits, and $NAME_PUNCTUATION"),
+        )
+        fail Reported {}
+    }
+    if macros.by_name.contains_str(joined) {
+        sink.error("macro-recursion", e.span, "`sym` may not build the macro name `$joined`")
+        fail Reported {}
+    }
+    Sexp { kind: .Symbol(move joined), span: call }
+}
+
+priv fn why_not_a_name(text: str) -> Option<str> {
+    if text.is_empty() { return .Some("is empty") }
+    if std.text.is_ascii_digit(text.byte(0)) { return .Some("starts with a digit") }
+    let bad = bad_name_char(text)?
+    .Some("holds `${std.text.from_scalar(bad)}`")
+}

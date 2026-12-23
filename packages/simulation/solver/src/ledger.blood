@@ -1,0 +1,736 @@
+//! The Ledger, written as the stream of figures the host decodes in `src/solver.ts`.
+namespace solver.state
+
+pub const IDLE: u64 = 0
+pub const OK: u64 = 1
+pub const WARN: u64 = 2
+pub const DANGER: u64 = 3
+pub const DOWN: u64 = 4
+
+namespace solver
+
+const DANGER_UTILIZATION: f64 = 0.9
+const WARN_UTILIZATION: f64 = 0.7
+const BUSY_UTILIZATION: f64 = 0.6
+const FAILING_MAX_SUCCESS: f64 = 0.05
+const FAILING_MIN_STRANDED: f64 = 0.5
+const LINK_FAILING_MIN_DROPPED: f64 = 0.01
+const TAP_LINK_SHARE: f64 = 0.15
+
+/// The figures of a Node that other parts of the Ledger read.
+@derive(Copy)
+pub struct NodeRow {
+    pub inbound: f64 = 0.0
+    pub share: f64 = 0.0
+    pub dropped: f64 = 0.0
+    pub refused_share: f64 = 0.0
+    pub refused: f64 = 0.0
+    pub capacity: f64 = 0.0
+    pub utilization: f64 = 0.0
+    pub limit: u64 = 0
+    pub state: u64 = 0
+    /// Where a tap Node's sampled traffic is in `Desk.sampled`.
+    pub tap: u64 = NOTHING
+}
+
+@derive(Copy)
+struct KindRow {
+    rate: f64 = 0.0
+    success: f64 = 0.0
+    apdex: f64 = 0.0
+    completion: Option<f64> = .None
+    mean: f64 = 0.0
+    p50: f64 = 0.0
+    p95: f64 = 0.0
+    p99: f64 = 0.0
+}
+
+@derive(Copy)
+struct RegionTotal {
+    region_index: u64
+    sent: f64
+    satisfied: f64
+}
+
+@derive(Copy)
+struct RegionRow {
+    region_index: u64
+    kind: u64
+    rate: f64
+    success: f64
+    apdex: f64
+    near: f64
+    lost: [f64; 13]
+    hop_ms: f64
+    p99: f64
+}
+
+@derive(Copy)
+struct Weighed {
+    outcome: Outcome
+    weight: f64
+}
+
+/// Storage the Ledger reuses from one solve to the next.
+pub struct Desk {
+    pub done: Completions = Completions {}
+    pub answers: Vec<Answer> = []
+    pub rows: Vec<NodeRow> = []
+    origins: Vec<Keyed> = []
+    sampled: Vec<Keyed> = []
+    totals: Vec<RegionTotal> = []
+    region_rows: Vec<RegionRow> = []
+    mixture: Vec<Weighed> = []
+    lines: Lines = Lines { on: true }
+    pub wire: Vec<f64> = []
+}
+
+@inline
+fn put(mut w: Vec<f64>, value: f64) { w.push(value) }
+
+@inline
+fn put_flag(mut w: Vec<f64>, on: bool) { w.push(if on { 1.0 } else { 0.0 }) }
+
+@inline
+fn put_index(mut w: Vec<f64>, index: u64) { w.push(index.to_f64()) }
+
+fn put_option(mut w: Vec<f64>, value: Option<f64>) {
+    match value {
+        .Some(figure) => {
+            w.push(1.0)
+            w.push(figure)
+        }
+        .None => {
+            w.push(0.0)
+            w.push(0.0)
+        }
+    }
+}
+
+fn put_gauge(mut w: Vec<f64>, value: Option<Gauge>) {
+    match value {
+        .Some(gauge) => {
+            w.push(1.0)
+            w.push(gauge.used)
+            w.push(gauge.total)
+        }
+        .None => {
+            w.push(0.0)
+            w.push(0.0)
+            w.push(0.0)
+        }
+    }
+}
+
+fn put_keyed(mut w: Vec<f64>, keys: Order, values: [f64; 33]) {
+    put_index(mut w, keys.len)
+    for index in 0..keys.len {
+        let kind = keys.at(index)
+        put_index(mut w, kind)
+        put(mut w, values[kind])
+    }
+}
+
+/// The kinds whose figure is not zero.
+fn put_nonzero(mut w: Vec<f64>, values: [f64; 17]) {
+    let present: u64 = 0
+    for value in values { if value != 0.0 { present += 1 } }
+    put_index(mut w, present)
+    for kind in 0..NR {
+        if values[kind] != 0.0 {
+            put_index(mut w, kind)
+            put(mut w, values[kind])
+        }
+    }
+}
+
+fn state_of(down: bool, inbound: f64, utilization: f64, trouble: bool) -> u64 {
+    if down { return solver.state.DOWN }
+    if inbound <= 0.0 { return solver.state.IDLE }
+    if utilization >= DANGER_UTILIZATION { return solver.state.DANGER }
+    if utilization >= WARN_UTILIZATION || trouble { solver.state.WARN } else { solver.state.OK }
+}
+
+fn node_row(t: Tree, slot: u64) -> NodeRow {
+    let node = t.board.nodes[slot]
+    let model = t.pass.models[slot]
+    let inbound = t.pass.order[slot].sum(t.pass.arriving[slot])
+    let share: f64 = if node.down { 0.0 } else { model.share }
+    let refused_share: f64 = 0.0
+    if t.pass.pools[slot] is .Some(pool) { if pool.used > pool.total { refused_share = 1.0 - pool.total / pool.used } }
+    let utilization: f64 = if refused_share > 0.0 { model.utilization.max(1.0 / (1.0 - refused_share)) } else { model.utilization }
+    NodeRow {
+        inbound
+        share
+        dropped: inbound * (1.0 - share)
+        refused_share
+        refused: inbound * share * refused_share
+        capacity: if inbound > 0.0 { model.capacity } else { 0.0 }
+        utilization
+        limit: if refused_share > 0.0 { solver.limit.CONNECTIONS } else { model.limit }
+        state: state_of(node.down, inbound, utilization, t.pass.stranded[slot] > 0.0 || refused_share > 0.0)
+    }
+}
+
+/// The share of each request kind in what reaches every Node, followed from the Users down.
+fn trace_origins(t: Tree, mut origins: Vec<Keyed>) {
+    let design = t.board.design
+    refill(mut origins, design.nodes.len(), Keyed {})
+    for slot in design.order {
+        let mix = Keyed {}
+        for kind in 0..NR { if t.pass.arriving[slot][kind] > 0.0 { mix.add(kind, t.pass.arriving[slot][kind]) } }
+        for edge in design.ins.of(slot) {
+            let calls: f64 = 0.0
+            for kind in NR..NK { calls += t.pass.links[edge][kind] }
+            if calls > 0.0 {
+                let caller = design.edges[edge].from_node
+                for index in 0..origins[caller].keys.len {
+                    let kind = origins[caller].keys.at(index)
+                    mix.add(kind, calls * origins[caller].values[kind])
+                }
+            }
+        }
+        let total = mix.total()
+        if total > 0.0 {
+            for index in 0..mix.keys.len {
+                let kind = mix.keys.at(index)
+                mix.values[kind] = mix.values[kind] / total
+            }
+            origins[slot] = mix
+        }
+    }
+}
+
+/// The traffic a tap sees of `slot` at `rate`.
+fn sampled_traffic(t: Tree, rows: [NodeRow], sampled: [Keyed], slot: u64, rate: f64) -> Keyed {
+    let row = rows[slot]
+    if row.inbound <= 0.0 { return Keyed {} }
+    let scale = ((row.inbound - row.dropped) / row.inbound) * rate
+    let out = Keyed {}
+    if row.tap == NOTHING { out = Keyed { values: t.pass.arriving[slot], keys: t.pass.order[slot] } } else { out = sampled[row.tap] }
+    for index in 0..out.keys.len {
+        let kind = out.keys.at(index)
+        out.values[kind] = out.values[kind] * scale
+    }
+    out
+}
+
+struct Insight {
+    pools: [f64; 18] = [0.0; 18]
+    breadth: Keyed = Keyed {}
+    regions: Keyed = Keyed {}
+}
+
+/// The samples of one kind from one Component.
+@derive(Copy)
+struct Sampled {
+    type_code: u64
+    kind: u64
+    samples: f64 = 0.0
+    meshed: f64 = 0.0
+    profiled: f64 = 0.0
+}
+
+@derive(Copy)
+struct Loss {
+    type_code: u64
+    lost: f64
+}
+
+/// What the analytics taps learn. It also fills the taps' own rows, which no request reaches.
+fn insight_of(t: Tree, kinds: [KindRow; 17], origins: [Keyed], mut rows: Vec<NodeRow>, mut sampled: Vec<Keyed>) -> Insight {
+    let game = t.board.game
+    let drawn = t.board.design.drawn
+    let out = Insight {}
+    let entries: Vec<Sampled> = []
+    let losses: Vec<Loss> = []
+    let seen_regions: [u64; 17] = [0; 17]
+    sampled.clear()
+    for at in 0..drawn.len() {
+        let slot = drawn[at].to_node
+        let tap = t.board.nodes[slot]
+        if !COMPONENT_TAP[tap.type_code] || rows[slot].tap != NOTHING { continue }
+        let volume: f64 = 0.0
+        for link in drawn[at..] { if link.to_node == slot { volume += rows[link.from_node].inbound - rows[link.from_node].dropped } }
+        let traffic = Keyed {}
+        for link in drawn[at..] {
+            if link.to_node == slot {
+                let part = sampled_traffic(t, rows, sampled, link.from_node, tap.sample_rate)
+                for index in 0..part.keys.len { traffic.add(part.keys.at(index), part.values[part.keys.at(index)]) }
+            }
+        }
+        let capacity = grown(ANALYTICS_CAPACITY, 2.0, tap.size - 1.0)
+        let inbound = volume * tap.sample_rate
+        let kept: f64 = if tap.down || inbound <= 0.0 { 0.0 } else { (capacity / inbound).min(1.0) }
+        for link in drawn[at..] {
+            if link.to_node != slot || kept <= 0.0 { continue }
+            let source = t.board.nodes[link.from_node]
+            let done = (rows[link.from_node].inbound - rows[link.from_node].dropped) * tap.sample_rate * kept
+            let origin = origins[link.from_node]
+            for index in 0..origin.keys.len {
+                let kind = origin.keys.at(index)
+                let samples = done * origin.values[kind]
+                if samples <= 0.0 { continue }
+                let entry = entries.find_index({ each => each.type_code == source.type_code && each.kind == kind }) ?? entries.len()
+                if entry == entries.len() { entries.push(Sampled { type_code: source.type_code, kind }) }
+                if !bit_set(seen_regions[kind], source.region_index) {
+                    seen_regions[kind] |= 1 << source.region_index
+                    out.regions.add(kind, 1.0)
+                }
+                entries[entry].samples += samples
+                if source.mesh { entries[entry].meshed += samples }
+                if source.type_code == solver.component.SERVER && RUNTIME_LANGUAGE[source.runtime] == solver.language.JAVA { entries[entry].profiled += samples }
+                if kinds[kind].rate > 0.0 && PROFILE_SCORED[kind] {
+                    let lost = samples * (1.0 - kinds[kind].success * kinds[kind].apdex)
+                    let loss = losses.find_index({ each => each.type_code == source.type_code }) ?? losses.len()
+                    if loss == losses.len() { losses.push(Loss { type_code: source.type_code, lost: 0.0 }) }
+                    losses[loss].lost += lost
+                }
+            }
+        }
+        let utilization: f64 = if capacity > 0.0 { inbound / capacity } else { 0.0 }
+        rows[slot].inbound = inbound
+        rows[slot].capacity = capacity
+        rows[slot].utilization = utilization
+        rows[slot].limit = if inbound > capacity { solver.limit.THROUGHPUT } else { solver.limit.NONE }
+        rows[slot].state = state_of(tap.down, volume, utilization, false)
+        rows[slot].tap = sampled.len()
+        sampled.push(traffic)
+    }
+    for entry in entries {
+        out.pools[entry.kind] += INSIGHT_YIELD * (entry.samples.sqrt() + MESH_INSIGHT * entry.meshed.sqrt() + JVM_INSIGHT * entry.profiled.sqrt()) * game.insight_perk
+        out.breadth.add(entry.kind, 1.0)
+    }
+    let tail: f64 = if game.has(solver.research.TAIL_SAMPLING) { 2.0 } else { 1.0 }
+    for loss in losses { out.pools[NR] += INSIGHT_YIELD * FAILURE_YIELD * loss.lost.max(0.0).sqrt() * game.insight_perk * tail }
+    out
+}
+
+/// Writes the Receipt of each kind that reaches a server or a database.
+fn put_receipts(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64) {
+    let node = t.board.nodes[slot]
+    let model = t.pass.models[slot]
+    let rates = t.pass.arriving[slot]
+    let order = t.pass.order[slot]
+    let head = w.len()
+    let count: u64 = 0
+    put_index(mut w, 0)
+    let server = node.type_code == solver.component.SERVER
+    if !server && node.type_code != solver.component.DATABASE && node.type_code != solver.component.REPLICA { return }
+    for index in 0..order.len {
+        let kind = order.at(index)
+        if rates[kind] <= 0.0 { continue }
+        lines.items.clear()
+        let priced: Option<Priced> = .None
+        if !server {
+            priced = database_receipt(t.board.game, node, model, rates, kind, mut lines)
+        } else if kind < NR {
+            priced = .Some(server_receipt(t.board.game, node, model, kind, t.board.code.rows[slot], t.board.flags[slot], mut lines))
+        }
+        if priced is .Some(receipt) {
+            count += 1
+            put_index(mut w, kind)
+            put(mut w, receipt.base)
+            put_index(mut w, lines.items.len())
+            for line in lines.items {
+                put_index(mut w, line.cause)
+                put_flag(mut w, line.plus)
+                put(mut w, line.value)
+            }
+            put(mut w, receipt.total)
+        }
+    }
+    w[head] = count.to_f64()
+}
+
+fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow, origin: Keyed, sampled: [Keyed], waits: [f64]) {
+    let node = t.board.nodes[slot]
+    let type_code = node.type_code
+    let model = t.pass.models[slot]
+    let rates = t.pass.arriving[slot]
+    let order = t.pass.order[slot]
+    let inbound = order.sum(rates)
+
+    let hops = Keyed {}
+    let spent: f64 = 0.0
+    let work = Keyed {}
+    let work_total: f64 = 0.0
+    let busiest: u64 = NOTHING
+    for index in 0..order.len {
+        let kind = order.at(index)
+        if bit_set(model.service_mask, kind) { hops.add(kind, model.service_fixed[kind] + model.service_variable[kind]) }
+        spent += rates[kind] * hops.values[kind]
+        work.add(kind, rates[kind] * (if model.work_unit == NOTHING { 1.0 } else { model.work[kind] }))
+        work_total += work.values[kind]
+        if busiest == NOTHING { busiest = kind } else if rates[kind] > rates[busiest] { busiest = kind }
+    }
+    let p99: f64 = 0.0
+    if inbound > 0.0 && busiest != NOTHING {
+        if bit_set(model.service_mask, busiest) {
+            p99 = Hop { fixed_ms: model.service_fixed[busiest], variable_ms: model.service_variable[busiest], tail_p: model.tail_p, tail_ms: model.tail_ms }.alone().percentile(0.99)
+        }
+    }
+
+    put(mut w, row.inbound)
+    if row.tap == NOTHING { put_keyed(mut w, order, rates) } else { put_keyed(mut w, sampled[row.tap].keys, sampled[row.tap].values) }
+    put(mut w, row.capacity)
+    put(mut w, row.utilization)
+    put_index(mut w, row.limit)
+    put(mut w, if inbound > 0.0 { spent / inbound } else { 0.0 })
+    put(mut w, p99)
+    put_keyed(mut w, hops.keys, hops.values)
+    let waiting = Keyed {}
+    if type_code == solver.component.QUEUE {
+        for index in 0..t.pass.task_order[slot].len {
+            let kind = t.pass.task_order[slot].at(index)
+            if t.pass.tasks[slot][kind] > 0.0 { waiting.add(kind, waits[slot]) }
+        }
+    }
+    put_keyed(mut w, waiting.keys, waiting.values)
+    if work_total > 0.0 {
+        for index in 0..order.len {
+            let kind = order.at(index)
+            work.values[kind] = work.values[kind] / work_total
+        }
+        put_keyed(mut w, work.keys, work.values)
+    } else {
+        put_index(mut w, 0)
+    }
+    put(mut w, if model.work_unit == NOTHING { -1.0 } else { model.work_unit.to_f64() })
+    put(mut w, if inbound > 0.0 { work_total / inbound } else { 0.0 })
+    put_receipts(mut w, mut lines, t, slot)
+    put(mut w, inbound.min(t.pass.repeated[slot]))
+    put_index(mut w, origin.keys.len)
+    for index in 0..origin.keys.len {
+        put_index(mut w, origin.keys.at(index))
+        put(mut w, inbound * origin.values[origin.keys.at(index)])
+    }
+    put(mut w, row.dropped)
+    put(mut w, row.refused)
+    put(mut w, t.pass.stranded[slot])
+    let stranded = t.pass.stranded_kinds[slot]
+    put_index(mut w, stranded.len)
+    for index in 0..stranded.len { put_index(mut w, stranded.at(index)) }
+    put_gauge(mut w, t.pass.pools[slot])
+    let cache = type_code == solver.component.CACHE
+    let hits = t.pass.hits[slot]
+    put_option(mut w, if cache || type_code == solver.component.CDN { .Some(hits) } else { .None })
+    put_option(mut w, if cache { .Some(rates[solver.kind.Q_READ] * (1.0 - hits) * eviction_share_of(t.board.game, node)) } else { .None })
+    put_option(mut w, if type_code == solver.component.QUEUE || type_code == solver.component.LOG { .Some(waits[slot]) } else { .None })
+    put_option(mut w, if type_code == solver.component.REPLICA { .Some(t.pass.lag_ms) } else { .None })
+    put_flag(mut w, model.disk)
+    let sent = Keyed {}
+    for edge in t.board.design.outs.of(slot) {
+        for index in 0..t.pass.link_kinds[edge].len {
+            let kind = t.pass.link_kinds[edge].at(index)
+            sent.add(kind, t.pass.links[edge][kind])
+        }
+    }
+    put_keyed(mut w, sent.keys, sent.values)
+    put_gauge(mut w, model.resources.cpu_cores)
+    put_gauge(mut w, model.resources.ram_gb)
+    put_gauge(mut w, model.resources.slots)
+    put_gauge(mut w, model.resources.network_kbps)
+    put_gauge(mut w, model.resources.credits)
+    put_flag(mut w, model.throttled)
+    put_flag(mut w, model.swapping)
+    put_index(mut w, row.state)
+}
+
+fn eviction_share_of(game: Game, node: Node) -> f64 {
+    let hot = hot_data_gb(game.users)
+    if hot <= 0.0 { return 0.0 }
+    (1.0 - (flat_scale(node.size) * CACHE_ENGINES_MEMORY[node.cache_engine] / hot).min(1.0)).max(0.0)
+}
+
+fn put_link(mut w: Vec<f64>, t: Tree, mut k: Work, link: Drawn, rows: [NodeRow], sampled: [Keyed]) {
+    let source = rows[link.from_node]
+    if COMPONENT_TAP[t.board.nodes[link.to_node].type_code] {
+        let traffic = sampled_traffic(t, rows, sampled, link.from_node, TAP_LINK_SHARE)
+        put(mut w, (source.inbound - source.dropped) * TAP_LINK_SHARE)
+        put_keyed(mut w, traffic.keys, traffic.values)
+        for _ in 0..6u64 { put(mut w, 0.0) }
+        return
+    }
+    let target = rows[link.to_node]
+    let failing = target.state == solver.state.DOWN || target.refused > 0.0 || target.dropped > LINK_FAILING_MIN_DROPPED
+    if link.edge == NOTHING {
+        for _ in 0..3u64 { put(mut w, 0.0) }
+        put_flag(mut w, failing)
+        for _ in 0..4u64 { put(mut w, 0.0) }
+        return
+    }
+    let policy = t.board.design.edges[link.edge]
+    let carried = t.pass.links[link.edge]
+    let keys = t.pass.link_kinds[link.edge]
+    let rate = keys.sum(carried)
+    let watched = policy.retry != 0 || (link.breaker && t.board.game.has(solver.research.CIRCUIT_BREAKERS))
+    let watches = watched && !policy.open
+    let busiest = solver.kind.PAGE
+    let most: f64 = -1.0
+    let failure: f64 = 0.0
+    let timeout: f64 = 0.0
+    let mean: f64 = 0.0
+    let p99: f64 = 0.0
+    for index in 0..keys.len {
+        let kind = keys.at(index)
+        if carried[kind] > most {
+            most = carried[kind]
+            busiest = kind
+        }
+        if rate > 0.0 {
+            let weight = carried[kind] / rate
+            let late = t.over_budget_on(mut k, link.edge, kind)
+            let answer = t.latency(mut k, link.edge, kind)
+            timeout += weight * late
+            mean += weight * answer.mean()
+            p99 = p99.max(answer.percentile(0.99))
+            if watches { failure += weight * t.failure_on(mut k, link.edge, kind) }
+        }
+    }
+    put(mut w, rate)
+    put_keyed(mut w, keys, carried)
+    put_index(mut w, busiest)
+    put_flag(mut w, failing)
+    put(mut w, failure)
+    put(mut w, timeout)
+    put(mut w, mean)
+    put(mut w, p99)
+}
+
+/// Writes the whole Ledger to `desk.wire` and returns the revenue per second.
+pub fn write_ledger(t: Tree, mut k: Work, routes: [Route], mut desk: Desk) -> f64 {
+    let board = t.board
+    let game = board.game
+    let count = board.nodes.len()
+    desk.done.count(t, mut k)
+
+    let kinds: [KindRow; 17] = [KindRow {}; 17]
+    let revenue_by_kind: [f64; 17] = [0.0; 17]
+    let fines_by_kind: [f64; 17] = [0.0; 17]
+    let errors: [f64; 13] = [0.0; 13]
+    let demand: f64 = 0.0
+    let served: f64 = 0.0
+    let satisfied: f64 = 0.0
+    let latency: f64 = 0.0
+    let revenue: f64 = 0.0
+    let fines: f64 = 0.0
+    let failing = Order {}
+    desk.totals.clear()
+    desk.region_rows.clear()
+    desk.mixture.clear()
+    let weight: f64 = 0.0
+    for kind in 0..NR {
+        let rate = board.demand[kind]
+        if rate <= 0.0 { continue }
+        let score = score_kind(t, mut k, routes, desk.done, kind, rate, mut desk.answers)
+        let result = score.result
+        kinds[kind] = KindRow {
+            rate
+            success: result.success
+            apdex: score.apdex
+            completion: score.completion
+            mean: result.mean()
+            p50: result.percentile(0.5)
+            p95: result.percentile(0.95)
+            p99: result.percentile(0.99)
+        }
+        if !PROFILE_SCORED[kind] { continue }
+        for at in 0..desk.answers.len() {
+            let answer = desk.answers[at].outcome
+            let route = desk.answers[at].route
+            let sent = rate * route.share
+            let own = answer.apdex(PROFILE_APDEX[kind]) * score.finish
+            let total = desk.totals.find_index({ each => each.region_index == route.region_index }) ?? desk.totals.len()
+            if total == desk.totals.len() { desk.totals.push(RegionTotal { region_index: route.region_index, sent: 0.0, satisfied: 0.0 }) }
+            desk.totals[total].sent += sent
+            desk.totals[total].satisfied += sent * answer.success * own
+            let row = RegionRow {
+                region_index: route.region_index
+                kind
+                rate: sent
+                success: answer.success
+                apdex: own
+                near: desk.answers[at].raw.apdex(PROFILE_APDEX[kind]) * score.finish
+                lost: answer.lost
+                hop_ms: user_hop_ms(game, route.extra_ms, kind)
+                p99: answer.percentile(0.99)
+            }
+            let known = desk.region_rows.find_index({ each => each.region_index == route.region_index && each.kind == kind }) ?? desk.region_rows.len()
+            if known == desk.region_rows.len() { desk.region_rows.push(row) } else { desk.region_rows[known] = row }
+        }
+        let answered_rate = rate * result.success
+        demand += rate
+        served += answered_rate
+        satisfied += answered_rate * score.apdex
+        latency += answered_rate * result.mean()
+        revenue += score.earned
+        if score.earned > 0.0 { revenue_by_kind[kind] = score.earned }
+        for cause in 0..FAULTS { errors[cause] += rate * result.lost[cause] }
+        if !game.sandbox && bit_set(MONEY_KINDS_MASK, kind) {
+            let fine = rate * result.lost[solver.fault.STALE] * KIND_VALUE[kind] * VENTURE_STALE_FINE[at_most(game.venture, VENTURE_STALE_FINE.len() - 1)]
+            if fine > 0.0 {
+                fines += fine
+                fines_by_kind[kind] = fine
+            }
+        }
+        if result.success > 0.0 {
+            desk.mixture.push(Weighed { outcome: result, weight: answered_rate })
+            weight += answered_rate
+        }
+        if result.success < FAILING_MAX_SUCCESS && result.lost[solver.fault.STRANDED] >= FAILING_MIN_STRANDED { failing.push(kind) }
+    }
+    revenue += game.subscriptions
+
+    desk.rows.clear()
+    for slot in 0..count { desk.rows.push(node_row(t, slot)) }
+    trace_origins(t, mut desk.origins)
+    let insight = insight_of(t, kinds, desk.origins, mut desk.rows, mut desk.sampled)
+
+    desk.wire.clear()
+    put_index(mut desk.wire, count)
+    for slot in 0..count { put_node(mut desk.wire, mut desk.lines, t, slot, desk.rows[slot], desk.origins[slot], desk.sampled, desk.done.waits) }
+    for link in board.design.drawn { put_link(mut desk.wire, t, mut k, link, desk.rows, desk.sampled) }
+
+    let asked: u64 = 0
+    for row in kinds { if row.rate > 0.0 { asked += 1 } }
+    put_index(mut desk.wire, asked)
+    for kind in 0..NR {
+        let row = kinds[kind]
+        if row.rate > 0.0 {
+            put_index(mut desk.wire, kind)
+            put(mut desk.wire, row.rate)
+            put(mut desk.wire, row.success)
+            put(mut desk.wire, row.apdex)
+            put_option(mut desk.wire, row.completion)
+            put(mut desk.wire, row.mean)
+            put(mut desk.wire, row.p50)
+            put(mut desk.wire, row.p95)
+            put(mut desk.wire, row.p99)
+        }
+    }
+    put(mut desk.wire, demand)
+    put(mut desk.wire, served)
+    let error_total: f64 = 0.0
+    for error in errors {
+        put(mut desk.wire, error)
+        error_total += error
+    }
+    put(mut desk.wire, if demand > 0.0 { error_total / demand } else { 0.0 })
+    put(mut desk.wire, if served > 0.0 { latency / served } else { 0.0 })
+    if weight > 0.0 {
+        let blend = Blend { total: weight }
+        for part in desk.mixture { blend.add(part.outcome, part.weight) }
+        let overall = blend.finish()
+        put(mut desk.wire, overall.percentile(0.5))
+        put(mut desk.wire, overall.percentile(0.95))
+        put(mut desk.wire, overall.percentile(0.99))
+    } else {
+        for _ in 0..3u64 { put(mut desk.wire, 0.0) }
+    }
+    put(mut desk.wire, if demand > 0.0 { satisfied / demand } else { 1.0 })
+    put_regions(mut desk.wire, desk.totals, desk.region_rows)
+
+    put(mut desk.wire, revenue)
+    put(mut desk.wire, game.subscriptions)
+    for pool in insight.pools { put(mut desk.wire, pool) }
+    put_keyed(mut desk.wire, insight.breadth.keys, insight.breadth.values)
+    put_keyed(mut desk.wire, insight.regions.keys, insight.regions.values)
+
+    let bill = bill_of(t, desk.rows, kinds[solver.kind.BUY].rate * kinds[solver.kind.BUY].success)
+    put(mut desk.wire, bill.total)
+    put(mut desk.wire, fines)
+    put(mut desk.wire, game.salaries)
+    put(mut desk.wire, bill.egress)
+    put(mut desk.wire, bill.third_party)
+    put(mut desk.wire, game.shares[0])
+    put(mut desk.wire, game.shares[1])
+    put(mut desk.wire, game.shares[2] + bill.retrieval)
+    put(mut desk.wire, bill.egress)
+    put(mut desk.wire, bill.third_party)
+    put(mut desk.wire, bill.requests)
+    put(mut desk.wire, game.shares[3])
+    put(mut desk.wire, game.salaries)
+    put_nonzero(mut desk.wire, revenue_by_kind)
+    put_nonzero(mut desk.wire, fines_by_kind)
+    put_costs(mut desk.wire, game, kinds, demand, bill.total)
+    put(mut desk.wire, velocity_of(t, desk.rows))
+    put_index(mut desk.wire, failing.len)
+    for index in 0..failing.len { put_index(mut desk.wire, failing.at(index)) }
+    // The host asks for the Bottleneck apart from the Ledger.
+    put(mut desk.wire, -1.0)
+    put_busiest_by_kind(mut desk.wire, t, desk.rows)
+    revenue
+}
+
+fn put_regions(mut w: Vec<f64>, totals: [RegionTotal], rows: [RegionRow]) {
+    put_index(mut w, totals.len())
+    for total in totals {
+        put_index(mut w, total.region_index)
+        put(mut w, if total.sent > 0.0 { total.satisfied / total.sent } else { 1.0 })
+    }
+    put_index(mut w, totals.len())
+    for total in totals {
+        put_index(mut w, total.region_index)
+        let head = w.len()
+        let count: u64 = 0
+        put_index(mut w, 0)
+        for row in rows {
+            if row.region_index == total.region_index {
+                count += 1
+                put_index(mut w, row.kind)
+                put(mut w, row.rate)
+                put(mut w, row.success)
+                put(mut w, row.apdex)
+                put(mut w, row.near)
+                for share in row.lost { put(mut w, share) }
+                put(mut w, row.hop_ms)
+                put(mut w, row.p99)
+            }
+        }
+        w[head] = count.to_f64()
+    }
+}
+
+/// The busiest Node that each kind passes, when one is busy.
+fn put_busiest_by_kind(mut w: Vec<f64>, t: Tree, rows: [NodeRow]) {
+    let head = w.len()
+    let count: u64 = 0
+    put_index(mut w, 0)
+    for kind in 0..NR {
+        let best: u64 = NOTHING
+        let most = BUSY_UTILIZATION
+        for slot in 0..rows.len() {
+            let node = t.board.nodes[slot]
+            if rows[slot].utilization > most && COMPONENT_LIMITING[node.type_code] && !node.down && t.pass.arriving[slot][kind] > 0.0 {
+                most = rows[slot].utilization
+                best = slot
+            }
+        }
+        if best != NOTHING {
+            count += 1
+            put_index(mut w, kind)
+            put_index(mut w, best)
+        }
+    }
+    w[head] = count.to_f64()
+}
+
+/// The three busiest Nodes, busiest first. NOTHING fills the places left.
+pub fn busiest_nodes(nodes: [Node], rows: [NodeRow]) -> [u64; 3] {
+    let best: [u64; 3] = [NOTHING; 3]
+    for slot in 0..rows.len() {
+        let utilization = rows[slot].utilization
+        if utilization > BUSY_UTILIZATION && COMPONENT_LIMITING[nodes[slot].type_code] && !nodes[slot].down {
+            let place: u64 = 3
+            while place > 0 {
+                let above = best[place - 1]
+                if above != NOTHING { if rows[above].utilization >= utilization { break } }
+                if place < 3 { best[place] = above }
+                place -= 1
+            }
+            if place < 3 { best[place] = slot }
+        }
+    }
+    best
+}

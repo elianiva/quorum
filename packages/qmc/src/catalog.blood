@@ -1,0 +1,388 @@
+/// The typed catalog that lowering builds and every later pass reads.
+namespace qmc
+
+@derive(Eq)
+pub struct Name { pub text: str, pub span: Span }
+
+@derive(Copy)
+pub struct Spanned<T> { pub value: T, pub span: Span }
+
+/// A value that goes into the output as written.
+pub enum Value {
+    Str(str)
+    Num(Number)
+    /// `(ref RUNTIMES puma blurb)`: a property of a TypeScript value.
+    Ref(Vec<Name>)
+    /// A TypeScript constant, used as a number.
+    Const(Name)
+}
+
+pub struct Track { pub key: Name, pub label: str }
+
+/// The kind of value a study shape field holds.
+@derive(Copy, Eq)
+pub enum FieldType {
+    /// A whole number, written plain.
+    Count
+    /// A share from 0% to 100%, written with `%`.
+    Share
+    /// A time, written with a unit and emitted in seconds.
+    Seconds
+}
+
+pub fn FieldType.dimension(t: FieldType) -> Dimension {
+    match t {
+        .Count => .Plain
+        .Share => .Share
+        .Seconds => .Time
+    }
+}
+
+pub struct ShapeField { pub name: Name, pub ty: FieldType }
+
+pub struct ShapeKind { pub name: Name, pub fields: Vec<ShapeField> }
+
+pub struct ShapeValue { pub name: Name, pub value: Spanned<Value> }
+
+pub struct Shape { pub kind: Name, pub fields: Vec<ShapeValue>, pub span: Span }
+
+pub struct Names { pub items: Vec<Name>, pub span: Span }
+
+pub struct Research {
+    pub id: Name
+    pub name: Spanned<Value>
+    pub track: Name
+    pub cost: Spanned<Number>
+    pub era: Name
+    /// The research to finish first.
+    pub prior: Vec<Name>
+    pub blurb: Spanned<Value>
+    /// When to take this research, shown beside its detail.
+    pub advice: Option<Spanned<Value>>
+    /// The Insight pools a study draws on.
+    pub insight: Option<Names>
+    pub shape: Option<Shape>
+    pub breadth: Option<Spanned<Number>>
+    pub region_breadth: Option<Spanned<Number>>
+    /// `(framework laravel)`: the framework this research unlocks.
+    pub unlocks_framework: Option<Name>
+    pub span: Span
+}
+
+pub struct MixShare { pub kind: Name, pub share: Spanned<Number> }
+
+/// A traffic mix: the share of requests of each kind. Shares are exact, so the check that they
+/// sum to 100% needs no tolerance.
+pub struct Mix {
+    pub name: Option<Name>
+    pub shares: Vec<MixShare>
+    pub span: Span
+}
+
+pub enum MixRef { Named(Name), Inline(Mix) }
+
+pub struct Era {
+    pub id: Name
+    pub name: Spanned<Value>
+    pub slo: Spanned<Number>
+    /// `.None` when the Era has no incidents (`:incident-every none`).
+    pub incident_every: Option<Spanned<Number>>
+    pub max_severity: Spanned<Number>
+    pub market: Spanned<Number>
+    /// `.None` when the Era never raises (`:raise-at never`).
+    pub raise_at: Option<Spanned<Number>>
+    pub raise_span: Span
+    pub grant: Spanned<Number>
+    pub dilution: Spanned<Number>
+    pub growth: Spanned<Number>
+    pub apdex_target: Spanned<Number>
+    pub cost_index: Spanned<Number>
+    pub salary_index: Spanned<Number>
+    pub mix: MixRef
+    pub question: Spanned<Value>
+    pub arrivals: Spanned<Value>
+    pub span: Span
+}
+
+/// A build group, `(edge "Edge")`, or a dock group, `(edge "Edge" :family edge)`.
+pub struct Group { pub key: Name, pub label: str, pub family: Option<Name> }
+
+/// A list of kinds: names, or `(requests)` and `(requests except rt)`, which follow the declared
+/// request kinds.
+pub enum KindList {
+    Names(Vec<Name>)
+    Requests { except: Vec<Name> }
+}
+
+/// The kinds in order. Request kinds come from the catalog, so `(requests)` stays in step.
+pub fn KindList.resolve(list: KindList, catalog: Catalog) -> Vec<str> {
+    match list {
+        .Names(names) => texts(names)
+        .Requests { except } => {
+            let kinds = texts(catalog.request_kinds)
+            kinds.retain { kind => !names_have(except, kind) }
+            kinds
+        }
+    }
+}
+
+/// The kinds of a list a component may leave out.
+pub fn Catalog.kinds(c: Catalog, list: Option<KindList>) -> Vec<str> {
+    if list is .Some(kinds) { kinds.resolve(c) } else { [] }
+}
+
+@derive(Copy)
+pub enum Capacity { Unlimited, Of(Spanned<Number>) }
+
+pub struct Component {
+    pub id: Name
+    pub code: Name
+    pub name: Spanned<Value>
+    pub product: Spanned<Value>
+    pub group: Name
+    pub dock: Name
+    pub cost: Spanned<Number>
+    /// A time, or a constant in milliseconds.
+    pub latency: Spanned<Value>
+    pub burn: Option<Spanned<Number>>
+    pub steps: Option<Spanned<Number>>
+    pub max_out: Option<Spanned<Number>>
+    pub unlock: Option<Name>
+    pub capacity: Option<Capacity>
+    pub capacity_span: Option<Span>
+    pub flags: Vec<Name>
+    pub accepts: Option<KindList>
+    pub sends: Option<KindList>
+    pub fallback: Option<KindList>
+    /// Components that may link into this one, by id.
+    pub inbound: Vec<Name>
+    /// Components this one may link into, by id.
+    pub outbound: Vec<Name>
+    pub glossary: Vec<Name>
+    pub blurb: Spanned<Value>
+    pub span: Span
+}
+
+pub fn Component.has(c: Component, flag: str) -> bool { names_have(c.flags, flag) }
+
+pub struct Surge { pub kind: Name, pub by: Spanned<Value> }
+
+pub struct Incident {
+    pub id: Name
+    pub name: Spanned<Value>
+    pub era: Name
+    /// 1 is the worst.
+    pub severity: Spanned<Number>
+    /// The severity it steps to when left alone, from `:severity (3 -> 2)`.
+    pub escalates_to: Option<Spanned<Number>>
+    pub duration: Spanned<Number>
+    pub actions: Vec<Name>
+    pub fallacy: Option<Name>
+    pub cascades: Option<Name>
+    /// `:surge (media 4)`: the request kind that surges, and by how many times.
+    pub surge: Option<Surge>
+    pub failures: Option<Spanned<Number>>
+    pub cause: Spanned<Value>
+    pub prevention: Spanned<Value>
+    pub span: Span
+}
+
+/// `(id NAME VALUES)`: an Effect Schema for a generated array of ids.
+pub struct IdDef { pub name: Name, pub values: Name, pub span: Span }
+
+/// What a refusal names: fixed text, or `:labels TABLE`, the value's `name` in that table.
+pub enum GateLabel { Text(Spanned<str>), Table(Name) }
+
+/// The values a gate leaves open before its research, or the ones it locks.
+pub struct GateValues { pub locked: bool, pub values: Vec<Datum> }
+
+/// A state field's `:gate (gzip "Gzip" :lock-all)`: a setting that needs research. Without
+/// `:locked` or `:lock-all`, every value but the field's default needs the research.
+pub struct Gate {
+    pub component: Name
+    pub field: Name
+    pub research: Name
+    pub what: GateLabel
+    pub open: GateValues
+    pub span: Span
+}
+
+pub enum StateType {
+    Enum(Vec<Spanned<str>>)
+    /// `(key-of table)`: the enum of a keyed table's keys, resolved once every file is lowered.
+    KeyOf(Name)
+    OneOf(Vec<Spanned<Number>>)
+    Number
+    Bool
+}
+
+pub struct StateField {
+    /// The content key, such as `shard-key`.
+    pub key: Name
+    pub ty: StateType
+    pub default: Datum
+    /// The research the field's gate needs.
+    pub research: Option<Name>
+    pub label: Option<GateLabel>
+    /// `:required`: the schema has no default.
+    pub required: bool
+    /// `:schema ShardKey`: the name of the generated Schema const for an enum or number.
+    pub schema: Option<Name>
+    /// `:values SHARD_COUNTS`: the name of the generated tuple for a one-of.
+    pub values_name: Option<Name>
+    pub setter: Setter
+    pub span: Span
+}
+
+/// `(setShards :refuse "Only a Database shards." :values-label "Shard counts")`.
+pub struct Setter {
+    /// The exported setter's name.
+    pub name: Option<Name> = .None
+    /// `:refuse`: the refusal for another Component.
+    pub only: Option<Spanned<str>> = .None
+    /// `:values-label`: what the refusal calls the allowed values.
+    pub values_what: Option<Spanned<str>> = .None
+    /// `:scope all-of-type`: the setter patches every Node of the Component.
+    pub scope: Option<Name> = .None
+}
+
+/// `(state database (field shard-key (enum hash range) :default hash))`: a Component's writable
+/// settings, in one place. A field with `:gate` also declares the gate on that setting.
+pub struct State {
+    pub component: Name
+    /// The stem of the content file, which names the generated module the descriptor lands in.
+    pub module: str
+    pub fields: Vec<StateField>
+    pub span: Span
+}
+
+pub struct Catalog {
+    pub tracks: Vec<Track> = []
+    pub shape_kinds: Vec<ShapeKind> = []
+    pub research: Vec<Research> = []
+    pub mixes: Vec<Mix> = []
+    pub eras: Vec<Era> = []
+    pub fallacies: Vec<Name> = []
+    /// `(kinds :request (…) :backend (…))`: every request and backend kind, in order.
+    pub request_kinds: Vec<Name> = []
+    pub backend_kinds: Vec<Name> = []
+    /// The backend kinds that touch stored data.
+    pub data_kinds: Vec<Name> = []
+    /// Backend kinds that leave the system, such as a call to a third party. No component
+    /// receives them.
+    pub external_kinds: Vec<Name> = []
+    pub build_groups: Vec<Group> = []
+    pub dock_groups: Vec<Group> = []
+    pub components: Vec<Component> = []
+    pub incidents: Vec<Incident> = []
+    pub defs: Vec<Def> = []
+    pub type_defs: Vec<TypeDef> = []
+    pub ids: Vec<IdDef> = []
+    pub gates: Vec<Gate> = []
+    pub states: Vec<State> = []
+    /// `(solver …)`: the Solver catalog's declarations, in order.
+    pub solver: Vec<Clause> = []
+    /// `(sandbox …)`: the guided Sandboxes, in declaration order.
+    pub sandboxes: Vec<Sandbox> = []
+    /// `(sandbox-themes …)`: the themes the title screen groups Sandboxes by, in order.
+    pub sandbox_themes: Vec<Name> = []
+    /// `(sandbox-research …)`: a named list of Research a Sandbox can require.
+    pub sandbox_research: Vec<SandboxResearch> = []
+    /// `(design …)`: the fixed Designs, in declaration order.
+    pub designs: Vec<Design> = []
+}
+
+/// Adds the entries of a later file, after this one's.
+pub fn Catalog.append(mut c: Catalog, move more: Catalog) {
+    c.tracks.append_move(move more.tracks)
+    c.shape_kinds.append_move(move more.shape_kinds)
+    c.research.append_move(move more.research)
+    c.mixes.append_move(move more.mixes)
+    c.eras.append_move(move more.eras)
+    c.fallacies.append_move(move more.fallacies)
+    c.request_kinds.append_move(move more.request_kinds)
+    c.backend_kinds.append_move(move more.backend_kinds)
+    c.data_kinds.append_move(move more.data_kinds)
+    c.external_kinds.append_move(move more.external_kinds)
+    c.build_groups.append_move(move more.build_groups)
+    c.dock_groups.append_move(move more.dock_groups)
+    c.components.append_move(move more.components)
+    c.incidents.append_move(move more.incidents)
+    c.defs.append_move(move more.defs)
+    c.type_defs.append_move(move more.type_defs)
+    c.ids.append_move(move more.ids)
+    c.gates.append_move(move more.gates)
+    c.states.append_move(move more.states)
+    c.solver.append_move(move more.solver)
+    c.sandboxes.append_move(move more.sandboxes)
+    c.sandbox_themes.append_move(move more.sandbox_themes)
+    c.sandbox_research.append_move(move more.sandbox_research)
+    c.designs.append_move(move more.designs)
+}
+
+/// The position of an Era id in the catalog. The content names Eras; the generated data uses
+/// their index.
+pub fn Catalog.era_index(c: Catalog, id: str) -> Option<u64> {
+    c.eras.find_index { era => era.id.text == id }
+}
+
+/// The text of each name.
+pub fn texts(names: [Name]) -> Vec<str> { [name.text.clone() for name in names] }
+
+pub fn names_have(names: [Name], text: str) -> bool { names.any { name => name.text == text } }
+
+/// `shard-key` to `shardKey`, the key a Node field uses.
+pub fn camel(name: str) -> str {
+    let out = std.text.with_capacity(name.len())
+    let upper = false
+    for c in name.chars() {
+        if c == '-' {
+            upper = true
+        } else if upper {
+            out.push_char(std.text.upper_char(c))
+            upper = false
+        } else {
+            out.push_char(c)
+        }
+    }
+    out
+}
+
+/// `shardKey` to `ShardKey`, the name a field's Schema const takes by default.
+pub fn pascal(name: str) -> str {
+    let out = std.text.with_capacity(name.len())
+    let first = true
+    for c in name.chars() {
+        out.push_char(if first { std.text.upper_char(c) } else { c })
+        first = false
+    }
+    out
+}
+
+/// `db-engines` to `DB_ENGINES`, the name a constant is exported under. A name that already has an
+/// uppercase letter is a TypeScript name such as `wideGlossary` and stays as written.
+pub fn constant(name: str) -> str {
+    let bytes: [u8] = name
+    if !bytes.any({ c => std.text.is_ascii_upper(c) }) { return scream(name) }
+    let out = std.text.with_capacity(name.len())
+    out.push(name)
+    out
+}
+
+/// `db-engines` to `DB_ENGINES`, whatever its letters are.
+pub fn scream(name: str) -> str {
+    let out = std.text.with_capacity(name.len())
+    for c in name.chars() {
+        if c == '-' || c == ' ' {
+            out.push("_")
+        } else {
+            out.push_char(if c < 0x80 { std.text.upper_char(c) } else { c })
+        }
+    }
+    out
+}
+
+/// `read-replica` to `Read Replica`, the default label a refusal uses.
+pub fn title(id: str) -> str {
+    std.text.join([pascal(word) for word in id.split("-")], " ")
+}

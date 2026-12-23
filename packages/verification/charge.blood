@@ -1,0 +1,124 @@
+// The worked example of the formal-verification skill: a client charges a card through a server and
+// retries when the reply is lost. No code in this repo does this.
+// Promise: the card is charged at most once, and the client learns that the charge went through.
+namespace models.charge
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// The server remembers the request key and does not charge again.
+    pub idempotent: bool = true
+    /// Bound on how many times the client sends the request.
+    pub max_sends: u8 = 3
+    /// A run may stop in any state. Only the liveness checks need these steps.
+    pub stutters: bool = false
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    /// How many times the client has sent the request.
+    pub sent: u8 = 0
+    /// Requests on the wire that the server has not handled.
+    pub in_flight: u8 = 0
+    /// How many times the card was charged.
+    pub charges: u8 = 0
+    /// The server has recorded the request key.
+    pub seen: bool = false
+    /// Replies on the wire that the client has not read.
+    pub replies: u8 = 0
+    /// The client knows that the charge went through.
+    pub confirmed: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act { Send, Handle, LoseReply, Receive, Stutter }
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, _s: State, mut out: Vec<Act>) {
+        for act in [Act.Send, .Handle, .LoseReply, .Receive] { out.push(act) }
+        if m.stutters { out.push(.Stutter) }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // The client sends the request: the first time, or again after a timeout.
+            .Send => {
+                if s.confirmed || s.sent >= m.max_sends { return .None }
+                .Some(State { sent: s.sent + 1, in_flight: s.in_flight + 1, ..s })
+            }
+            // The server handles one request and replies.
+            .Handle => {
+                if s.in_flight == 0 { return .None }
+                let charges = if m.idempotent && s.seen { s.charges } else { s.charges + 1 }
+                .Some(State { in_flight: s.in_flight - 1, charges, seen: true, replies: s.replies + 1, ..s })
+            }
+            // The network loses a reply. It never loses the last one the client can still get.
+            .LoseReply => {
+                if s.replies == 0 || (s.sent >= m.max_sends && s.in_flight + s.replies <= 1) { return .None }
+                .Some(State { replies: s.replies - 1, ..s })
+            }
+            // The client reads a reply.
+            .Receive => {
+                if s.replies == 0 { return .None }
+                .Some(State { replies: s.replies - 1, confirmed: true, ..s })
+            }
+            .Stutter => .Some(s)
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        models.breaks(mut broken, s.charges <= 1, "charged_at_most_once")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {}
+
+@derive(Copy)
+pub enum Pred { Confirmed }
+
+@derive(Copy, Eq)
+pub enum Law { Send, Handle, Receive }
+
+impl verify.Temporal<State, Act, Pred, Law> for Rules {
+    fn holds(_m: Self, _p: Pred, s: State) -> bool { s.confirmed }
+
+    fn law(_m: Self, a: Act) -> Option<Law> {
+        match a {
+            .Send => .Some(.Send)
+            .Handle => .Some(.Handle)
+            .Receive => .Some(.Receive)
+            .LoseReply | .Stutter => .None
+        }
+    }
+
+    fn law_bit(_m: Self, law: Law) -> u8 {
+        match law {
+            .Send => 0
+            .Handle => 1
+            .Receive => 2
+        }
+    }
+}
+
+/// The client logs `sent` and `confirmed`, and the server logs `charges`.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Send => .{ name: "send" }
+            .Handle => .{ name: "handle" }
+            .LoseReply => .{ name: "lose_reply", hidden: true }
+            .Receive => .{ name: "receive" }
+            .Stutter => .{ name: "stutter", hidden: true }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("sent", models.json_int(s.sent))
+        out.push("charges", models.json_int(s.charges))
+        out.push("confirmed", models.json_bool(s.confirmed))
+        out.finish()
+    }
+}

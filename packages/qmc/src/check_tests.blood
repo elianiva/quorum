@@ -1,0 +1,417 @@
+/// The rule passes, tested through `compile` so each rule is seen the way a content author sees it.
+namespace qmc
+
+/// Compiles files given as name and text.
+priv fn compile_files(files: [(str, str)]) -> Compiled needs { std.tasks.Tasks } {
+    let inputs = [Input { name: file.0.clone(), text: file.1.clone() } for file in files]
+    compile(move inputs, 2)
+}
+
+priv fn compile_one(text: str) -> Compiled needs { std.tasks.Tasks } { compile_files([("content/t.qm", text.clone())]) }
+
+/// The codes of a result, errors first, then by name. A warning reads `warning CODE`.
+priv fn codes_of(c: Compiled) -> Vec<str> {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    for d in c.diagnostics {
+        if d.severity == .Error { errors.push(d.code.clone()) } else { warnings.push("warning ${d.code}") }
+    }
+    errors.sort()
+    warnings.sort()
+    errors.append_move(move warnings)
+    errors
+}
+
+priv const PRELUDE: str = """
+    (kinds :request (page read write media) :backend (q-read))
+    (tracks (data "Data"))
+    (study-shapes (read-share :share share) (backlog :seconds seconds))
+
+    """
+
+/// An Era with valid defaults.
+priv fn era(id: str) -> str {
+    """
+    (era $id :name "$id" :slo 99% :incident-every none :max-severity 1 :market 100 :raise-at 50 :grant 10
+      :dilution 10% :growth 1% :apdex-target 90% :cost-index 1 :salary-index 1 :mix (:page 100%)
+      :question "q" :arrivals "a")
+
+    """
+}
+
+/// `era` with one `from` in it replaced.
+priv fn era_with(id: str, from: str, to: str) -> str needs { std.test.Asserts } { swap(era(id), from, to) }
+
+/// Replaces a text that must be there, so a test cannot pass because nothing changed.
+priv fn swap(text: str, from: str, to: str) -> str needs { std.test.Asserts } {
+    assert text.contains(from)
+    text.replace(from, to)
+}
+
+/// The codes for `body` after the prelude.
+priv fn era_codes(body: str) -> Vec<str> needs { std.tasks.Tasks } { codes_of(compile_one("$PRELUDE$body")) }
+
+/// The codes for `body` with three Eras declared.
+priv fn codes(body: str) -> Vec<str> needs { std.tasks.Tasks } { era_codes("${era("e0")}${era("e1")}${era("e2")}$body") }
+
+priv fn research(id: str, era: u64, prior: str, extra: str) -> str {
+    "(research $id :name \"$id\" :track data :cost 10 :era e$era :requires ($prior) :blurb \"b\" $extra)\n"
+}
+
+test "valid content compiles with no diagnostics" { provide { std.tasks.PoolTasks } {
+    let a = research("a", 0, "", "")
+    let b = research("b", 0, "a", ":shape (read-share :share 100%)")
+    let c = research("c", 1, "b", "")
+    assert codes("$a$b$c").is_empty()
+} }
+
+test "a requirement loop is one error naming the loop" { provide { std.tasks.PoolTasks } {
+    let a = research("a", 0, "c", "")
+    let b = research("b", 0, "a", "")
+    let c = research("c", 0, "b", "")
+    let d = research("d", 0, "d", "")
+    let compiled = compile_one("$PRELUDE$a$b$c$d")
+    let helps: Vec<str> = []
+    for d in compiled.diagnostics { if d.help is .Some(help) { helps.push(help.clone()) } }
+    assert helps == ["a → c → b → a", "d → d"]
+    assert compiled.outputs.is_empty()
+} }
+
+test "a def cycle is an error" { provide { std.tasks.PoolTasks } {
+    assert codes("(def A B)\n(def B A)\n") == ["def-cycle"]
+} }
+
+test "a def cycle across content files is an error" { provide { std.tasks.PoolTasks } {
+    let compiled = compile_files([("t.qm", "(def A B)\n"), ("team.qm", "(def B A)\n")])
+    assert codes_of(compiled) == ["def-cycle"]
+    assert compiled.outputs.is_empty()
+} }
+
+test "a self reading def keeps its own diagnostic" { provide { std.tasks.PoolTasks } {
+    assert codes("(def A A)\n") == ["self-reference"]
+} }
+
+test "requiring a later era is an error and the same era is not" { provide { std.tasks.PoolTasks } {
+    let b = research("b", 1, "a", "")
+    assert codes("${research("a", 1, "", "")}$b").is_empty()
+    assert codes("${research("a", 2, "", "")}$b") == ["later-era"]
+} }
+
+test "an implied requirement warns and an independent one does not" { provide { std.tasks.PoolTasks } {
+    let base = "${research("a", 0, "", "")}${research("b", 0, "a", "")}${research("x", 0, "", "")}"
+    assert codes("$base${research("c", 0, "b x", "")}").is_empty()
+    assert codes("$base${research("c", 0, "b a", "")}") == ["warning redundant-requires"]
+} }
+
+test "unknown names suggest the closest one" { provide { std.tasks.PoolTasks } {
+    let body = "${era("e0")}${research("pooling", 0, "", "")}${research("b", 0, "poolign", "")}"
+    let compiled = compile_one("$PRELUDE$body")
+    assert compiled.diagnostics[0].code == "unknown-research"
+    assert compiled.diagnostics[0].help == .Some("did you mean `pooling`?")
+} }
+
+priv fn shape_codes(shape: str) -> Vec<str> needs { std.tasks.Tasks } { codes(research("a", 0, "", ":shape ($shape)")) }
+
+test "shape values keep their dimension and range" { provide { std.tasks.PoolTasks } {
+    assert shape_codes("read-share :share 0%").is_empty()
+    assert shape_codes("read-share :share 101%") == ["shape-value"]
+    assert shape_codes("read-share :share 2s") == ["shape-value"]
+    assert shape_codes("backlog :seconds 500ms").is_empty()
+    assert shape_codes("backlog") == ["missing-key"]
+    assert shape_codes("backlog :seconds 1s :share 5%") == ["unknown-key"]
+} }
+
+test "empty and repeated insight pools are errors" { provide { std.tasks.PoolTasks } {
+    assert codes(research("a", 0, "", ":insight ()")) == ["empty-insight"]
+    assert codes(research("a", 0, "", ":insight (read read)")) == ["duplicate-insight"]
+} }
+
+test "values resolve through the catalog scope" { provide { std.tasks.PoolTasks } {
+    let known = swap(research("a", 0, "", ":shape (read-share :share 5%)"), "\"b\"", "(ref USED a)")
+    let missing = swap(research("c", 0, "", ""), "\"b\"", "(ref MISSING a)")
+    assert codes("(def USED (:a 1))\n$known$missing") == ["unknown-name"]
+} }
+
+test "two entries cannot unlock one framework" { provide { std.tasks.PoolTasks } {
+    let unlocks = ":unlocks (framework rails)"
+    assert codes("${research("a", 0, "", unlocks)}${research("b", 0, "", unlocks)}") == ["framework-twice"]
+} }
+
+test "a mix sums to exactly 100 percent where floats would not" { provide { std.tasks.PoolTasks } {
+    let mix = ":mix (:page 100%)"
+    assert era_codes(era_with("e", mix, ":mix (:page 10% :read 20% :write 70%)")).is_empty()
+    assert era_codes(era_with("e", mix, ":mix (:page 33.3% :read 33.3% :write 33.3%)")) == ["mix-total"]
+    let short = compile_one("$PRELUDE${era_with("e", mix, ":mix (:page 60% :read 39%)")}")
+    assert short.diagnostics[0].help == .Some("add 1% to a kind")
+    assert era_codes(era_with("e", mix, ":mix (:page 60% :page 40%)")) == ["duplicate"]
+} }
+
+test "named mixes resolve and are checked once" { provide { std.tasks.PoolTasks } {
+    let web = era_with("e", "(:page 100%)", "web")
+    assert era_codes("(mix web :page 50% :read 50%)\n$web").is_empty()
+    assert era_codes("(mix web :page 50% :read 40%)\n$web") == ["mix-total"]
+    assert era_codes(era_with("e", "(:page 100%)", "wbe")) == ["unknown-mix"]
+} }
+
+test "a raise the market cannot reach is an error" { provide { std.tasks.PoolTasks } {
+    assert era_codes(era_with("e", ":raise-at 50", ":raise-at 100")).is_empty()
+    assert era_codes(era_with("e", ":raise-at 50", ":raise-at 101")) == ["raise-above-market"]
+} }
+
+test "an era that never raises pays no grant and no dilution" { provide { std.tasks.PoolTasks } {
+    let never = era_with("e", ":raise-at 50", ":raise-at never")
+    assert era_codes(never) == ["never-raises", "never-raises"]
+    let clean = swap(swap(never, ":grant 10", ":grant 0"), ":dilution 10%", ":dilution 0%")
+    assert era_codes(clean).is_empty()
+} }
+
+test "research must name an era that exists" { provide { std.tasks.PoolTasks } {
+    assert codes(research("a", 2, "", "")).is_empty()
+    assert codes(research("a", 3, "", "")) == ["unknown-era"]
+    assert era_codes(research("a", 0, "", "")) == ["no-eras"]
+} }
+
+test "era values keep their units" { provide { std.tasks.PoolTasks } {
+    assert era_codes(era_with("e", ":slo 99%", ":slo 0.99")) == ["unit"]
+    assert era_codes(era_with("e", ":incident-every none", ":incident-every 720")) == ["unit"]
+    assert era_codes(era_with("e", ":max-severity 1", ":max-severity 4")) == ["range"]
+} }
+
+priv const FIX: str = "(research fix :name \"f\" :track data :cost 1 :era e0 :blurb \"b\")\n"
+
+/// Era 0 has no incidents, Era 1 caps severity at 2, and Era 2 allows severity 1.
+priv fn incident_codes(body: str) -> Vec<str> needs { std.tasks.Tasks, std.test.Asserts } {
+    let e2 = era_with("e2", ":incident-every none", ":incident-every 60s")
+    let e1 = swap(swap(e2, "e2", "e1"), ":max-severity 1", ":max-severity 2")
+    era_codes("$FIX${era("e0")}$e1$e2$body")
+}
+
+priv fn incident(id: str, era: u64, severity: str, extra: str) -> str {
+    """
+    (incident $id :name "$id" :era e$era :severity $severity :duration 30s :actions (fix) $extra
+      :cause "c" :prevention "p")
+
+    """
+}
+
+test "escalation never eases but may stay level" { provide { std.tasks.PoolTasks } {
+    assert incident_codes(incident("a", 2, "(3 -> 2)", "")).is_empty()
+    assert incident_codes(incident("a", 2, "(1 -> 1)", "")).is_empty()
+    assert incident_codes(incident("a", 2, "(2 -> 3)", "")) == ["escalates-down"]
+} }
+
+test "an incident must be able to start in the era it names" { provide { std.tasks.PoolTasks } {
+    assert incident_codes(incident("a", 1, "2", "")).is_empty()
+    assert incident_codes(incident("a", 2, "1", "")).is_empty()
+    // Severity 1 is above Era 1's cap, so the Director first picks it in Era 2.
+    assert incident_codes(incident("a", 1, "1", "")) == ["warning fires-later"]
+    // Era 0 has no incidents at all.
+    assert incident_codes(incident("a", 0, "3", "")) == ["warning fires-later"]
+    // A cascade can start it, so it is not reported.
+    assert incident_codes("${incident("a", 1, "1", "")}${incident("b", 1, "2", ":cascades a")}").is_empty()
+} }
+
+test "an incident no era allows never starts" { provide { std.tasks.PoolTasks } {
+    let eras = swap(era_with("e0", ":incident-every none", ":incident-every 60s"), ":max-severity 1", ":max-severity 2")
+    assert era_codes("$FIX$eras${incident("a", 0, "1", "")}") == ["never-fires"]
+} }
+
+test "each fallacy is taught by exactly one incident" { provide { std.tasks.PoolTasks } {
+    let one = "(fallacies latency)\n${incident("a", 2, "2", ":fallacy latency")}"
+    assert incident_codes(one).is_empty()
+    assert incident_codes("(fallacies latency)\n") == ["fallacy-untaught"]
+    assert incident_codes("$one${incident("b", 2, "2", ":fallacy latency")}") == ["fallacy-twice"]
+    assert incident_codes(incident("a", 2, "2", ":fallacy latnecy")) == ["unknown-fallacy"]
+} }
+
+test "cascades must end" { provide { std.tasks.PoolTasks } {
+    let a = incident("a", 2, "2", ":cascades b")
+    let b = incident("b", 2, "2", ":cascades c")
+    let c = incident("c", 2, "2", "")
+    assert incident_codes("$a$b$c").is_empty()
+    assert incident_codes("$a${incident("b", 2, "2", ":cascades a")}") == ["cascade-cycle"]
+} }
+
+test "actions and surges name things that exist" { provide { std.tasks.PoolTasks } {
+    assert incident_codes(swap(incident("a", 2, "2", ""), "(fix)", "(fxi)")) == ["unknown-research"]
+    let surge = incident("a", 2, "2", ":surge (media SURGE)")
+    assert incident_codes("(def SURGE 4)\n$surge").is_empty()
+    assert incident_codes(surge) == ["unknown-name"]
+    assert incident_codes(incident("a", 2, "2", ":surge (media 1)")) == ["surge"]
+} }
+
+test "every named kind is declared" { provide { std.tasks.PoolTasks } {
+    assert codes(research("a", 0, "", ":insight (read failure)")).is_empty()
+    assert codes(research("a", 0, "", ":insight (raed)")) == ["unknown-kind"]
+    assert era_codes(era_with("e", "(:page 100%)", "(:page 50% :pgae 50%)")) == ["unknown-kind"]
+    assert incident_codes(incident("a", 2, "2", ":surge (q-read 2)")) == ["unknown-kind"]
+} }
+
+test "data kinds are backend kinds" { provide { std.tasks.PoolTasks } {
+    assert codes_of(compile_one("(kinds :request (page) :backend (q-read task) :data (q-read))")).is_empty()
+    assert codes_of(compile_one("(kinds :request (page) :backend (q-read task) :data (page))")) == ["unknown-kind"]
+} }
+
+test "naming a kind with no kinds declared is one error" { provide { std.tasks.PoolTasks } {
+    assert codes_of(compile_one(era("e"))) == ["no-kinds"]
+} }
+
+/// A Component in the only group, with `code` and `extra` keys.
+priv fn component(id: str, extra: str) -> str {
+    """
+    (component $id :code $id :name "$id" :product "p" :group data :dock data :cost 1 :latency 2ms $extra
+      :blurb "b")
+
+    """
+}
+
+priv fn component_codes(body: str) -> Vec<str> needs { std.tasks.Tasks } {
+    codes("(build-groups (data \"Data\")) (dock-groups (data \"Data\" :family data))\n$FIX$body")
+}
+
+/// Users send every request kind, so a component that accepts requests has a sender.
+priv fn with_users(body: str) -> str { "${component("users", ":sends (requests)")}$body" }
+
+test "a valid component graph has no diagnostics" { provide { std.tasks.PoolTasks } {
+    let app = component("app", ":accepts (requests) :sends (q-read)")
+    let db = component("db", ":accepts (q-read) :fallback (q-read) :unlock fix :flags (sized limiting)")
+    assert component_codes(with_users("$app$db")).is_empty()
+} }
+
+test "a component lists known inbound and outbound components in pairs" { provide { std.tasks.PoolTasks } {
+    let app = component("app", ":accepts (requests) :sends (q-read) :outbound (db)")
+    let plain_app = swap(app, ":outbound (db)", "")
+    let db = component("db", ":accepts (q-read) :inbound (app)")
+    let plain_db = swap(db, ":inbound (app)", "")
+    assert component_codes(with_users("$app$db")).is_empty()
+    assert component_codes(with_users("${swap(app, "(db)", "(db nope)")}$db")) == ["unknown-component"]
+    assert component_codes(with_users("$app$plain_db")) == ["inbound-mismatch"]
+    assert component_codes(with_users("$plain_app$db")) == ["outbound-mismatch"]
+    assert component_codes(with_users("${swap(app, "(db)", "(db db)")}$db")) == ["warning duplicate"]
+} }
+
+test "a sent kind needs a receiver" { provide { std.tasks.PoolTasks } {
+    assert component_codes(component("app", ":sends (q-read)")) == ["nobody-accepts"]
+    // `(requests)` follows the declared request kinds, so it takes `media` too.
+    assert component_codes(with_users(component("app", ":accepts (requests)"))).is_empty()
+    let except = component("app", ":accepts (requests except media)")
+    assert component_codes(with_users(except)) == ["nobody-accepts"]
+} }
+
+test "an accepted kind needs a sender" { provide { std.tasks.PoolTasks } {
+    let db = component("db", ":accepts (q-read)")
+    assert component_codes(db) == ["nobody-sends"]
+    assert component_codes("${component("app", ":sends (q-read)")}$db").is_empty()
+} }
+
+test "a fallback kind must be accepted" { provide { std.tasks.PoolTasks } {
+    let app = "${component("app", ":sends (q-read page)")}${component("web", ":accepts (page)")}"
+    assert component_codes("$app${component("db", ":accepts (q-read) :fallback (q-read)")}").is_empty()
+    let wrong = component("db", ":accepts (q-read) :fallback (page)")
+    assert component_codes("$app$wrong") == ["fallback-not-accepted"]
+} }
+
+test "gates that contradict themselves or the catalog are refused" { provide { std.tasks.PoolTasks } {
+    let app = with_users(component("app", ":accepts (requests) :unlock fix"))
+    let gated = "$app(state app (field shed bool :default false :gate (fix \"S\" :locked (true))))\n"
+    assert component_codes(swap(gated, "(fix \"S\"", "(other \"S\"")) == ["unknown-research"]
+    assert component_codes(swap(gated, ":locked (true)", ":locked ()")) == ["dead-gate", "warning redundant-gate"]
+    assert component_codes(swap(gated, "(state app", "(state ap")) == ["unknown-component", "unknown-component"]
+    let both = swap(gated, ":locked (true)", ":locked (true) :free (false)")
+    assert component_codes(both) == ["gate-values", "warning redundant-gate"]
+} }
+
+test "contradictory flags are errors" { provide { std.tasks.PoolTasks } {
+    assert component_codes(component("c", ":flags (sized) :capacity 100")) == ["flag-clash"]
+    assert component_codes(component("c", ":flags (fixed sized)")) == ["flag-clash"]
+    assert component_codes(component("c", ":flags (fixed) :unlock fix")) == ["flag-clash"]
+    assert component_codes(component("c", ":flags (sizd)")) == ["unknown-flag"]
+} }
+
+/// The codes for `(state …)` forms beside a valid `app` Component.
+priv fn state_codes(states: str) -> Vec<str> needs { std.tasks.Tasks } {
+    component_codes("${with_users(component("app", ":accepts (requests)"))}$states")
+}
+
+test "a state declares a field default and gate" { provide { std.tasks.PoolTasks } {
+    assert state_codes("""
+        (state app
+          (field mode (enum fast safe) :default fast)
+          (field shards (one-of 1 2) :default 1 :gate (fix)))
+        """).is_empty()
+} }
+
+test "a state default must be one of its values" { provide { std.tasks.PoolTasks } {
+    assert state_codes("(state app (field mode (enum fast safe) :default slow))\n") == ["state-default"]
+} }
+
+test "a state names a real component once and unique fields" { provide { std.tasks.PoolTasks } {
+    assert state_codes("(state ap (field mode (enum fast safe) :default fast))\n") == ["unknown-component"]
+    assert state_codes("""
+        (state app (field mode (enum fast safe) :default fast))
+        (state app (field other bool :default true))
+        """) == ["state-twice"]
+    assert state_codes("""
+        (state app (field mode (enum fast safe) :default fast) (field mode bool :default true))
+        """) == ["duplicate"]
+} }
+
+test "components name real groups codes and units" { provide { std.tasks.PoolTasks } {
+    let a = component("a", "")
+    assert component_codes("$a${swap(component("b", ""), ":code b", ":code a")}") == ["duplicate"]
+    assert component_codes(swap(a, ":dock data", ":dock dta")) == ["unknown-group"]
+    assert component_codes(swap(a, ":latency 2ms", ":latency 2%")) == ["unit"]
+    assert component_codes(component("a", ":unlock fxi")) == ["unknown-research"]
+} }
+
+test "a mix in data is checked like an eras mix" { provide { std.tasks.PoolTasks } {
+    assert codes("(def ventures (:a (:shares (mix :page 60% :read 40%))))\n").is_empty()
+    assert codes("(def ventures (:a (:shares (mix :page 60% :read 30%))))\n") == ["mix-total"]
+    assert codes("(def shares (mix :page 60% :raed 40%))\n") == ["unknown-kind"]
+    assert codes("(def shares (mix :page 0.6 :read 40%))\n") == ["bad-value"]
+} }
+
+/// The codes for a record whose `:lang` cell is checked with `refs`.
+priv fn ref_codes(refs: str, cell: str) -> Vec<str> needs { std.tasks.Tasks } {
+    codes("""
+        (table langs :key id [id name] [php "PHP"] [go "Go"])
+        (records apps :key id :refs $refs (a :lang $cell) (b :lang null))
+        """)
+}
+
+test "a ref column names keys of its table" { provide { std.tasks.PoolTasks } {
+    assert ref_codes("(:lang langs)", "php").is_empty()
+    assert ref_codes("(:lang langs)", "[php go]").is_empty()
+    assert ref_codes("(:lang langs)", "pyhton") == ["unknown-key"]
+    assert ref_codes("(:lang languages)", "php") == ["unknown-table"]
+    assert ref_codes("(:lang langs)", "1") == ["bad-ref"]
+} }
+
+test "a research cell names a research entry" { provide { std.tasks.PoolTasks } {
+    let pooling = research("pooling", 0, "", "")
+    assert codes("$pooling(table apps :key id [id research] [a \"pooling\"])\n").is_empty()
+    assert codes("$pooling(table apps :key id [id research] [a \"poolign\"])\n") == ["unknown-research"]
+    assert codes("(table apps :key id [id research] [a 1])\n") == ["bad-research"]
+} }
+
+test "a component glossary needs a glossary table" { provide { std.tasks.PoolTasks } {
+    let a = component("a", ":glossary (cold-start)")
+    let glossary = "(records glossary :array :key id (cold-start :term \"Cold start\"))\n"
+    assert component_codes(a) == ["unknown-table"]
+    assert component_codes("$glossary$a").is_empty()
+    assert component_codes("$glossary${swap(a, "cold-start", "cold-strat")}") == ["unknown-glossary"]
+} }
+
+test "a solver table fills every column with one type" { provide { std.tasks.PoolTasks } {
+    assert codes("(table t :key id :export-solver [id a] [x 1] [y 2])\n").is_empty()
+    assert codes("(table t :key id :export-solver [id a b] [x 1 2] [y 2 -])\n") == ["solver-column"]
+    assert codes("(table t :key id :export-solver [id a] [x 1] [y null])\n") == ["solver-column"]
+} }
+
+test "a form cut short is an error and not a crash" { provide { std.tasks.PoolTasks } {
+    // Each of these once read past the end of its list.
+    assert codes_of(compile_one("(mix)")) == ["bad-form"]
+    assert state_codes("(state app (field shed bool :default false :set ()))") == ["bad-form"]
+    assert component_codes(swap(component("a", ""), ":name \"a\"", ":name (ref \"x\" \"y\")"))
+        .contains("expected-name")
+} }

@@ -39,8 +39,8 @@
   [1 3 6 12])
 
 (def log-acks
-  :export-rust
-  :type        const
+  :export-solver
+  :type          const
   (record "0" (:name "No ack" :latency 0.4) "1" (:name "Leader" :latency 1)
     :all (:name "All replicas" :latency 1.5)))
 

@@ -1,0 +1,62 @@
+namespace models.room_server
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "room_server" }).verdict)
+}
+
+/// The walk's states, after checking that it keeps every invariant and step rule.
+priv fn proved_states(m: Rules) -> u64 needs { std.test.Asserts } {
+    let space = verify.spec<Rules, State, Act>(m).explore(.{ name: "room_server" })
+    assert models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(m, space) is .None
+    space.states_len()
+}
+
+// The guards of `tick` and `wake` keep every state inside the bound of the finite check.
+test "room_server: the code keeps every rule" {
+    assert proved_states(Rules {}) == 43_975
+}
+
+// The model that room-server.test.ts checks recorded runs against: `code` from `publish` as the
+// code has it, with no alarm.
+test "room_server: the code keeps every rule from publish" {
+    assert proved_states(Rules { published: true }) == 44_297
+}
+
+// `join` without its `closed` refusal lets a Join land in an Ended Room.
+test "room_server: without the closed refusal a Join lands in an Ended Room" {
+    assert verdict(Rules { refuse_ended: false }) == "ended_accepts_no_join"
+}
+
+// `apply` without its Live check lets an intent land in any Room.
+test "room_server: without the Live check an intent lands in a Room that is not Live" {
+    assert verdict(Rules { apply_needs_live: false }) == "intents_only_when_live"
+}
+
+// `ballot` without its seat check. The owner kicks s2 while s2's yes is in flight; `kick` drops
+// s2's seat and its yes and closes the socket, but the socket keeps its attachment, so the late
+// Ballot lands as s2's.
+test "room_server: without the seat check a kicked seat's late Ballot lands" {
+    assert verdict(Rules { ballot_checks_seat: false }) == "kicked_cannot_ballot"
+}
+
+// `leave` that keeps the vote Open when the last seat goes.
+test "room_server: a leave that keeps the vote leaves it Open with no seat" {
+    assert verdict(Rules { close_vote_on_empty: false }) == "no_open_vote_without_seats"
+}
+
+// `schedule` and `alarm` that forget to call `setAlarm`.
+test "room_server: without rearming a Live Room has no alarm" {
+    assert verdict(Rules { rearm: false }) == "live_is_armed"
+}
+
+// The old owner test `seatOf(ws) !== ownerSeat`, which a socket with no seat passes before the
+// owner has joined.
+test "room_server: the old owner gate lets a socket with no seat act as the owner" {
+    assert verdict(Rules { owner_gate_strict: false }) == "only_owner_acts"
+}
+
+// `hello` that does not reset the attachment of the sockets it closes, so their `part` removes
+// the seat the new socket holds.
+test "room_server: without clearing the moved seat a stale part removes the new seat" {
+    assert verdict(Rules { move_clears_seat: false }) == "socket_seat_is_held"
+}

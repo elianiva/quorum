@@ -1,0 +1,48 @@
+namespace models.agent_sync
+
+priv fn explored(m: Rules) -> verify.Explored<State, Act, verify.Exact<Rules, State>> {
+    verify.spec<Rules, State, Act>(m).try_explore(.{ name: "agent_sync" })
+}
+
+priv fn verdict(m: Rules) -> str { models.verdict_name(explored(m).verdict) }
+
+/// The walk's states, after checking that it keeps every invariant and step rule.
+priv fn proved_states(m: Rules) -> u64 needs { std.test.Asserts } {
+    let space = verify.spec<Rules, State, Act>(m).explore(.{ name: "agent_sync" })
+    assert models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(m, space) is .None
+    space.states_len()
+}
+
+// The guards of `toggle`, `play`, `delete` and `resume` keep every state inside the bound of
+// the finite check.
+test "agent_sync: the code keeps every rule" {
+    assert proved_states(Rules {}) == 106_300
+}
+
+// `sync_call` waits for `apply_access`; the code holds either way.
+test "agent_sync: the code holds when the settings Command runs first" {
+    assert proved_states(Rules { apply_first: true }) == 106_300
+}
+
+// A PUT that reached the server always gets its reply; the code holds either way.
+test "agent_sync: the code holds when every reply arrives" {
+    assert proved_states(Rules { reliable_replies: true }) == 92_230
+}
+
+// `send` makes no DELETE when access is off.
+test "agent_sync: without the DELETE in send a Room keeps data after access is off" {
+    assert verdict(Rules { off_delete: false }) == "no_data_left_after_off"
+}
+
+// `pruneAgentRooms` makes no DELETE.
+test "agent_sync: without the DELETE in pruneAgentRooms a dropped Room keeps data" {
+    assert verdict(Rules { prune_delete: false }) == "no_data_in_dropped_rooms"
+}
+
+// The `ensureRoom().then` of `syncAgent` does not check `phase.companyId === companyId`.
+test "agent_sync: without the company check a stale RoomCreated replaces Creating" {
+    let m = Rules { company_guard: false }
+    let found = explored(m)
+    assert models.verdict_name(found.verdict) == "proved"
+    assert models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(m, found.space) == .Some("no_stale_room_created")
+}

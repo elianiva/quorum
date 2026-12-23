@@ -1,5 +1,8 @@
 # Catalog content is written in Lisp and compiled by qmc
 
+qmc is written in Blood today, not Rust, and the Solver's catalog is `solver/src/catalog.blood`
+([ADR 0036](./0036-blood-builds-the-solver-qmc-and-the-models.md)). The rest of this record holds.
+
 The catalog's data, meaning research, Eras, incidents, kinds, Components, the tables in each
 Component file, and the research gates on Node settings, lives in the `.qm` files under `packages/simulation/content`.
 These files are S-expressions. qmc, a Rust compiler in `packages/qmc` with no dependencies outside

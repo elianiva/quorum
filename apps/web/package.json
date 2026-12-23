@@ -27,6 +27,7 @@
     "@pandacss/preset-base": "catalog:",
     "@pandacss/preset-panda": "catalog:",
     "@pandacss/vite": "catalog:",
+    "@quorum/verification": "workspace:*",
     "@sentry/vite-plugin": "11.23.0"
   }
 }

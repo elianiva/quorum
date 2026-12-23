@@ -1,0 +1,238 @@
+// The clock and its overlays (clock-machine.ts, model.ts `halted`).
+namespace models.clock_overlay
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// The clock has PausedByOverlay. Off drops that state, so the tick can run behind an overlay;
+    /// tick_only_running and no_hidden_overlay fail.
+    pub pauses_for_overlay: bool = true
+    /// The bound of the finite check: states past MAX_TICKS are checked but not explored.
+    /// A recorded run has no bound, so the trace check turns this off.
+    pub bounded: bool = true
+}
+
+const MAX_TICKS: u8 = 4
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Cause {
+    Palette
+    Menu
+    Boot
+}
+
+const CAUSES: [Cause; 3] = [.Palette, .Menu, .Boot]
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Clock {
+    Running
+    Player
+    Blur
+    Incident
+    Overlay
+}
+
+/// What the clock was before the overlay (clock-machine.ts PauseCause).
+@derive(Copy, Eq, Hash, Show)
+pub enum Before {
+    Running
+    Player
+    Blur
+    Incident
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub clock: Clock = .Running
+    /// The open overlays, one bit per Cause.
+    pub overlays: u8 = 0
+    pub before: Before = .Running
+    pub ticks: u8 = 0
+    pub tick_ok: bool = false
+}
+
+/// Whether the finite check explores `s`.
+pub fn bounded(s: State) -> bool { s.ticks <= MAX_TICKS }
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    OpenNew(Cause)
+    OpenBypass(Cause)
+    CloseNew(Cause)
+    CloseBypass(Cause)
+    Pause
+    Blur
+    Focus
+    Severe
+    Tick
+    Quiet
+}
+
+priv fn bit(c: Cause) -> u8 {
+    match c {
+        .Palette => 1
+        .Menu => 2
+        .Boot => 4
+    }
+}
+
+priv fn before_of(c: Clock) -> Before {
+    match c {
+        .Player => .Player
+        .Blur => .Blur
+        .Incident => .Incident
+        _ => .Running
+    }
+}
+
+priv fn release(b: Before) -> Clock {
+    match b {
+        .Player => .Player
+        .Blur => .Blur
+        .Incident => .Incident
+        .Running => .Running
+    }
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) {
+        out.push(State {})
+    }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        if m.bounded && !bounded(s) { return }
+        for c in CAUSES {
+            out.push(.OpenNew(c))
+            out.push(.OpenBypass(c))
+            out.push(.CloseNew(c))
+            out.push(.CloseBypass(c))
+        }
+        out.push(.Pause)
+        out.push(.Blur)
+        out.push(.Focus)
+        out.push(.Severe)
+        out.push(.Tick)
+        out.push(.Quiet)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            .OpenNew(c) => {
+                if !m.pauses_for_overlay || s.clock == .Overlay { return .None }
+                .Some(State { clock: .Overlay, before: before_of(s.clock), overlays: s.overlays | bit(c), tick_ok: false, ..s })
+            }
+            .OpenBypass(c) => {
+                if m.pauses_for_overlay { return .None }
+                .Some(State { overlays: s.overlays | bit(c), tick_ok: false, ..s })
+            }
+            .CloseNew(c) => {
+                if !m.pauses_for_overlay || s.clock != .Overlay || s.overlays & bit(c) == 0 { return .None }
+                let overlays = s.overlays & ~bit(c)
+                let clock: Clock = if overlays == 0 { release(s.before) } else { .Overlay }
+                .Some(State { overlays, clock, tick_ok: false, ..s })
+            }
+            .CloseBypass(c) => {
+                if m.pauses_for_overlay || s.overlays & bit(c) == 0 { return .None }
+                .Some(State { overlays: s.overlays & ~bit(c), tick_ok: false, ..s })
+            }
+            .Pause => {
+                if !(s.clock == .Running || s.clock == .Player) { return .None }
+                let clock: Clock = if s.clock == .Running { .Player } else { .Running }
+                .Some(State { clock, tick_ok: false, ..s })
+            }
+            .Blur => {
+                if s.clock != .Running { return .None }
+                .Some(State { clock: .Blur, tick_ok: false, ..s })
+            }
+            .Focus => {
+                if s.clock != .Blur { return .None }
+                .Some(State { clock: .Running, tick_ok: false, ..s })
+            }
+            .Severe => {
+                if s.clock != .Running { return .None }
+                .Some(State { clock: .Incident, tick_ok: false, ..s })
+            }
+            .Tick => {
+                if s.clock != .Running { return .None }
+                if m.pauses_for_overlay && s.overlays != 0 { return .None }
+                .Some(State { ticks: s.ticks + 1, tick_ok: true, ..s })
+            }
+            .Quiet => {
+                if !s.tick_ok { return .None }
+                .Some(State { tick_ok: false, ..s })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // A tick only happens while the clock is Running and no overlay is open.
+        models.breaks(mut broken, !s.tick_ok || (s.clock == .Running && s.overlays == 0), "tick_only_running")
+        // A non-empty overlay set is never hidden behind a Running clock.
+        models.breaks(mut broken, s.overlays == 0 || s.clock == .Overlay, "no_hidden_overlay")
+        // An overlay is always visible as the clock's own state.
+        models.breaks(mut broken, s.overlays == 0 || s.clock == .Overlay, "overlay_pauses")
+    }
+}
+
+priv fn cause_name(c: Cause) -> str {
+    match c {
+        .Palette => "Palette"
+        .Menu => "Menu"
+        .Boot => "Boot"
+    }
+}
+
+priv fn clock_name(c: Clock) -> str {
+    match c {
+        .Running => "Running"
+        .Player => "Player"
+        .Blur => "Blur"
+        .Incident => "Incident"
+        .Overlay => "Overlay"
+    }
+}
+
+priv fn before_name(b: Before) -> str {
+    match b {
+        .Running => "Running"
+        .Player => "Player"
+        .Blur => "Blur"
+        .Incident => "Incident"
+    }
+}
+
+/// apps/web/src/game/clock-overlay.test.ts logs the clock, the open overlays and, behind an
+/// overlay, what the clock was before it.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .OpenNew(c) => .{ name: "open_new", args: [.Str { value: cause_name(c) }] }
+            .OpenBypass(c) => .{ name: "open_bypass", args: [.Str { value: cause_name(c) }] }
+            .CloseNew(c) => .{ name: "close_new", args: [.Str { value: cause_name(c) }] }
+            .CloseBypass(c) => .{ name: "close_bypass", args: [.Str { value: cause_name(c) }] }
+            .Pause => .{ name: "pause" }
+            .Blur => .{ name: "blur" }
+            .Focus => .{ name: "focus" }
+            .Severe => .{ name: "severe" }
+            .Tick => .{ name: "tick" }
+            .Quiet => .{ name: "quiet" }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        // A recorded run writes a set as an array in the order of its values.
+        let overlays: buf<std.json.Value> = std.buf.new<std.json.Value>()
+        for c in CAUSES {
+            if s.overlays & bit(c) != 0 { overlays.push(.Str { value: cause_name(c) }) }
+        }
+        let out = std.json.object()
+        out.push("clock", .Str { value: clock_name(s.clock) })
+        out.push("overlays", .List { items: move overlays })
+        out.push("before", .Str { value: before_name(s.before) })
+        out.push("ticks", models.json_int(s.ticks))
+        out.push("tick_ok", models.json_bool(s.tick_ok))
+        out.finish()
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {}

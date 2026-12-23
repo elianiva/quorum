@@ -1,0 +1,25 @@
+namespace models.room_client
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "room_client" }).verdict)
+}
+
+priv fn inside(space: verify.Space<State, Act, verify.Exact<Rules, State>>) -> u64 {
+    let n: u64 = 0
+    for index in 0..space.states_len() {
+        if space.get_cloned(index) is .Some(s) && bounded(s) { n += 1 }
+    }
+    n
+}
+
+// The walk checks the states one failure past the bound and explores none of them, so the test
+// counts the states inside the bound.
+test "room_client: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "room_client" })
+    assert inside(space) == 25
+}
+
+// Without the failure transition, a Connecting panel stays up on a closed or failed socket.
+test "room_client: ignoring a socket failure keeps Connecting on a closed socket" {
+    assert verdict(Rules { handles_error: false }) == "no_connecting_on_error"
+}

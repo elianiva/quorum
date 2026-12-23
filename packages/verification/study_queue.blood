@@ -1,0 +1,293 @@
+// The Study queue (packages/simulation/src/study-machine.ts: `StudyQueue`, `studyQueueMachine`,
+// `phaseStep`, `queueStep`) as `advanceStudies` in studies.ts moves it: it cancels the Studies
+// whose Research is already in `researched` (Drop), ticks only the head (Tick) and sends Finished
+// when the head reaches 1. actions.ts `study` sends Added with the prerequisites the queue is
+// missing, `moveStudyTo` sends Moved, and `cancelStudy` sends Cancelled for the id and every
+// queued Study that needs it (`needs` in lookups.ts).
+// The queue holds up to three Research: a, b that needs a, and c that needs nothing. A Study is
+// Queued until Tick marks it Running; the model leaves out progress values, the Insight pools,
+// the stall checks, the booster and the Step events.
+namespace models.study_queue
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// Added drops the ids it brings from the queue before it inserts. Off drops that merge, a
+    /// negative control.
+    pub merge: bool = true
+    /// The bound of the finite check: states past it are checked but not explored.
+    /// A recorded run has no bound, so the trace check turns this off.
+    pub bounded: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Id {
+    A
+    B
+    C
+}
+
+const IDS: [Id; 3] = [.A, .B, .C]
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Tag {
+    Empty
+    Working
+}
+
+/// A queue of ids, two bits each from the head up (A 1, B 2, C 3, 0 past the end). The bounded
+/// queue holds three and a step adds at most two, so five fit.
+@derive(Copy, Eq, Hash, Show)
+pub struct Queue { pub bits: u64 }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub q: Queue = Queue { bits: 0 }
+    pub tag: Tag = .Empty
+    pub ticked: Option<Id> = .None
+    pub cancelled: Option<Id> = .None
+    pub cancels: u8 = 0
+    pub finished: u8 = 0
+}
+
+priv fn code(id: Id) -> u64 {
+    match id {
+        .A => 1
+        .B => 2
+        .C => 3
+    }
+}
+
+priv fn id_of(c: u64) -> Id {
+    match c {
+        1 => .A
+        2 => .B
+        _ => .C
+    }
+}
+
+/// One bit per id, for a set of ids.
+priv fn mask(id: Id) -> u64 { 1u64 << code(id) }
+
+pub fn Queue.len(q: Queue) -> u64 {
+    loop (n: u64 = 0) {
+        if (q.bits >> (2 * n)) & 3 == 0 { break n }
+        continue(n + 1)
+    }
+}
+
+priv fn Queue.at(q: Queue, i: u64) -> Id { id_of((q.bits >> (2 * i)) & 3) }
+
+priv fn Queue.of(id: Id) -> Queue { Queue { bits: code(id) } }
+
+/// `a ++ b`.
+priv fn Queue.join(a: Queue, b: Queue) -> Queue { Queue { bits: a.bits | (b.bits << (2 * a.len())) } }
+
+priv fn Queue.tail(q: Queue) -> Queue { Queue { bits: q.bits >> 2 } }
+
+/// The set of ids the queue holds.
+priv fn Queue.held(q: Queue) -> u64 {
+    let ids: u64 = 0
+    for i in 0..q.len() { ids |= mask(q.at(i)) }
+    ids
+}
+
+priv fn has(q: Queue, id: Id) -> bool { q.held() & mask(id) != 0 }
+
+/// The queue without the ids in `ids`, in order.
+priv fn remove(q: Queue, ids: u64) -> Queue {
+    let out = Queue { bits: 0 }
+    for i in 0..q.len() {
+        if ids & mask(q.at(i)) == 0 { out = out.join(Queue.of(q.at(i))) }
+    }
+    out
+}
+
+/// The first index of `id`.
+priv fn index(q: Queue, id: Id) -> u64 {
+    for i in 0..q.len() {
+        if q.at(i) == id { return i }
+    }
+    0
+}
+
+/// moveStudy: swap entry `i` with the one after it.
+priv fn swap(q: Queue, i: u64) -> Queue {
+    let a = (q.bits >> (2 * i)) & 3
+    let b = (q.bits >> (2 * (i + 1))) & 3
+    let cleared = q.bits & ~(15u64 << (2 * i))
+    Queue { bits: cleared | (b << (2 * i)) | (a << (2 * (i + 1))) }
+}
+
+/// lookups.ts `needs`: b requires a; c requires nothing.
+priv fn needs(x: Id, y: Id) -> bool { x == .B && y == .A }
+
+/// actions.ts `study`: the prerequisites the Game is missing, then the id.
+priv fn chain(id: Id) -> Queue {
+    if needs(id, .A) { Queue.of(.A).join(Queue.of(id)) } else { Queue.of(id) }
+}
+
+priv fn tag_of(q: Queue) -> Tag { if q.len() == 0 { .Empty } else { .Working } }
+
+/// Whether the finite check explores `s`.
+pub fn bounded(s: State) -> bool { s.q.len() <= 3 && s.cancels <= 1 }
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Add { id: Id, first: bool }
+    Cancel(Id)
+    Drop(Id)
+    MoveUp(Id)
+    MoveDown(Id)
+    Tick
+    Finish
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) {
+        out.push(State {})
+    }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        if m.bounded && !bounded(s) { return }
+        for id in IDS {
+            out.push(.Add { id, first: false })
+            out.push(.Add { id, first: true })
+            out.push(.Cancel(id))
+            out.push(.Drop(id))
+            out.push(.MoveUp(id))
+            out.push(.MoveDown(id))
+        }
+        out.push(.Tick)
+        out.push(.Finish)
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // The machine's `insert` and `remove` branches both pick Empty or Working from what is
+            // left, so the tag follows the length. actions.ts `study` / `filePostmortem`: Added with
+            // the missing prerequisites. `first` puts the chain at the head.
+            .Add { id, first } => {
+                if has(s.q, id) && !first { return .None }
+                let fresh = remove(chain(id), s.q.held())
+                let added = if first { chain(id) } else { fresh }
+                let kept = remove(s.q, added.held())
+                let q = if m.merge {
+                    if first { added.join(kept) } else { kept.join(added) }
+                } else {
+                    if first { chain(id).join(s.q) } else { s.q.join(added) }
+                }
+                .Some(State { q, tag: tag_of(q), ..s })
+            }
+            // studies.ts `advanceStudies`: only the head Study ticks, and only while it is Running.
+            .Tick => {
+                if s.q.len() == 0 { return .None }
+                .Some(State { ticked: .Some(s.q.at(0)), ..s })
+            }
+            // studies.ts `advanceStudies`: Finished takes the head, and only the head.
+            .Finish => {
+                if s.q.len() == 0 || s.ticked != .Some(s.q.at(0)) || s.finished >= 1 { return .None }
+                let q = s.q.tail()
+                .Some(State { q, tag: tag_of(q), finished: s.finished + 1, ..s })
+            }
+            // actions.ts `cancelStudy`: the id and every queued Study that needs it.
+            .Cancel(id) => {
+                if !has(s.q, id) { return .None }
+                let ids: u64 = 0
+                for x in IDS {
+                    if x == id || needs(x, id) { ids |= mask(x) }
+                }
+                let q = remove(s.q, ids)
+                let cancelled: Option<Id> = if id == .A { .Some(.A) } else { .None }
+                .Some(State { q, tag: tag_of(q), cancelled, cancels: s.cancels + 1, ..s })
+            }
+            // studies.ts `advanceStudies`: it cancels the ids already in `researched`, and only
+            // those ids, so a queued Study that needs one of them stays.
+            .Drop(id) => {
+                if !has(s.q, id) { return .None }
+                let q = remove(s.q, mask(id))
+                .Some(State { q, tag: tag_of(q), ..s })
+            }
+            // actions.ts `moveStudy`: one step up or down, refused when the Study it crosses is
+            // one it needs.
+            .MoveUp(id) => {
+                if !has(s.q, id) || index(s.q, id) == 0 { return .None }
+                let i = index(s.q, id)
+                if needs(id, s.q.at(i - 1)) { return .None }
+                .Some(State { q: swap(s.q, i - 1), ..s })
+            }
+            .MoveDown(id) => {
+                if !has(s.q, id) || index(s.q, id) + 1 >= s.q.len() { return .None }
+                let i = index(s.q, id)
+                if needs(s.q.at(i + 1), id) { return .None }
+                .Some(State { q: swap(s.q, i), ..s })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // The queue never holds the same Research twice.
+        models.breaks(mut broken, s.q.held().popcount() == s.q.len(), "no_duplicates")
+        // Working always has a current Study.
+        models.breaks(mut broken, s.tag != .Working || s.q.len() > 0, "working_has_study")
+        // The range of the field: `finished: 0..=1`.
+        models.breaks(mut broken, s.finished <= 1, "State.finished")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // Only the current Study ticks.
+        if s.q.len() > 0 && next.ticked != s.ticked && next.ticked != .Some(s.q.at(0)) { broken.push("only_current_ticks") }
+        // Finished removes only the current Study.
+        if next.finished > s.finished && !(s.q.len() > 0 && next.q == s.q.tail()) { broken.push("finished_takes_current") }
+        // Cancelling a prerequisite removes the queue children the code removes, and keeps the rest.
+        if next.cancels > s.cancels && next.cancelled == .Some(.A) {
+            if has(next.q, .B) || (has(s.q, .C) && !has(next.q, .C)) { broken.push("cancel_takes_children") }
+        }
+    }
+}
+
+priv fn id_name(id: Id) -> str {
+    match id {
+        .A => "A"
+        .B => "B"
+        .C => "C"
+    }
+}
+
+priv fn id_json(id: Option<Id>) -> std.json.Value {
+    match id {
+        .Some(x) => .Str { value: id_name(x) }
+        .None => .Null
+    }
+}
+
+/// apps/web/src/game/study-queue.test.ts logs every move with its arguments, and the queue, its tag
+/// and the two counters after it.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Add { id, first } => .{ name: "add", args: [.Str { value: id_name(id) }, models.json_bool(first)] }
+            .Cancel(id) => .{ name: "cancel", args: [.Str { value: id_name(id) }] }
+            .Drop(id) => .{ name: "drop", args: [.Str { value: id_name(id) }] }
+            .MoveUp(id) => .{ name: "move_up", args: [.Str { value: id_name(id) }] }
+            .MoveDown(id) => .{ name: "move_down", args: [.Str { value: id_name(id) }] }
+            .Tick => .{ name: "tick" }
+            .Finish => .{ name: "finish" }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let q: buf<std.json.Value> = std.buf.new<std.json.Value>()
+        for i in 0..s.q.len() { q.push(.Str { value: id_name(s.q.at(i)) }) }
+        let out = std.json.object()
+        out.push("q", .List { items: move q })
+        out.push("tag", .Str { value: if s.tag == .Empty { "Empty" } else { "Working" } })
+        out.push("ticked", id_json(s.ticked))
+        out.push("cancelled", id_json(s.cancelled))
+        out.push("cancels", models.json_int(s.cancels))
+        out.push("finished", models.json_int(s.finished))
+        out.finish()
+    }
+}

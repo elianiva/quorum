@@ -1,0 +1,338 @@
+// The Company phase (company-machine.ts) with the saves list and the load results around it.
+// Each step is one indivisible Message of the real code:
+//
+//   boot      Message.SavesLoaded (update/companies.ts loadedSaves): step SavesLoaded with the
+//             last played id, then LoadCompany. A boot that already has a list is CompanyPage.ts
+//             init, which writes phase Opening for the last played id and dispatches LoadCompany.
+//   open      Message.CompanyOpened (companies.ts): refuses an id not in the list; the Open
+//             Company itself only continues; anything else steps Open and dispatches LoadCompany.
+//   found     found / startCompany (companies.ts): the new id comes from newSaveId, which only
+//             reads the list, so a deleted id can come back. It runs opened = Open then Loaded.
+//   loaded    Message.CompanyLoaded with a readable file: applyCompany steps Loaded and applies
+//             the save when the result is Open on that id.
+//   unread    Message.CompanyUnread: steps Failed, leaves the list alone.
+//   dropped   Message.CompanyLoaded with no file or a broken file: dropped() removes the id from
+//             the list, dispatches DeleteCompany, steps Failed.
+//   delete    Message.CompanyDeleteConfirmed: removes the id from the list (withoutFile also
+//             clears lastPlayed), and when it is the current Company steps Deleted.
+//   exit      Message.ExitTaken (update/exit.ts): removes the last played file, steps ExitTaken
+//             with the phase's own id. exit_file.blood checks the save that lands after this.
+//   close     leaveExited (companies.ts), called by MenuChosen, PanelClosed and Escape only when
+//             the phase is Exited. The machine ignores Closed while Opening; nothing sends it.
+//
+// A Load is a LoadCompany command in flight. Each one ends in loaded, unread or dropped, in any
+// order, so a result can arrive after the Company was replaced or deleted. Two Loads of one id
+// can be in flight (two clicks on Open). The disk copy is the file the Load reads; delete, exit
+// and dropped remove it at once here (the late write is exit_file.blood's).
+//
+// The phase None is `NoCompany` here, and a missing id (`pid`, `last`) is `None`. The model
+// has two Company ids, c1 and c2.
+namespace models.company_phase
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// Loaded, Failed and Deleted only move an Opening or Open phase of their own id. Off removes
+    /// that guard, so a stale Loaded replaces the id.
+    pub guard_id: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Id {
+    C1
+    C2
+}
+
+const IDS: [Id; 2] = [.C1, .C2]
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase {
+    NoCompany
+    Opening
+    Open
+    Exited
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub phase: Phase = .NoCompany
+    pub pid: Option<Id> = .None
+    /// One bit per Id.
+    pub saves: u8
+    pub last: Option<Id>
+    /// One bit per Id.
+    pub disk: u8
+    /// The Loads in flight for c1 and c2.
+    pub loads: [u8; 2] = [0, 0]
+    pub booted: bool = false
+}
+
+priv fn slot(i: Id) -> u64 {
+    match i {
+        .C1 => 0
+        .C2 => 1
+    }
+}
+
+priv fn bit(i: Id) -> u8 { 1u8 << slot(i).to_u8() }
+
+priv fn holds(set: u8, i: Id) -> bool { set & bit(i) != 0 }
+
+priv fn bump(s: State, i: Id) -> [u8; 2] {
+    let loads = s.loads
+    loads[slot(i)] += 1
+    loads
+}
+
+priv fn drop(s: State, i: Id) -> [u8; 2] {
+    let loads = s.loads
+    loads[slot(i)] -= 1
+    loads
+}
+
+/// Leaves the phase on None when it is Opening or Open on `i`.
+priv fn failed(s: State, i: Id) -> State {
+    if (s.phase == .Opening || s.phase == .Open) && s.pid == .Some(i) {
+        State { phase: .NoCompany, pid: .None, ..s }
+    } else {
+        s
+    }
+}
+
+priv fn forget(s: State, i: Id) -> Option<Id> { if s.last == .Some(i) { .None } else { s.last } }
+
+priv fn pid_in(s: State, set: u8) -> bool {
+    match s.pid {
+        .None => false
+        .Some(p) => holds(set, p)
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    BootOpen
+    BootSaves
+    Exit
+    Close
+    OpenCompany(Id)
+    Found(Id)
+    Loaded(Id)
+    Unread(Id)
+    Dropped(Id)
+    Delete(Id)
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) {
+        for saves in 0u8..4 {
+            out.push(State { saves, last: .None, disk: saves })
+            for i in IDS {
+                if holds(saves, i) { out.push(State { saves, last: .Some(i), disk: saves }) }
+            }
+        }
+    }
+
+    fn actions(_m: Self, _s: State, mut out: Vec<Act>) {
+        out.push(.BootOpen)
+        out.push(.BootSaves)
+        out.push(.Exit)
+        out.push(.Close)
+        for i in IDS {
+            out.push(.OpenCompany(i))
+            out.push(.Found(i))
+            out.push(.Loaded(i))
+            out.push(.Unread(i))
+            out.push(.Dropped(i))
+            out.push(.Delete(i))
+        }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // CompanyPage.ts init: a saved list with a last played id boots to Opening on it, then
+            // loads.
+            .BootOpen => {
+                if s.booted { return .None }
+                let .Some(l) = s.last else { return .None }
+                .Some(State { phase: .Opening, pid: .Some(l), loads: bump(s, l), booted: true, ..s })
+            }
+            // loadedSaves: SavesLoaded opens the last played Company, or stays None without one.
+            .BootSaves => {
+                if s.booted { return .None }
+                match s.last {
+                    .None => .Some(State { booted: true, ..s })
+                    .Some(l) => .Some(State { booted: true, phase: .Opening, pid: .Some(l), loads: bump(s, l), ..s })
+                }
+            }
+            .OpenCompany(i) => {
+                if !s.booted || !holds(s.saves, i) || s.phase == .Exited { return .None }
+                if s.phase == .Open && s.pid == .Some(i) { return .None }
+                if s.loads[slot(i)] >= 2 { return .None }
+                .Some(State { phase: .Opening, pid: .Some(i), loads: bump(s, i), ..s })
+            }
+            // opened = Open then Loaded: always ends Open on the new id.
+            .Found(i) => {
+                if !s.booted || holds(s.saves, i) || s.phase == .Exited { return .None }
+                .Some(State { phase: .Open, pid: .Some(i), saves: s.saves | bit(i), last: .Some(i), disk: s.disk | bit(i), ..s })
+            }
+            // applyCompany: step Loaded, and apply only while the phase is Opening on that id. A
+            // second Loaded for the Open id leaves the live board alone.
+            .Loaded(i) => {
+                if s.loads[slot(i)] == 0 || !holds(s.disk, i) { return .None }
+                let after = State { loads: drop(s, i), ..s }
+                if s.phase == .Opening && (s.pid == .Some(i) || !m.guard_id) {
+                    .Some(State { phase: .Open, pid: .Some(i), last: .Some(i), ..after })
+                } else {
+                    .Some(after)
+                }
+            }
+            .Unread(i) => {
+                if s.loads[slot(i)] == 0 { return .None }
+                .Some(State { loads: drop(s, i), ..failed(s, i) })
+            }
+            .Dropped(i) => {
+                if s.loads[slot(i)] == 0 { return .None }
+                .Some(State { loads: drop(s, i), saves: s.saves & ~bit(i), disk: s.disk & ~bit(i), last: forget(s, i), ..failed(s, i) })
+            }
+            // The Deleted step: Opening and Open need the same id; Exited takes any id.
+            .Delete(i) => {
+                if !s.booted || !holds(s.saves, i) { return .None }
+                let after = State { saves: s.saves & ~bit(i), disk: s.disk & ~bit(i), last: forget(s, i), ..s }
+                let own = (s.phase == .Opening || s.phase == .Open) && s.pid == .Some(i)
+                if (s.last == .Some(i) || s.pid == .Some(i)) && (s.phase == .Exited || own) {
+                    .Some(State { phase: .NoCompany, pid: .None, ..after })
+                } else {
+                    .Some(after)
+                }
+            }
+            .Exit => {
+                if s.phase != .Open { return .None }
+                let gone: u8 = match s.last {
+                    .None => 0
+                    .Some(l) => bit(l)
+                }
+                .Some(State { phase: .Exited, saves: s.saves & ~gone, disk: s.disk & ~gone, last: .None, ..s })
+            }
+            .Close => {
+                if s.phase != .Exited { return .None }
+                .Some(State { phase: .NoCompany, pid: .None, last: .None, ..s })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // The Open phase has a Failed step for its own id, and the boot starts in Opening, so a
+        // Load that fails (the boot Load, or the second of two clicks on Open) leaves the phase on
+        // None. What the field types do not say of TypeOK: the phase is None exactly when it has
+        // no id.
+        models.breaks(mut broken, (s.phase == .NoCompany) == (s.pid is .None), "type_ok")
+        // The saves list only holds a lastPlayed that it lists.
+        let last_listed = match s.last {
+            .None => true
+            .Some(l) => holds(s.saves, l)
+        }
+        models.breaks(mut broken, last_listed, "last_listed")
+        // Open holds an id that is in the saves list.
+        models.breaks(mut broken, s.phase != .Open || pid_in(s, s.saves), "open_listed")
+        // An Exited Company is gone from the list and from disk, so it cannot be opened again.
+        models.breaks(mut broken, s.phase != .Exited || (!pid_in(s, s.saves) && !pid_in(s, s.disk)), "exited_gone")
+        // A Company that is Open or Opening is the one the list names, or one still loading.
+        models.breaks(mut broken, s.phase != .Open || s.last == s.pid, "open_is_last_played")
+        // Only a Load that is in flight turns Opening into Open, so Opening always has one.
+        let opening_has_load = match s.pid {
+            .None => false
+            .Some(p) => s.loads[slot(p)] > 0
+        }
+        models.breaks(mut broken, s.phase != .Opening || opening_has_load, "opening_has_load")
+        // A deleted Company never becomes Open: its id is in the list or the phase is not on it.
+        models.breaks(mut broken, !(s.phase == .Opening || s.phase == .Open) || pid_in(s, s.saves), "no_deleted_open")
+        // The range of the field: `loads: Map<Id, 0..=2>`.
+        models.breaks(mut broken, s.loads[0] <= 2 && s.loads[1] <= 2, "State.loads")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // A load result for an id that is not the Opening one never changes the phase, except that
+        // a failed Load for the Open id moves it to None.
+        for i in IDS {
+            let stale = s.loads[slot(i)] > 0 && next.loads == drop(s, i) && !(s.phase == .Opening && s.pid == .Some(i))
+            let kept = (next.phase == s.phase && next.pid == s.pid) || (s.phase == .Open && s.pid == .Some(i) && next.phase == .NoCompany)
+            if stale && !kept {
+                broken.push("stale_loaded_keeps")
+                return
+            }
+        }
+    }
+}
+
+priv fn id_name(i: Id) -> str {
+    match i {
+        .C1 => "c1"
+        .C2 => "c2"
+    }
+}
+
+priv fn id_json(i: Option<Id>) -> std.json.Value {
+    match i {
+        .Some(x) => .Str { value: id_name(x) }
+        .None => .Null
+    }
+}
+
+priv fn set_json(set: u8) -> std.json.Value {
+    let items: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    for i in IDS {
+        if holds(set, i) { items.push(.Str { value: id_name(i) }) }
+    }
+    .List { items: move items }
+}
+
+priv fn phase_name(p: Phase) -> str {
+    match p {
+        .NoCompany => "NoCompany"
+        .Opening => "Opening"
+        .Open => "Open"
+        .Exited => "Exited"
+    }
+}
+
+/// apps/web/src/game/company-phase.test.ts logs every Message with its id, and the whole state.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .BootOpen => .{ name: "boot_open" }
+            .BootSaves => .{ name: "boot_saves" }
+            .Exit => .{ name: "exit" }
+            .Close => .{ name: "close" }
+            .OpenCompany(i) => .{ name: "open_company", args: [.Str { value: id_name(i) }] }
+            .Found(i) => .{ name: "found", args: [.Str { value: id_name(i) }] }
+            .Loaded(i) => .{ name: "loaded", args: [.Str { value: id_name(i) }] }
+            .Unread(i) => .{ name: "unread", args: [.Str { value: id_name(i) }] }
+            .Dropped(i) => .{ name: "dropped", args: [.Str { value: id_name(i) }] }
+            .Delete(i) => .{ name: "delete", args: [.Str { value: id_name(i) }] }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        // A recorded run writes a map as an array of [key, value] pairs.
+        let loads: buf<std.json.Value> = std.buf.new<std.json.Value>()
+        for i in IDS {
+            let pair: buf<std.json.Value> = std.buf.new<std.json.Value>()
+            pair.push(.Str { value: id_name(i) })
+            pair.push(models.json_int(s.loads[slot(i)]))
+            loads.push(.List { items: move pair })
+        }
+        let out = std.json.object()
+        out.push("phase", .Str { value: phase_name(s.phase) })
+        out.push("pid", id_json(s.pid))
+        out.push("saves", set_json(s.saves))
+        out.push("last", id_json(s.last))
+        out.push("disk", set_json(s.disk))
+        out.push("loads", .List { items: move loads })
+        out.push("booted", models.json_bool(s.booted))
+        out.finish()
+    }
+
+    fn is_set(_m: Self, field: str) -> bool { field == "saves" || field == "disk" }
+}

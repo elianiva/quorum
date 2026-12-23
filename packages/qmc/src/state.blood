@@ -1,0 +1,419 @@
+/// Lowering of `(state COMPONENT (field …) …)`: one declaration for each writable setting, for the
+/// Effect Schema field, its default, its setter, and the gate it needs.
+namespace qmc
+
+pub fn Lower.state(mut cx: Lower, form: Sexp) -> Option<State> {
+    let items = form.arguments() ?? []
+    if items.is_empty() {
+        cx.sink.error("bad-form", form.span, "write (state COMPONENT (field …) …)")
+        return .None
+    }
+    let component = read_name(.Some(items[0]), "a component id", mut cx.sink)?
+    if items.len() == 1 {
+        cx.sink.error("bad-form", form.span, "`${component.text}` declares no fields")
+        return .None
+    }
+    let fields: Vec<StateField> = []
+    for item in items[1..] {
+        if cx.state_field(item, component) is .Some(field) { fields.push(field) }
+    }
+    .Some(State { component, module: cx.module.clone(), fields, span: form.span })
+}
+
+priv fn Lower.state_field(mut cx: Lower, form: Sexp, component: Name) -> Option<StateField> {
+    let span = form.span
+    if !form.has_head("field") {
+        cx.sink.error("bad-form", span, "a state holds (field …) forms, found ${form.describe()}")
+        return .None
+    }
+    let allowed: [str; 6] = ["default", "gate", "set", "schema", "values", "required"]
+    let slots = find_keys(form, 2, allowed, ["required"], mut cx.sink)?
+    let keys = Keys { items: form.arguments() ?? [], slots }
+    let key = read_name(.Some(keys.items[0]), "a field name", mut cx.sink)
+    let ty = cx.state_type(keys.items[1])?
+    let required = keys.has("required")
+    let default: Option<Datum> = .None
+    if keys.get("default") is .Some(value) {
+        default = cx.state_default(value, ty)
+        if required {
+            cx.sink.error("state-required", span, "a field takes `:required` or `:default`, not both")
+        }
+    } else if !required {
+        cx.sink.push(
+            Diagnostic.error("missing-key", span, "a field needs `:default` unless it is `:required`")
+                .label("no :default"),
+        )
+    }
+    let schema = read_name(keys.get("schema"), "a schema name", mut cx.sink)
+    let values_name = read_name(keys.get("values"), "a values name", mut cx.sink)
+    if ty is .Bool {
+        if schema.is_some() {
+            cx.sink.error("state-name", span, "`:schema` names the Schema const of an enum or number field")
+        }
+        if values_name.is_some() {
+            cx.sink.error("state-name", span, "`:values` names the values of an enum or one-of field")
+        }
+    }
+    let gate = if keys.get("gate") is .Some(gate) { cx.state_gate(gate) } else { GateParts {} }
+    let setter = if keys.get("set") is .Some(set) { cx.state_set(set) } else { Setter {} }
+    if setter.name.is_some() && setter.only.is_none() && setter.scope.is_none() {
+        cx.sink.error("state-setter", span, "a setter needs `:refuse` or `:scope`")
+    }
+    if setter.scope is .Some(scope) && scope.text != "all-of-type" {
+        cx.sink.error("state-scope", scope.span, "a setter's :scope is all-of-type, or absent")
+    }
+    let key = key?
+    let default = default ?? Datum { kind: .Null, span }
+    let GateParts { research, label, values } = move gate
+    if research is .Some(needed) {
+        let open = values ?? GateValues { locked: false, values: [default.clone()] }
+        let name = GateLabel.Text(Spanned { value: title(needed.text), span: needed.span })
+        cx.catalog.gates.push(Gate {
+            component: component.clone(), field: Name { text: camel(key.text), span: key.span },
+            research: needed.clone(), what: label.clone() ?? name, open, span,
+        })
+    }
+    .Some(StateField { key, ty, default, research, label, required, schema, values_name, setter, span })
+}
+
+priv struct GateParts {
+    research: Option<Name> = .None
+    label: Option<GateLabel> = .None
+    values: Option<GateValues> = .None
+}
+
+/// `(sharding "Sharding")`, `(quantization :labels gpu-precisions)`, or
+/// `(egress-optimization "R2" :locked ("r2"))`. `:lock-all` locks every value, which is how a
+/// boolean setting refuses before its research.
+priv fn Lower.state_gate(mut cx: Lower, form: Sexp) -> GateParts {
+    let .Some(items) = form.list() else {
+        cx.sink.error(
+            "bad-form", form.span,
+            "a gate is (research), (research \"Label\"), or (research :labels TABLE)",
+        )
+        return GateParts {}
+    }
+    let gate = GateParts { research: read_name(item_at(items, 0), "a research id", mut cx.sink) }
+    let lock_all = false
+    let i: u64 = 1
+    while i < items.len() {
+        let item = items[i]
+        let .Some(key) = item.keyword() else {
+            if gate.label.is_none() && word_of(item) is .Some(text) {
+                gate.label = .Some(.Text(Spanned { value: text.to_owned(), span: item.span }))
+            } else {
+                cx.sink.error("gate-label", item.span, "a gate's label is a string or :labels TABLE")
+            }
+            i += 1
+            continue
+        }
+        if key == "lock-all" {
+            lock_all = true
+            i += 1
+            continue
+        }
+        if i + 1 >= items.len() {
+            cx.sink.error("missing-value", item.span, "`:$key` needs a value")
+            return gate
+        }
+        let value = items[i + 1]
+        i += 2
+        match key {
+            "labels" => {
+                if gate.label.is_some() {
+                    cx.sink.error("gate-label", item.span, "a gate has one label")
+                } else if read_name(.Some(value), "a table", mut cx.sink) is .Some(table) {
+                    gate.label = .Some(.Table(table))
+                }
+            }
+            "locked" | "free" => {
+                if gate.values.is_some() {
+                    cx.sink.error("gate-values", item.span, "a gate has one value list")
+                } else if value.list() is .Some(list) {
+                    gate.values = .Some(GateValues { locked: key == "locked", values: cx.gate_values(list) })
+                } else {
+                    cx.sink.error("expected-list", value.span, ":$key is a list of values, such as (false)")
+                    return gate
+                }
+            }
+            _ => cx.sink.error("gate-label", item.span, "a gate has no `:$key`")
+        }
+    }
+    if lock_all {
+        if gate.values.is_some() {
+            cx.sink.error("gate-values", form.span, "a gate takes :lock-all or a value list, not both")
+        }
+        gate.values = .Some(GateValues { locked: false, values: [] })
+    }
+    gate
+}
+
+priv fn Lower.gate_values(mut cx: Lower, items: [Sexp]) -> Vec<Datum> {
+    let values: Vec<Datum> = []
+    for item in items {
+        if lower_datum(item, mut cx.sink) is .Some(value) && value.kind is .Num(_) | .Str(_) | .Bool(_) {
+            values.push(value.clone())
+        } else {
+            cx.sink.error("bad-value", item.span, "a gate value is a number, a string, true, or false")
+        }
+    }
+    values
+}
+
+/// `(setShards :refuse "Only a Database shards." :values-label "Shard counts")`.
+priv fn Lower.state_set(mut cx: Lower, form: Sexp) -> Setter {
+    let items = form.list() ?? []
+    if items.is_empty() {
+        cx.sink.error(
+            "bad-form", form.span,
+            "a setter is (name :refuse \"…\" :values-label \"…\" :scope all-of-type)",
+        )
+        return Setter {}
+    }
+    let name = read_name(.Some(items[0]), "a setter name", mut cx.sink)
+    let .Some(slots) = find_keys(form, 0, ["refuse", "values-label", "scope"], [], mut cx.sink) else {
+        return Setter { name }
+    }
+    let keys = Keys { items: form.arguments() ?? [], slots }
+    Setter {
+        name, only: cx.setter_text(keys, "refuse"), values_what: cx.setter_text(keys, "values-label"),
+        scope: read_name(keys.get("scope"), "a scope", mut cx.sink),
+    }
+}
+
+priv fn Lower.setter_text(mut cx: Lower, keys: Keys, key: str) -> Option<Spanned<str>> {
+    let form = keys.get(key)?
+    if form.kind is .Str(text) { return .Some(Spanned { value: text.clone(), span: form.span }) }
+    cx.sink.error("expected-string", form.span, "a setter's :$key is a string")
+    .None
+}
+
+priv fn Lower.state_type(mut cx: Lower, form: Sexp) -> Option<StateType> {
+    if form.symbol() is .Some(name) {
+        if name == "bool" { return .Some(.Bool) }
+        if name == "number" { return .Some(.Number) }
+        cx.sink.push(
+            Diagnostic.error(
+                "state-type", form.span,
+                "a field type is number, bool, (enum …), or (one-of …), found `$name`",
+            )
+                .label("unknown type"),
+        )
+        return .None
+    }
+    let .Some(items) = form.list() else {
+        cx.sink.error(
+            "state-type", form.span,
+            "a field type is number, bool, (enum …), or (one-of …), found ${form.describe()}",
+        )
+        return .None
+    }
+    match form.head() ?? "" {
+        "key-of" => {
+            if items.len() != 2 {
+                let why = if items.len() == 1 { "write (key-of table)" } else { "(key-of …) takes one table name" }
+                cx.sink.error("state-type", form.span, why)
+                return .None
+            }
+            .Some(.KeyOf(read_name(.Some(items[1]), "a table", mut cx.sink)?))
+        }
+        "enum" => {
+            let values = cx.enum_values(items[1..])
+            if values.is_empty() {
+                cx.sink.error("state-type", form.span, "an enum names at least one value")
+                return .None
+            }
+            .Some(.Enum(move values))
+        }
+        "one-of" => {
+            let values = cx.one_of_values(items[1..])
+            if values.is_empty() {
+                cx.sink.error("state-type", form.span, "a one-of names at least one value")
+                return .None
+            }
+            .Some(.OneOf(move values))
+        }
+        _ => {
+            cx.sink.error(
+                "state-type", form.span, "a field type is number, bool, (enum …), or (one-of …)",
+            )
+            .None
+        }
+    }
+}
+
+priv fn Lower.enum_values(mut cx: Lower, items: [Sexp]) -> Vec<Spanned<str>> {
+    let values: Vec<Spanned<str>> = []
+    for item in items {
+        let .Some(text) = word_of(item) else {
+            cx.sink.error("state-type", item.span, "an enum value is a name or string, found ${item.describe()}")
+            continue
+        }
+        if values.any({ v => v.value == text }) {
+            cx.sink.error("duplicate", item.span, "`$text` appears twice in one enum")
+            continue
+        }
+        values.push(Spanned { value: text.to_owned(), span: item.span })
+    }
+    values
+}
+
+priv fn Lower.one_of_values(mut cx: Lower, items: [Sexp]) -> Vec<Spanned<Number>> {
+    let values: Vec<Spanned<Number>> = []
+    for item in items {
+        let n = match item.kind {
+            .Num(n) => n
+            _ => {
+                cx.sink.error("state-type", item.span, "a one-of value is a number, found ${item.describe()}")
+                continue
+            }
+        }
+        if n.unit != .None {
+            cx.sink.error(
+                "state-type", item.span,
+                "a one-of value is a plain number, found ${n.unit.dimension().name()}",
+            )
+        } else if values.any({ v => v.value == n }) {
+            cx.sink.error("duplicate", item.span, "`$n` appears twice in one one-of")
+        } else {
+            values.push(Spanned { value: n, span: item.span })
+        }
+    }
+    values
+}
+
+priv fn Lower.state_default(mut cx: Lower, form: Sexp, ty: StateType) -> Option<Datum> {
+    let span = form.span
+    let found = form.describe()
+    match ty {
+        .Enum(values) => {
+            let .Some(text) = word_of(form) else {
+                cx.sink.error("state-default", span, "an enum default is a name, found $found")
+                return .None
+            }
+            if !values.any({ v => v.value == text }) {
+                cx.refuse_default(text, span, [v.value.clone() for v in values])
+                return .None
+            }
+            .Some(Datum { kind: .Str(text.to_owned()), span })
+        }
+        .KeyOf(_) => {
+            let .Some(text) = word_of(form) else {
+                cx.sink.error("state-default", span, "a key-of default is a name, found $found")
+                return .None
+            }
+            .Some(Datum { kind: .Str(text.to_owned()), span })
+        }
+        .OneOf(values) => {
+            let n = match form.kind {
+                .Num(n) => n
+                _ => {
+                    cx.sink.error("state-default", span, "a one-of default is a number, found $found")
+                    return .None
+                }
+            }
+            if n.unit != .None {
+                cx.sink.error(
+                    "state-default", span,
+                    "a one-of default is a plain number, found ${n.unit.dimension().name()}",
+                )
+                return .None
+            }
+            if !values.any({ v => v.value == n }) {
+                cx.refuse_default("$n", span, ["${v.value}" for v in values])
+                return .None
+            }
+            .Some(Datum { kind: .Num(n.value), span })
+        }
+        .Number => {
+            let n = match form.kind {
+                .Num(n) => n
+                _ => {
+                    cx.sink.error("state-default", span, "a number default is a number, found $found")
+                    return .None
+                }
+            }
+            if n.unit != .None {
+                cx.sink.error(
+                    "state-default", span, "a number default has no unit, found ${n.unit.dimension().name()}",
+                )
+                return .None
+            }
+            .Some(Datum { kind: .Num(n.value), span })
+        }
+        .Bool => {
+            if !form.is_symbol("true") && !form.is_symbol("false") {
+                cx.sink.error("state-default", span, "a bool default is true or false")
+                return .None
+            }
+            .Some(Datum { kind: .Bool(form.is_symbol("true")), span })
+        }
+    }
+}
+
+priv fn Lower.refuse_default(mut cx: Lower, text: str, span: Span, values: Vec<str>) {
+    cx.sink.push(
+        Diagnostic.error("state-default", span, "`$text` is not one of the field's values")
+            .help("the values are ${std.text.join(values, ", ")}"),
+    )
+}
+
+/// Resolves every `(key-of table)` state type to the table's keyed record keys. It runs after
+/// lowering so a state field can name a table in another file, and before checks so a default is
+/// validated against the real keys.
+pub fn resolve_key_of(mut catalog: Catalog, mut sink: Sink) {
+    let tables = keyed_records(catalog.defs)
+    let states = std.mem.replace(mut catalog.states, [])
+    for state in mut states {
+        for field in mut state.fields {
+            let table = match field.ty { .KeyOf(name) => name.clone(), _ => continue }
+            let at = tables.find_index { i =>
+                catalog.defs[i].name.text == table.text && catalog.defs[i].export == table.text
+            }
+            if at.is_none() {
+                let export = constant(table.text)
+                at = tables.find_index { i =>
+                    catalog.defs[i].name.text == table.text || catalog.defs[i].export == export
+                }
+            }
+            let .Some(at) = at else {
+                let names = [catalog.defs[i].name.text.clone() for i in tables]
+                sink.push(
+                    Diagnostic.error("unknown-table", table.span, "there is no keyed table `${table.text}`")
+                        .help("write one of: ${std.text.join(names, ", ")}"),
+                )
+                continue
+            }
+            let keys = catalog.defs[tables[at]].value.keys()
+            let known = field.default.kind is .Str(value) && names_have(keys, value)
+            if !known {
+                sink.error(
+                    "state-default", field.default.span,
+                    "`${ts(field.default, 0, 0)}` is not a key of `${table.text}`",
+                )
+            }
+            field.ty = .Enum([Spanned { value: key.text.clone(), span: key.span } for key in keys])
+        }
+    }
+    catalog.states = move states
+}
+
+/// Where the defs that hold a keyed record are, sorted by name and then by export. Of two defs
+/// with the same names, the later one counts.
+priv fn keyed_records(defs: Vec<Def>) -> Vec<u64> {
+    let found: Vec<u64> = []
+    for i in 0..defs.len() {
+        if defs[i].key.is_some() && defs[i].value.kind is .Record { found.push(i) }
+    }
+    found.sort_by { a, b =>
+        match defs[a].name.text.cmp(defs[b].name.text) {
+            .Equal => match defs[a].export.cmp(defs[b].export) {
+                .Equal => b.cmp(a)
+                other => other
+            }
+            other => other
+        }
+    }
+    found.dedup_by { a, b => defs[a].name.text == defs[b].name.text && defs[a].export == defs[b].export }
+    found
+}

@@ -1,0 +1,95 @@
+namespace qmc
+
+priv struct Run { out: Vec<str>, codes: Vec<str> }
+
+priv fn run_macros(text: str) -> Run needs { std.test.Asserts } {
+    let file = read(0, text)
+    assert file.sink.items.is_empty()
+    let files = [move file]
+    let sink = Sink {}
+    let macros = Macros.collect(files, mut sink)
+    let result = macros.expand_file(files[0].forms)
+    sink.extend(move result.sink)
+    Run { out: ["$form" for form in result.forms], codes: [d.code.clone() for d in sink.items] }
+}
+
+test "substitutes keys, defaults, rest and sym" {
+    let run = run_macros("""
+        (defmacro fw (id &key (cost 20) era &rest tags) `(research ,(sym "fw-" id) :cost ,cost :era ,era :tags (a ,@tags)))
+        (fw laravel :era 3 x y)
+        """)
+    assert run.codes.is_empty()
+    assert run.out == ["(research fw-laravel :cost 20 :era 3 :tags (a x y))"]
+}
+
+test "sym builds only names the reader would accept" {
+    // This name used to reach the generated TypeScript as code.
+    let code = run_macros("""
+        (defmacro mk (id) `(def ,(sym "x = 1; globalThis.pwned = 1; const y" id) 1))
+        (mk z)
+        """)
+    assert code.out.is_empty() && code.codes == ["bad-name"]
+    assert run_macros("(defmacro mk (id) `(def ,(sym id) 1)) (mk \"9lives\")").codes == ["bad-name"]
+}
+
+test "a call that grows without bound stops at the budget" {
+    // Each macro doubles its argument, so 40 levels would be 2^40 nodes.
+    let deep = "(defmacro m0 (x) `(leaf ,x))"
+    let wide = "(defmacro w0 () `(leaf))"
+    let nested = "(defmacro n0 (x) `(leaf ,x))"
+    for i in 1u64..40 {
+        let p = i - 1
+        deep.push("(defmacro m$i (x) `(m$p (,x ,x)))")
+        wide.push("(defmacro w$i () `(begin (w$p) (w$p)))")
+        nested.push("(defmacro n$i (x) `(n$p ((((((((,x))))))))))")
+    }
+    assert run_macros("$deep(m39 1)").codes == ["macro-size"]
+    assert run_macros("$wide(w39)").codes == ["macro-size"]
+    assert run_macros("$nested(n39 1)").codes == ["too-deep"]
+}
+
+test "begin splices and macros call macros" {
+    let run = run_macros("""
+        (defmacro one (x) `(item ,x))
+        (defmacro two (a b) `(begin (one ,a) (one ,b)))
+        (two p q)
+        """)
+    assert run.codes.is_empty()
+    assert run.out == ["(item p)", "(item q)"]
+}
+
+test "refuses mutual recursion at the definition" {
+    let run = run_macros("(defmacro a (x) `(b ,x)) (defmacro b (x) `(a ,x)) (a 1)")
+    assert run.codes == ["macro-recursion"]
+}
+
+test "reports bad macro calls" {
+    let run = run_macros("(defmacro m (x &key k) `(r ,x ,k)) (m) (m 1) (m 1 :z 2) (m 1 :k 2 3)")
+    assert run.codes == ["macro-args", "macro-args", "macro-args", "macro-args"]
+}
+
+test "a list in a data position is not a call" {
+    let run = run_macros("(defmacro fw (id) `(research ,id :unlocks (fw ,id))) (fw x) (other (fw y))")
+    assert run.codes.is_empty()
+    assert run.out == ["(research x :unlocks (fw x))", "(other (fw y))"]
+}
+
+test "calls to a refused macro report nothing more" {
+    let run = run_macros("(defmacro a (x) `(begin (a ,x))) (a 1) (a 2)")
+    assert run.codes == ["macro-recursion"]
+}
+
+test "unquote runs no code" {
+    assert run_macros("(defmacro m (x) `(r ,(+ x 1))) (m 1)").codes == ["macro-unquote"]
+}
+
+test "substituted arguments keep their own span" {
+    let text = "(defmacro m (x) `(r ,x)) (m hello)"
+    let files = [read(0, text)]
+    let sink = Sink {}
+    let macros = Macros.collect(files, mut sink)
+    let result = macros.expand_file(files[0].forms)
+    let items = result.forms[0].list() ?? []
+    let span = items[1].span
+    assert text[span.start.to_u64()..span.end.to_u64()] == "hello"
+}

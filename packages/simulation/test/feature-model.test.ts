@@ -1,8 +1,8 @@
 // Plays the real `queueFeature`, `setRollout`, `removeFeature`, `rollback`, `forceIncident` and
-// 30-second `step`s on the first Features of the catalog, and checks every run against the
-// `played` model of verification/feature.spock. A Step's events become the model's actions in the
-// order the Step raised them, then each Feature whose adoption or rollout moved adds `adopt` or
-// `propagate`; the last line of a Step carries what the code holds.
+// 30-second `step`s on the first Features of the catalog, and checks every run against
+// packages/verification/feature.blood. A Step's events become the model's actions in the order the
+// Step raised them, then each Feature whose adoption or rollout moved adds `adopt` or `propagate`;
+// the last line of a Step carries what the code holds.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import type { Action } from '../src/action-kit.ts'
@@ -18,7 +18,7 @@ import { solveFlow } from '../src/solve.ts'
 import { activeIncident, type Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { queueFeature, removeFeature, rollback, setAutopilot } from '../src/work.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 const STEP = 30
 
@@ -167,7 +167,7 @@ const play = (seed: number, seen: Set<string>): Array<TraceLine> => {
 test('Features ship, roll out and roll back as the feature model says', () => {
   const seen = new Set<string>()
   for (let seed = 1; seed <= 24; seed++)
-    expect(traceRefusal('feature.spock', 'played', play(seed, seen))).toBeNull()
+    expect(traceRefusal('feature', play(seed, seen))).toBeNull()
   expect([...seen].sort()).toEqual(
     [
       'adopt',

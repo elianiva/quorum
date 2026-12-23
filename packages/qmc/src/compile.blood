@@ -1,0 +1,161 @@
+/// qmc compiles Quorum's content files (`.qm`) into the Simulation's catalog.
+///
+/// The passes, in order:
+///
+/// 1. read: each file to S-expressions, in parallel
+/// 2. collect macros from every file, then expand each file, in parallel
+/// 3. lower: the expanded forms to typed entries
+/// 4. check: every rule pass at once over the shared catalog
+/// 5. emit: the generated TypeScript files, at once, and the Solver's `catalog.blood`
+///
+/// Each pass keeps going after an error, so one run reports every problem it can. Diagnostics are
+/// sorted by position before they print, and output is written in declaration order, so the result
+/// never depends on which thread finished first.
+namespace qmc
+
+/// One content file: its path as given, and its text.
+pub struct Input { pub name: str, pub text: str }
+
+pub struct Expanded {
+    pub sources: SourceMap
+    /// Each file's top-level forms after expansion, in file order.
+    pub files: Vec<Vec<Sexp>>
+    pub sink: Sink
+}
+
+/// Reads and expands the given files.
+pub fn expand(move inputs: Vec<Input>, threads: u64) -> Expanded needs { std.tasks.Tasks } {
+    let sources = SourceMap { files: [] }
+    for input in move inputs { let _ = sources.add(move input.name, move input.text) }
+    let reads = std.tasks.for_n_bounded(sources.files.len(), threads) { i =>
+        read(i.to_u32(), sources.files[i].text)
+    }
+    let sink = Sink {}
+    for file in mut reads { sink.extend(std.mem.replace(mut file.sink, Sink {})) }
+    let macros = Macros.collect(reads, mut sink)
+    let expanded = std.tasks.for_n_bounded(reads.len(), threads) { i => macros.expand_file(reads[i].forms) }
+    let files = Vec.with_capacity<Vec<Sexp>>(expanded.len())
+    for file in move expanded {
+        let Read { forms, sink: file_sink } = move file
+        files.push(move forms)
+        sink.extend(move file_sink)
+    }
+    Expanded { sources, files, sink }
+}
+
+pub struct Output { pub name: str, pub text: str }
+
+pub struct Compiled {
+    pub sources: SourceMap
+    pub diagnostics: Vec<Diagnostic>
+    /// Each generated file, by its name in the output directory. Empty when there were errors.
+    pub outputs: Vec<Output>
+    /// The Solver's `catalog.blood`, when the content declares a Solver catalog and has no errors.
+    pub solver: Option<str>
+    /// The checked catalog the outputs come from.
+    pub catalog: Catalog
+}
+
+/// Reads, expands, lowers, checks, and emits the given files.
+pub fn compile(move inputs: Vec<Input>, threads: u64) -> Compiled needs { std.tasks.Tasks } {
+    let Expanded { sources, files, sink } = expand(move inputs, threads)
+    let lowered = std.tasks.for_n_bounded(files.len(), threads) { i =>
+        lower(files[i], module_name(sources.files[i].name))
+    }
+    let catalog = Catalog {}
+    for part in move lowered {
+        let Lower { catalog: entries, sink: found, .. } = move part
+        catalog.append(move entries)
+        sink.extend(move found)
+    }
+    rewrite(mut catalog)
+    resolve_key_of(mut catalog, mut sink)
+    let scope = Scope.new(catalog)
+    sink.extend(check(catalog, scope, threads))
+    if !sink.has_errors() { render_texts(mut catalog, mut sink) }
+    let solver: Option<str> = .None
+    if !sink.has_errors() && catalog.wants_solver() { solver = render_solver(catalog, mut sink) }
+    let outputs: Vec<Output> = []
+    if !sink.has_errors() {
+        resolve_eras(mut catalog)
+        outputs = emit(catalog, scope, threads)
+    }
+    Compiled { sources, diagnostics: Sink.sorted(move sink), outputs, solver, catalog }
+}
+
+/// The stem of a content file, which names the generated file its defs land in.
+priv fn module_name(path: str) -> str {
+    let bytes: [u8] = path
+    let start = bytes.len()
+    while start > 0 && bytes[start - 1] != '/' && bytes[start - 1] != '\\' { start -= 1 }
+    let end = if path.ends_with(".qm") { path.len() - 3 } else { path.len() }
+    "${path[start..std.num.max(end, start)]}"
+}
+
+/// The typed modules, which hold what the domain forms declare.
+priv fn emit_typed(i: u64, catalog: Catalog, scope: Scope) -> Module {
+    match i {
+        0 => emit_components(catalog, scope)
+        1 => emit_eras(catalog, scope)
+        2 => emit_incidents(catalog, scope)
+        3 => emit_kinds(catalog)
+        4 => emit_research(catalog, scope)
+        5 => emit_sandboxes(catalog)
+        6 => emit_sandbox_ids(catalog)
+        7 => emit_designs(catalog)
+        8 => emit_types(catalog, scope)
+        _ => emit_ids(catalog, scope)
+    }
+}
+
+/// What the defs and states of one content file add to its generated module.
+priv struct FileParts { defs: DefBlocks, setters: Option<Module> }
+
+priv fn emit(catalog: Catalog, scope: Scope, threads: u64) -> Vec<Output> needs { std.tasks.Tasks } {
+    let modules = std.tasks.for_n_bounded(10, threads) { i => emit_typed(i, catalog, scope) }
+    modules.retain { m =>
+        !(m.name == "types" && catalog.type_defs.is_empty()) && !(m.name == "ids" && catalog.ids.is_empty())
+    }
+    let names = catalog.state_modules()
+    for def in catalog.defs { names.push(def.module.clone()) }
+    names.sort()
+    names.dedup()
+    let typed = typed_reads(catalog)
+    let parts = std.tasks.for_n_bounded(names.len(), threads) { i =>
+        let defs = def_blocks(catalog, scope, typed, names[i])
+        push_states(mut defs.late, catalog, names[i], mut defs.needs)
+        FileParts { defs, setters: emit_setters(catalog, names[i]) }
+    }
+    let next: u64 = 0
+    for part in move parts {
+        let FileParts { defs, setters } = move part
+        let name = names[next].clone()
+        next += 1
+        if modules.find_index({ m => m.name == name }) is .Some(at) {
+            modules[at].add_defs(defs)
+        } else {
+            let m = Module { name, body: "${defs.early}${defs.late}" }
+            m.merge_imports(defs.needs)
+            modules.push(move m)
+        }
+        if move setters is .Some(m) { modules.push(move m) }
+    }
+    if !catalog.states.is_empty() { modules.push(emit_fields(catalog)) }
+    [Output { name: "${m.name}.ts", text: m.render() } for m in modules]
+}
+
+/// Adds a content file's defs to the typed module of the same name. The defs its body reads go
+/// before its first export that follows a blank line, and the rest go after the body.
+priv fn Module.add_defs(mut m: Module, defs: DefBlocks) {
+    m.merge_imports(defs.needs)
+    if !defs.early.is_empty() {
+        // The import lines end with a line break, so a body that starts with one starts after a
+        // blank line.
+        let at: u64 = 0
+        if !m.body.starts_with("\nexport ") {
+            at = try { m.body.find("\n\nexport ")? + 1 } catch { std.NotFound { .. } => m.body.len() }
+        }
+        m.body = "${m.body[..at]}${defs.early}${m.body[at..]}"
+    }
+    m.body.push(defs.late)
+}

@@ -1,0 +1,430 @@
+// How a Queue moves tasks to its Workers, against a real queue with a dead-letter queue.
+//
+// The game moves tasks as rates, not one by one. The solver (solver/outcomes.blood `queue`)
+// drops the share of new tasks it cannot drain once `depth >= max_length` (a max length of 0 is
+// none); solver/ledger.blood `attempts_allowed` gives a task `attempts` tries with a dead-letter
+// queue and FOREVER_ATTEMPTS = 25 without, and `completions_of` counts a task that failed every
+// try (`task_lost`, failure^allowed) as failed. step.ts `depthAfter` adds what the Queue accepted,
+// takes away what its Workers drained, and clamps the result to `maxLength`; queue.rule.ts
+// `setMaxLength` clamps `depth` to the new length; `deleteMessage` clears a poison message. When a
+// Worker goes down for any cause but a restart, step.ts `lostOnCrash` charges its busy slots,
+// `concurrency * max(1, replicas) * clamp(utilization, 0, 1)` from the ledger solved before the
+// step, as lost tasks to the error budget and the open incident.
+//
+// Two models, both of small integers. `Tasks` follows single tasks through those rules, to check
+// what a real queue promises: every task is processed, dead-lettered after its max attempts, or
+// dropped only where the code drops it, and the counts add up. `Board` is what
+// test/queue-model.test.ts sees of the real code: the settings and the depth, as a level.
+namespace models.queue
+
+/// The rules of the code for `Tasks`. A bug model turns one off.
+@derive(Copy)
+pub struct TaskRules {
+    /// The tasks the producer sends; then input stops. At most `MAX_WAITING`.
+    pub n: u8 = 3
+    /// Worker concurrency: how many tasks it holds at once (worker.rule.ts `setConcurrency`). At
+    /// most `MAX_SLOTS`.
+    pub c: u8 = 2
+    /// The Queue's dead-letter queue (`setDlq`) and its max attempts (`setAttempts`).
+    pub dlq: bool = true
+    pub attempts: u8 = 2
+    /// ledger.blood `attempts_allowed` without a dead-letter queue: FOREVER_ATTEMPTS = 25 in the
+    /// catalog.
+    pub forever: u8 = 3
+    /// The largest max length the player can pick in the model (0 is none).
+    pub length: u8 = 2
+    /// How many times the Worker may crash in a run.
+    pub crashes: u8 = 1
+    /// A new task is refused once `depth >= max_length` (outcomes.blood `queue`).
+    pub refuse_guard: bool = true
+    /// `setMaxLength` clamps `depth` to the new length.
+    pub clamp_guard: bool = true
+    /// A task stops after `allowed` tries (`task_lost` loops `attempt < n`).
+    pub tries_guard: bool = true
+    /// false is the code: `lostOnCrash` charges the busy slots. true charges every slot, the old
+    /// `concurrency * copies`.
+    pub charge_every_slot: bool = false
+    /// false keeps the player out: no restart, max length change, or delete.
+    pub player: bool = true
+    /// A run may stop taking steps at any state: liveness checks offer a `Stutter`
+    /// that changes nothing, so only fairness forces a step.
+    pub stutters: bool = false
+}
+
+const MAX_WAITING: u64 = 4
+const MAX_SLOTS: u64 = 2
+const EMPTY: u8 = 255
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Tasks {
+    /// Tries so far of each waiting task, oldest first, in `waiting[0..depth]`; the rest are 0.
+    /// `depth` is the Queue's depth.
+    pub waiting: [u8; 4] = [0, 0, 0, 0]
+    pub depth: u8 = 0
+    /// The task each Worker slot holds, by its tries so far, or EMPTY.
+    pub slots: [u8; 2] = [255, 255]
+    pub max_length: u8 = 0
+    pub up: bool = true
+    /// Down for good after a crash: the instance incident gives a Worker outside a cluster
+    /// `Stopped`, which `restart` refuses ("Replace it").
+    pub stopped: bool = false
+    pub crashes: u8 = 0
+    pub sent: u8 = 0
+    pub processed: u8 = 0
+    pub dead: u8 = 0
+    /// Tries of the last task dead-lettered.
+    pub last_dead: u8 = 0
+    /// Without a dead-letter queue: failed every one of its FOREVER tries.
+    pub expired: u8 = 0
+    /// Refused at the max length.
+    pub refused: u8 = 0
+    /// Cut by a lower max length.
+    pub truncated: u8 = 0
+    /// Removed by the player (`deleteMessage`).
+    pub deleted: u8 = 0
+    /// In a slot when the Worker crashed.
+    pub lost: u8 = 0
+    /// What `lostOnCrash` charged.
+    pub charged: u8 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum TaskAct {
+    Send
+    Take { slot: u8 }
+    Succeed { slot: u8 }
+    Fail { slot: u8 }
+    Crash
+    Restart
+    Recover
+    Delete
+    SetMaxLength { m: u8 }
+    Stutter
+}
+
+fn allowed(m: TaskRules) -> u8 { if m.dlq { m.attempts } else { m.forever } }
+
+fn held(m: TaskRules, s: Tasks) -> u8 {
+    let count: u8 = 0
+    for slot in 0..m.c.to_u64() {
+        if s.slots[slot] != EMPTY { count += 1 }
+    }
+    count
+}
+
+fn full(s: Tasks) -> bool { s.max_length > 0 && s.depth >= s.max_length }
+
+/// `s` without its oldest waiting task.
+fn tail(s: Tasks) -> Tasks {
+    let next = s
+    for index in 1..MAX_WAITING { next.waiting[index - 1] = s.waiting[index] }
+    next.waiting[MAX_WAITING - 1] = 0
+    next.depth = s.depth - 1
+    next
+}
+
+fn drained(m: TaskRules, s: Tasks) -> bool { s.depth == 0 && held(m, s) == 0 }
+
+impl verify.Model<Tasks, TaskAct> for TaskRules {
+    fn init(m: Self, mut out: Vec<Tasks>) {
+        for max_length in 0..=m.length { out.push(Tasks { max_length }) }
+    }
+
+    fn actions(m: Self, _s: Tasks, mut out: Vec<TaskAct>) {
+        out.push(.Send)
+        for slot in 0..m.c {
+            out.push(.Take { slot })
+            out.push(.Succeed { slot })
+            out.push(.Fail { slot })
+        }
+        out.push(.Crash)
+        out.push(.Restart)
+        out.push(.Recover)
+        out.push(.Delete)
+        for length in 0..=m.length { out.push(.SetMaxLength { m: length }) }
+        if m.stutters { out.push(.Stutter) }
+    }
+
+    fn step(m: Self, s: Tasks, a: TaskAct) -> Option<Tasks> {
+        match a {
+            // outcomes.blood `queue`: the producer sends a task, refused when the Queue is full.
+            .Send => {
+                if s.sent >= m.n { return .None }
+                if m.refuse_guard && full(s) { return .Some(Tasks { sent: s.sent + 1, refused: s.refused + 1, ..s }) }
+                let next = Tasks { sent: s.sent + 1, depth: s.depth + 1, ..s }
+                next.waiting[s.depth.to_u64()] = 0
+                .Some(next)
+            }
+            // ledger.blood `completions_of` / step.ts `depthAfter`: a running Worker drains a task
+            // into a free slot.
+            .Take { slot } => {
+                if !(s.up && s.slots[slot.to_u64()] == EMPTY && s.depth > 0) { return .None }
+                let next = tail(s)
+                next.slots[slot.to_u64()] = s.waiting[0]
+                .Some(next)
+            }
+            .Succeed { slot } => {
+                if s.slots[slot.to_u64()] == EMPTY { return .None }
+                let next = Tasks { processed: s.processed + 1, ..s }
+                next.slots[slot.to_u64()] = EMPTY
+                .Some(next)
+            }
+            // ledger.blood `task_lost` / `task_attempts`: a failed try is tried again after
+            // TASK_RETRY_SECONDS, until the task has had `allowed()` tries; then it goes to the
+            // dead-letter queue, or without one it is counted failed. The game charges retries to
+            // the Worker (pass.blood `attempts_per_task`) and to the task's wait, not to the
+            // Queue's depth, so a retried task stays in its slot.
+            .Fail { slot } => {
+                let t = s.slots[slot.to_u64()]
+                if t == EMPTY { return .None }
+                let tries = t + 1
+                let done = if m.tries_guard { tries >= allowed(m) } else { tries > allowed(m) }
+                let next = s
+                if !done {
+                    next.slots[slot.to_u64()] = tries
+                    return .Some(next)
+                }
+                next.slots[slot.to_u64()] = EMPTY
+                if m.dlq { return .Some(Tasks { dead: s.dead + 1, last_dead: tries, ..next }) }
+                .Some(Tasks { expired: s.expired + 1, ..next })
+            }
+            // director.ts `startIncident('instance')` and step.ts `lostOnCrash`: the Worker goes
+            // down with cause 'failure'; the tasks in its slots are gone and the code charges its
+            // busy slots.
+            .Crash => {
+                if !(s.up && s.crashes < m.crashes) { return .None }
+                let busy = held(m, s)
+                let charge: u8 = if m.charge_every_slot { m.c } else { busy }
+                .Some(Tasks { up: false, stopped: true, crashes: s.crashes + 1, slots: [EMPTY, EMPTY], lost: s.lost + busy, charged: s.charged + charge, ..s })
+            }
+            // actions.ts `restart`: cause 'restart' charges nothing, so the Worker loses nothing: it
+            // takes no new task while down, and finishes what it holds, as a graceful shutdown does.
+            .Restart => {
+                if !(m.player && s.up) { return .None }
+                .Some(Tasks { up: false, ..s })
+            }
+            // step.ts `advanceNode`: a Restarting Node comes back once its time runs out.
+            .Recover => {
+                if !(!s.up && !s.stopped) { return .None }
+                .Some(Tasks { up: true, ..s })
+            }
+            // queue.rule.ts `deleteMessage`: the player drops the stuck task.
+            .Delete => {
+                if !(m.player && s.depth > 0) { return .None }
+                .Some(Tasks { deleted: s.deleted + 1, ..tail(s) })
+            }
+            // queue.rule.ts `setMaxLength`.
+            .SetMaxLength { m: length } => {
+                if !(m.player && length != s.max_length) { return .None }
+                if m.clamp_guard && length > 0 && s.depth > length {
+                    let next = Tasks { max_length: length, depth: length, truncated: s.truncated + s.depth - length, ..s }
+                    for index in length.to_u64()..MAX_WAITING { next.waiting[index] = 0 }
+                    return .Some(next)
+                }
+                .Some(Tasks { max_length: length, ..s })
+            }
+            .Stutter => .Some(s)
+        }
+    }
+
+    fn check(m: Self, s: Tasks, mut broken: Vec<verify.FailureId>) {
+        // At least once, and nothing made up: every task sent is waiting, in a slot, processed,
+        // dead-lettered, or dropped where the code drops it.
+        let accounted = s.depth + held(m, s) + s.processed + s.dead + s.expired + s.refused + s.truncated + s.deleted + s.lost
+        models.breaks(mut broken, s.sent == accounted, "conserved")
+        // A full Queue refuses instead of growing past its max length.
+        models.breaks(mut broken, s.max_length == 0 || s.depth <= s.max_length, "bounded")
+        // No task gets more tries than it is allowed.
+        let within = true
+        for index in 0..s.depth.to_u64() {
+            if s.waiting[index] >= allowed(m) { within = false }
+        }
+        for slot in 0..m.c.to_u64() {
+            if s.slots[slot] != EMPTY && s.slots[slot] >= allowed(m) { within = false }
+        }
+        models.breaks(mut broken, within, "tries_within")
+        // The error budget is charged with the tasks a crash lost, no more.
+        models.breaks(mut broken, s.charged == s.lost, "charged_is_lost")
+    }
+}
+
+impl models.StepRules<Tasks, TaskAct> for TaskRules {
+    fn step_check(m: Self, s: Tasks, _a: TaskAct, next: Tasks, mut broken: Vec<str>) {
+        // A task reaches the dead-letter queue after exactly `attempts` tries.
+        if next.dead > s.dead && next.last_dead != m.attempts { broken.push("dead_after_attempts") }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum TaskPred {
+    InputStopped
+    DrainedOrStopped
+}
+
+@derive(Copy, Eq)
+pub enum TaskLaw {
+    Work
+    Recover
+}
+
+impl verify.Temporal<Tasks, TaskAct, TaskPred, TaskLaw> for TaskRules {
+    fn holds(m: Self, p: TaskPred, s: Tasks) -> bool {
+        match p {
+            .InputStopped => s.sent == m.n,
+            .DrainedOrStopped => drained(m, s) || s.stopped,
+        }
+    }
+
+    fn law(_m: Self, a: TaskAct) -> Option<TaskLaw> {
+        match a {
+            .Take { .. } | .Succeed { .. } | .Fail { .. } => .Some(.Work),
+            .Recover => .Some(.Recover),
+            _ => .None,
+        }
+    }
+
+    fn law_bit(_m: Self, law: TaskLaw) -> u8 {
+        match law {
+            .Work => 0,
+            .Recover => 1,
+        }
+    }
+}
+
+// queue.ts QUEUE_LENGTHS = [0, 1000, 10000, 100000] and MAX_ATTEMPTS = [1, 3, 10, 25];
+// worker.ts CONCURRENCY = [1, 5, 10, 25, 50, 100, 250]. A max length is its index in
+// QUEUE_LENGTHS (0 is none). `depth` is a level: 0 when empty, k when the real depth is above
+// QUEUE_LENGTHS[k - 1] and at most QUEUE_LENGTHS[k] (1000 for k = 1), and 4 above 100000. Since
+// the level is monotone, clamping the real depth to QUEUE_LENGTHS[m] clamps the level to m.
+
+/// The rules of the code for `Board`. A bug model turns one off.
+@derive(Copy)
+pub struct BoardRules {
+    /// `setMaxLength` and `depthAfter` clamp `depth` to the max length.
+    pub clamp: bool = true
+}
+
+const ATTEMPTS: [u8; 4] = [1, 3, 10, 25]
+const CONCURRENCY: [u16; 7] = [1, 5, 10, 25, 50, 100, 250]
+
+fn cap(m: u8) -> u8 { if m == 0 { 4 } else { m } }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Board {
+    pub dlq: bool = false
+    pub attempts: u8 = 25
+    pub max_length: u8 = 0
+    pub concurrency: u16 = 10
+    pub depth: u8 = 0
+    /// The producer's Link to the Queue is in place.
+    pub input: bool = true
+    /// The Worker is up (not down for a restart).
+    pub up: bool = true
+}
+
+@derive(Copy, Eq, Show)
+pub enum BoardAct {
+    SetDlq { on: bool }
+    SetAttempts { a: u8 }
+    SetConcurrency { c: u16 }
+    SetMaxLength { m: u8 }
+    CutInput
+    RestoreInput
+    Restart
+    /// `up` and `depth` are what the step leaves.
+    Tick { up: bool, depth: u8 }
+}
+
+impl verify.Model<Board, BoardAct> for BoardRules {
+    fn init(_m: Self, mut out: Vec<Board>) { out.push(Board {}) }
+
+    fn actions(_m: Self, _s: Board, mut out: Vec<BoardAct>) {
+        out.push(.SetDlq { on: false })
+        out.push(.SetDlq { on: true })
+        for a in ATTEMPTS { out.push(.SetAttempts { a }) }
+        for c in CONCURRENCY { out.push(.SetConcurrency { c }) }
+        for m in 0u8..=3 { out.push(.SetMaxLength { m }) }
+        out.push(.CutInput)
+        out.push(.RestoreInput)
+        out.push(.Restart)
+        for up in [false, true] {
+            for depth in 0u8..=4 { out.push(.Tick { up, depth }) }
+        }
+    }
+
+    fn step(m: Self, s: Board, a: BoardAct) -> Option<Board> {
+        match a {
+            // generated/queue.rule.ts `setDlq`.
+            .SetDlq { on } => if on != s.dlq { .Some(Board { dlq: on, ..s }) } else { .None },
+            // queue.rule.ts `setAttempts`.
+            .SetAttempts { a } => if a != s.attempts { .Some(Board { attempts: a, ..s }) } else { .None },
+            // worker.rule.ts `setConcurrency`.
+            .SetConcurrency { c } => if c != s.concurrency { .Some(Board { concurrency: c, ..s }) } else { .None },
+            // queue.rule.ts `setMaxLength`.
+            .SetMaxLength { m: length } => {
+                if length == s.max_length { return .None }
+                let depth = if m.clamp && length > 0 && s.depth > length { length } else { s.depth }
+                .Some(Board { max_length: length, depth, ..s })
+            }
+            // actions.ts `disconnect` / `connect` of the producer's Link.
+            .CutInput => if s.input { .Some(Board { input: false, ..s }) } else { .None },
+            .RestoreInput => if !s.input { .Some(Board { input: true, ..s }) } else { .None },
+            // actions.ts `restart` of the Worker.
+            .Restart => if s.up { .Some(Board { up: false, ..s }) } else { .None },
+            // step.ts `step`: `depthAfter` moves the depth; nothing arrives without input, nothing
+            // drains while the Worker is down, and the depth stays within the max length. A down
+            // Worker may come back, and a running one may go down: step.ts restarts a leaking
+            // Worker for 'oom'.
+            .Tick { up, depth } => {
+                let top = if m.clamp { cap(s.max_length) } else { 4 }
+                // The ledger is solved on the state before the step: a Worker down then drains
+                // nothing.
+                let lo = if s.up { 0 } else { s.depth }
+                let hi = if s.input { top } else { s.depth }
+                if depth < lo || depth > hi { return .None }
+                .Some(Board { up, depth, ..s })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: Board, mut broken: Vec<verify.FailureId>) {
+        models.breaks(mut broken, s.max_length == 0 || s.depth <= s.max_length, "within_max_length")
+    }
+}
+
+impl models.StepRules<Board, BoardAct> for BoardRules {
+    fn step_check(_m: Self, s: Board, _a: BoardAct, next: Board, mut broken: Vec<str>) {
+        // Without input the Queue never grows; with the Worker down it never shrinks.
+        let no_growth = s.input || next.max_length != s.max_length || next.depth <= s.depth
+        let no_shrink = s.up || next.up || next.depth >= s.depth || next.max_length != s.max_length
+        if !(no_growth && no_shrink) { broken.push("depth_moves_right") }
+    }
+}
+
+/// test/queue-model.test.ts logs every setting it changes and each `tick`.
+impl models.Traced<Board, BoardAct> for BoardRules {
+    fn label(_m: Self, a: BoardAct) -> models.Label {
+        match a {
+            .SetDlq { on } => .{ name: "set_dlq", args: [models.json_bool(on)] }
+            .SetAttempts { a } => .{ name: "set_attempts", args: [models.json_int(a)] }
+            .SetConcurrency { c } => .{ name: "set_concurrency", args: [models.json_u64(c.to_u64())] }
+            .SetMaxLength { m } => .{ name: "set_max_length", args: [models.json_int(m)] }
+            .CutInput => .{ name: "cut_input" }
+            .RestoreInput => .{ name: "restore_input" }
+            .Restart => .{ name: "restart" }
+            .Tick { .. } => .{ name: "tick" }
+        }
+    }
+
+    fn observe(_m: Self, s: Board) -> std.json.Value {
+        let out = std.json.object()
+        out.push("dlq", models.json_bool(s.dlq))
+        out.push("attempts", models.json_int(s.attempts))
+        out.push("max_length", models.json_int(s.max_length))
+        out.push("concurrency", models.json_u64(s.concurrency.to_u64()))
+        out.push("depth", models.json_int(s.depth))
+        out.push("input", models.json_bool(s.input))
+        out.push("up", models.json_bool(s.up))
+        out.finish()
+    }
+}

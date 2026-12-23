@@ -1,0 +1,276 @@
+//! The Database, Replica, and sharding models.
+namespace solver
+
+@derive(Copy)
+pub struct Sharding {
+    pub shards: f64
+    pub hot: f64
+    pub cross: f64
+    pub scatter: f64
+}
+
+@inline
+fn split_over(shards: f64, shard_key: u64) -> Sharding {
+    let key = at_most(shard_key, 3)
+    let split = shards > 1.0
+    Sharding {
+        shards
+        hot: if split { SHARD_HOT[key] + (1.0 - SHARD_HOT[key]) / shards } else { 1.0 }
+        cross: if split { SHARD_CROSS[key] * (1.0 - 1.0 / shards) } else { 0.0 }
+        scatter: 1.0 + SCATTER_CPU * (shards - 1.0)
+    }
+}
+
+/// The shards one Database Node is set to.
+@inline
+pub fn Node.logical_shards(n: Node) -> f64 {
+    let shards = n.shards.floor()
+    if shards > 1.0 { shards } else { 1.0 }
+}
+
+/// The shards of the whole group. Each Database of a sharded group holds its own.
+@inline
+pub fn Node.sharding(n: Node, databases: f64) -> Sharding {
+    let grouped = n.topology == solver.topology.SHARDED && n.type_code == solver.component.DATABASE
+    split_over(n.logical_shards() * (if grouped { databases } else { 1.0 }), n.shard_key)
+}
+
+@inline
+pub fn Node.databases(n: Node) -> f64 { if n.type_code == solver.component.DATABASE { n.databases_in_group } else { 1.0 } }
+
+@inline
+pub fn index_write_factor(game: Game) -> f64 { 1.0 + INDEX_WRITE_COST * game.service_indexes }
+
+/// The CPU milliseconds of each query kind, and the factors a Receipt names.
+@derive(Copy)
+pub struct DbCpu {
+    pub engine: u64
+    pub warmth: f64
+    pub scan: f64
+    pub scans: f64
+    pub retention: u64
+    pub view_factor: f64
+    pub report: f64
+    pub scatter: f64
+    pub evicted: f64
+    pub shard: f64
+    pub bloat: f64
+    pub denormalized: bool
+    pub multi_leader: bool
+    pub disk: bool
+    pub read_cpu: f64
+    pub write_cpu: f64
+    pub search_cpu: f64
+    pub put_cpu: f64
+    pub tx_cpu: f64
+    pub get_cpu: f64
+    pub scan_cpu: f64
+}
+
+fn db_cpu(game: Game, node: Node, arriving: [f64; 33], cores: f64, scatter: f64, disk: bool, databases: f64) -> DbCpu {
+    let engine = at_most(node.db_engine, 1)
+    let report: f64 = if game.incident == Incident.ReportDb { REPORT_SURGE } else { 1.0 }
+    let warmth = 0.5 + 0.5 * node.warm_share
+    let scan: f64 = if game.incident == Incident.SlowQuery { node.users_in_group * ROWS_PER_USER * UNINDEXED_MS_PER_ROW } else { 0.0 }
+    let scans = arriving[solver.kind.Q_SCAN]
+    let retention = at_most(node.keep, 2)
+    let view_factor: f64 = if node.materialized && game.has(solver.research.PRECOMPUTE) { MATERIALIZED_SCAN } else { 1.0 }
+    let scan_cpu = (QUERY_CPU_BY_BACKEND[solver.backend.Q_SCAN] * DB_SCAN[engine] * scatter * report * RETENTION_REBUILD[retention] * view_factor) / warmth
+    let evicted: f64 = if scans <= 0.0 { 0.0 } else if cores > 0.0 { (2.0 * (scans * scan_cpu) / (cores * 1000.0)).min(1.0) } else { 1.0 }
+    let shard: f64 = if game.strikes(.HotShard, node.id) { HOT_SHARD_CPU } else { 1.0 }
+    let bloat: f64 = if game.strikes(.TableBloat, node.id) { BLOAT_CPU } else { 1.0 }
+    let denormalized = game.has(solver.research.DENORMALIZATION)
+    let spilled: f64 = if disk { 1.5 } else if evicted > 0.0 { 1.0 + 0.5 * evicted } else { 1.0 }
+    let read_cpu = (((QUERY_CPU_BY_BACKEND[solver.backend.Q_READ] + scan) * spilled) / warmth) * shard * bloat * (if denormalized { DENORMALIZED_READ } else { 1.0 }) * DB_READ[engine]
+    let multi_leader = node.topology == solver.topology.MULTI && databases > 1.0
+    let leaders: f64 = if multi_leader { MULTI_WRITE_CPU } else { 1.0 }
+    let write_cpu = ((QUERY_CPU_BY_BACKEND[solver.backend.Q_WRITE] * game.query[solver.backend.Q_WRITE]) / warmth) * (1.0 + 0.5 * evicted) * shard * bloat * index_write_factor(game) * (if denormalized { DENORMALIZED_WRITE } else { 1.0 }) * DB_WRITE[engine] * leaders
+    DbCpu {
+        engine
+        warmth
+        scan
+        scans
+        retention
+        view_factor
+        report
+        scatter
+        evicted
+        shard
+        bloat
+        denormalized
+        multi_leader
+        disk
+        read_cpu
+        write_cpu
+        search_cpu: (QUERY_CPU_BY_BACKEND[solver.backend.Q_SEARCH] * game.query[solver.backend.Q_SEARCH] * DB_SEARCH_COST[engine] * scatter) / warmth
+        put_cpu: QUERY_CPU_BY_BACKEND[solver.backend.BLOB_PUT] / warmth
+        tx_cpu: (QUERY_CPU_BY_BACKEND[solver.backend.Q_TX] * DB_WRITE[engine] * leaders) / warmth
+        get_cpu: QUERY_CPU_BY_BACKEND[solver.backend.BLOB_GET] / warmth
+        scan_cpu
+    }
+}
+
+/// The Receipt of one query kind on a Database, or `.None` for a kind it does not price.
+pub fn database_receipt(game: Game, node: Node, model: Model, arriving: [f64; 33], kind: u64, mut lines: Lines) -> Option<Priced> {
+    if kind < NR { return .None }
+    let backend = kind - NR
+    let databases = node.databases()
+    let sharding = node.sharding(databases)
+    let cores: f64 = match model.resources.cpu_cores {
+        .Some(gauge) => gauge.total
+        .None => 0.0
+    }
+    let cost = db_cpu(game, node, arriving, cores, sharding.scatter, model.disk, databases)
+    let cold = 1.0 / cost.warmth
+    let total: f64 = 0.0
+    if backend == solver.backend.Q_READ {
+        lines.plus(solver.cause.SLOW_QUERY, cost.scan)
+        if cost.disk { lines.times(solver.cause.DISK, 1.5) } else { lines.times(solver.cause.EVICTION, 1.0 + 0.5 * cost.evicted) }
+        lines.times(solver.cause.ENGINE, DB_READ[cost.engine])
+        lines.times(solver.cause.WARMUP, cold)
+        lines.times(solver.cause.HOT_SHARD, cost.shard)
+        lines.times(solver.cause.BLOAT, cost.bloat)
+        lines.times(solver.cause.DENORMALIZATION, if cost.denormalized { DENORMALIZED_READ } else { 1.0 })
+        total = cost.read_cpu
+    } else if backend == solver.backend.Q_WRITE {
+        lines.times(solver.cause.FEATURES, game.query[solver.backend.Q_WRITE])
+        lines.times(solver.cause.ENGINE, DB_WRITE[cost.engine])
+        if cost.multi_leader { lines.times(solver.cause.MULTI_LEADER, MULTI_WRITE_CPU) }
+        lines.times(solver.cause.WARMUP, cold)
+        lines.times(solver.cause.EVICTION, 1.0 + 0.5 * cost.evicted)
+        lines.times(solver.cause.INDEXES, index_write_factor(game))
+        lines.times(solver.cause.DENORMALIZATION, if cost.denormalized { DENORMALIZED_WRITE } else { 1.0 })
+        lines.times(solver.cause.HOT_SHARD, cost.shard)
+        lines.times(solver.cause.BLOAT, cost.bloat)
+        lines.times(solver.cause.BUSIEST_SHARD, sharding.hot)
+        total = cost.write_cpu * sharding.hot
+    } else if backend == solver.backend.Q_SEARCH {
+        lines.times(solver.cause.FEATURES, game.query[solver.backend.Q_SEARCH])
+        lines.times(solver.cause.ENGINE, DB_SEARCH_COST[cost.engine])
+        lines.times(solver.cause.SCATTER, cost.scatter)
+        lines.times(solver.cause.WARMUP, cold)
+        total = cost.search_cpu
+    } else if backend == solver.backend.BLOB_PUT {
+        lines.times(solver.cause.WARMUP, cold)
+        lines.times(solver.cause.BUSIEST_SHARD, sharding.hot)
+        total = cost.put_cpu * sharding.hot
+    } else if backend == solver.backend.Q_TX {
+        lines.times(solver.cause.ENGINE, DB_WRITE[cost.engine])
+        if cost.multi_leader { lines.times(solver.cause.MULTI_LEADER, MULTI_WRITE_CPU) }
+        lines.times(solver.cause.WARMUP, cold)
+        total = cost.tx_cpu
+    } else if backend == solver.backend.BLOB_GET {
+        lines.times(solver.cause.WARMUP, cold)
+        total = cost.get_cpu
+    } else if backend == solver.backend.Q_SCAN {
+        lines.times(solver.cause.SCATTER, cost.scatter)
+        lines.times(solver.cause.REPORT, cost.report)
+        lines.times(solver.cause.RETENTION, RETENTION_REBUILD[cost.retention])
+        lines.times(solver.cause.VIEW, cost.view_factor)
+        lines.times(solver.cause.ENGINE, DB_SCAN[cost.engine])
+        lines.times(solver.cause.WARMUP, cold)
+        total = cost.scan_cpu
+    } else {
+        return .None
+    }
+    .Some(Priced { base: QUERY_CPU_BY_BACKEND[backend], total })
+}
+
+@inline
+fn Model.serve(mut m: Model, kind: u64, fixed_ms: f64, variable_ms: f64, work: f64) {
+    m.service_mask |= 1 << kind
+    m.service_fixed[kind] = fixed_ms
+    m.service_variable[kind] = variable_ms
+    m.work[kind] = work
+}
+
+pub fn database_model(game: Game, node: Node, arriving: [f64; 33], boost: f64, connections: f64) -> Model {
+    let engine = at_most(node.db_engine, 1)
+    let vcpu = vcpu_of(node.size) * boost
+    let ram = ram_of(node.size, node.family) * boost
+    let connection_ram = (connections * DB_CONNECTION_MB[engine]) / MB_PER_GB
+    let databases = node.databases()
+    let shard_share: f64 = if node.topology == solver.topology.SHARDED && databases > 1.0 { 1.0 / databases } else { 1.0 }
+    let working_set = (LOCAL_DB_RAM + node.users_in_group * LOCAL_DB_RAM_PER_USER) * shard_share * RETENTION_HOT_SET[at_most(node.keep, 2)]
+    let footprint = working_set + connection_ram
+    let disk = footprint > ram - OS_RAM
+    let scatter_ms = SCATTER_MS * (node.logical_shards() - 1.0)
+    let sharding = node.sharding(databases)
+    let hot = sharding.hot
+    let far_ms: f64 = if sharding.shards > 1.0 { SHARD_FAR_MS[at_most(node.shard_key, 3)] * (1.0 - 1.0 / sharding.shards) } else { 0.0 }
+    let iops = STORAGE_IOPS[at_most(node.iops, 1)] * sharding.shards * node.iops_factor
+    let throttled = node.family == BURSTABLE_FAMILY && node.credits < 1.0
+    let slowed = game.strikes(.RetryStorm, node.id) && game.time - game.incident_started < STORM_TRIGGER
+    let cores = (if throttled { BURST_BASELINE * vcpu } else { vcpu }) * (if slowed { STORM_SLOWDOWN } else { 1.0 })
+    let per_request = cores.min(1.0)
+    let cost = db_cpu(game, node, arriving, cores, sharding.scatter, disk, databases)
+
+    let reads = arriving[solver.kind.Q_READ]
+    let writes = arriving[solver.kind.Q_WRITE]
+    let searches = arriving[solver.kind.Q_SEARCH]
+    let puts = arriving[solver.kind.BLOB_PUT]
+    let txs = arriving[solver.kind.Q_TX]
+    let gets = arriving[solver.kind.BLOB_GET]
+    let scans = cost.scans
+    let rate = reads + writes + searches + puts
+    let work = reads * cost.read_cpu + (writes * cost.write_cpu + puts * cost.put_cpu) * hot + searches * cost.search_cpu
+    if txs > 0.0 || gets > 0.0 {
+        rate += txs + gets
+        work += txs * cost.tx_cpu + gets * cost.get_cpu
+    }
+    if scans > 0.0 {
+        rate += scans
+        work += scans * cost.scan_cpu
+    }
+    let cdc_ops: f64 = if node.cdc_mirrored { writes + txs } else { 0.0 }
+    let disk_ops = (writes + puts) * IO_PER_WRITE + txs * IO_PER_TX + gets + scans * IO_PER_SCAN + (if disk { reads * IO_PER_SPILLED_READ } else { 0.0 }) + cdc_ops
+    let io_utilization: f64 = if iops > 0.0 { disk_ops / iops } else { 0.0 }
+    let io_wait = wait_for(MS_PER_SECOND / STORAGE_IOPS[at_most(node.iops, 1)], io_utilization.min(0.98), 1.0)
+    let cpu_utilization: f64 = if cores > 0.0 { work / (cores * 1000.0) } else if rate > 0.0 { NO_CAPACITY_UTILIZATION } else { 0.0 }
+    let utilization = cpu_utilization.max(io_utilization)
+    let capacity: f64 = if rate > 0.0 { rate / utilization.max(MIN_UTILIZATION) } else { 0.0 }
+    let backlog: f64 = if node.depth > 0.0 && capacity > 0.0 { (node.depth / capacity) * 1000.0 } else { 0.0 }
+    let wait: f64 = if rate > 0.0 { wait_for(work / rate / per_request, utilization, cores) + backlog } else { backlog }
+    let share = kept_at(utilization)
+    let used = (work * share).min(cores * 1000.0) / 1000.0
+    let on_disk = io_utilization > 0.0 && io_utilization >= cpu_utilization
+    let distributed = 1.0 + 2.0 * sharding.cross
+    let sync_ms = node.sync_wait
+
+    let out = Model {
+        utilization
+        share
+        capacity
+        limit: if utilization <= 0.0 {
+            solver.limit.NONE
+        } else if throttled {
+            solver.limit.CREDITS
+        } else if disk || io_utilization >= cpu_utilization {
+            solver.limit.DISK
+        } else {
+            solver.limit.CPU
+        }
+        work_unit: if on_disk { solver.unit.DISK } else { solver.unit.CPU }
+        resources: Resources {
+            cpu_cores: .Some(Gauge { used, total: cores })
+            ram_gb: .Some(Gauge { used: (footprint + OS_RAM).min(ram), total: ram })
+            credits: if node.family == BURSTABLE_FAMILY { .Some(Gauge { used: node.credits, total: BURST_BASELINE * vcpu - used }) } else { .None }
+        }
+        throttled
+        disk
+    }
+    let spill_ms: f64 = if disk { 8.0 } else if cost.evicted > 0.0 { 8.0 * cost.evicted } else { 0.0 }
+    out.serve(solver.kind.Q_READ, 2.5 + far_ms + spill_ms, cost.read_cpu / per_request + wait + (if disk { io_wait } else { 0.0 }), cost.read_cpu)
+    out.serve(solver.kind.Q_WRITE, 2.5 + sync_ms + far_ms, cost.write_cpu / per_request + wait + io_wait, cost.write_cpu * hot)
+    out.serve(solver.kind.Q_SEARCH, 2.5 + scatter_ms, cost.search_cpu / per_request + wait, cost.search_cpu)
+    out.serve(solver.kind.BLOB_PUT, 2.5, cost.put_cpu / per_request + wait + io_wait, cost.put_cpu * hot)
+    out.serve(solver.kind.Q_TX, 2.5 * distributed + sync_ms + far_ms, (cost.tx_cpu / per_request + wait + io_wait) * distributed, cost.tx_cpu)
+    out.serve(solver.kind.BLOB_GET, 2.5 + 8.0, cost.get_cpu / per_request + wait + io_wait, cost.get_cpu)
+    out.serve(solver.kind.Q_SCAN, 2.5 + 8.0 + RETENTION_SCAN_MS[cost.retention] + scatter_ms, cost.scan_cpu / per_request + wait + io_wait, cost.scan_cpu)
+    if on_disk {
+        out.work = [1.0; 33]
+        out.work[solver.kind.Q_SEARCH] = 0.0
+        if !disk { out.work[solver.kind.Q_READ] = 0.0 }
+    }
+    out
+}

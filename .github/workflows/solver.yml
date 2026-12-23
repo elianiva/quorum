@@ -1,6 +1,6 @@
 name: Solver
 
-# Runs when the Rust source or the catalog it is built from changes.
+# Runs when the Solver's source or the catalog it is built from changes.
 on:
   push:
     paths:
@@ -30,9 +30,8 @@ jobs:
         working-directory: packages/simulation/solver
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/rust
-      # The crate includes src/catalog.rs, which qmc writes from the content.
-      - run: cargo run --release --manifest-path ../../qmc/Cargo.toml -- build ../content ../src/generated --solver src/catalog.rs
-      - run: cargo clippy --release --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo clippy --release --tests -- -D warnings
-      - run: cargo test --release
+      - uses: ./.github/actions/blood
+      # The Solver includes src/catalog.blood, which qmc writes from the content.
+      - run: ../../qmc/run.sh build ../content ../src/generated --solver src/catalog.blood
+      - run: blood check
+      - run: blood test --release

@@ -1,5 +1,5 @@
-// Plays the real `restart`, `drain`, `resize` and one-second `step`s on a Document Store and
-// checks every run against the `played` model of verification/node_life.spock.
+// Plays the real `restart`, `drain`, `resize` and one-second `step`s on a Document Store and checks
+// every run against packages/verification/node_life.blood.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import type { Action } from '../src/action-kit.ts'
@@ -9,7 +9,7 @@ import { nextRandom } from '../src/random.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { setAutopilot } from '../src/work.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 type Observed = { life: string; left: number; service: string }
 
@@ -120,7 +120,7 @@ test('a Node restarts, drains and resizes as the node_life model says', () => {
       seen.add(String(line.state?.['life']))
       seen.add(String(line.state?.['service']))
     }
-    expect(traceRefusal('node_life.spock', 'played', lines)).toBeNull()
+    expect(traceRefusal('node_life', lines)).toBeNull()
   }
   expect([...seen].sort()).toEqual(
     [

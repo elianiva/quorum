@@ -1,0 +1,129 @@
+/// The compiler on the real content: the same output on any number of threads, a true table of
+/// typed exports, and no crash on content broken at random.
+namespace qmc
+
+priv const CONTENT: str = "../simulation/content"
+
+priv fn content() -> Vec<Input> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let paths: Vec<str> = []
+    add_qm_files(CONTENT, mut paths)?
+    paths.sort()
+    let inputs: Vec<Input> = []
+    for path in paths { inputs.push(Input { name: path.clone(), text: std.sys.Fs.read_text(path)? }) }
+    inputs
+}
+
+test "output is the same on one thread and many" { provide { std.tasks.PoolTasks, std.sys.Host } {
+    let one = compile(content()?, 1)
+    let many = compile(content()?, 8)
+    assert !many.outputs.is_empty()
+    assert one.outputs.len() == many.outputs.len()
+    for i in 0..one.outputs.len() {
+        assert one.outputs[i].name == many.outputs[i].name
+        assert one.outputs[i].text == many.outputs[i].text
+    }
+    assert one.solver == many.solver
+    assert codes_of(one) == codes_of(many)
+    assert codes_of(one).all { code => code.starts_with("warning ") }
+} }
+
+/// The names a module exports, sorted, each one once.
+priv fn exports(m: Module) -> Vec<str> {
+    let names: Vec<str> = []
+    for line in m.body.lines() {
+        let words = line.split(" ")
+        if words.len() < 3 || words[0] != "export" { continue }
+        names.push("${words[2].split(":")[0]}")
+    }
+    names.sort()
+    names.dedup()
+    names
+}
+
+test "the typed exports table matches the typed emitters" { provide { std.tasks.PoolTasks, std.sys.Host } {
+    let c = compile(content()?, 2)
+    let scope = Scope.new(c.catalog)
+    for i in 0..5 {
+        let m = emit_typed(i, c.catalog, scope)
+        let listed: Vec<str> = []
+        for entry in TYPED_EXPORTS { if entry.0 == m.name { listed = entry.1.split(" ") } }
+        listed.sort()
+        std.test.assert_eq(m.name, std.text.join(exports(m), " "), std.text.join(listed, " "))
+    }
+} }
+
+test "a state form writes its values, its schemas, and its setters" { provide { std.tasks.PoolTasks, std.sys.Host } {
+    let c = compile(content()?, 2)
+    let database = output(c, "database.ts")
+    assert database.contains("export const DB_ENGINES = {")
+    assert database.contains("export const SHARD_COUNTS = [1, 2, 4, 8] as const")
+    assert database.contains("export const SHARD_KEY_VALUES = ['hash', 'range', 'tenant', 'region'] as const")
+    assert database.contains("export const ShardKey = Schema.Literals(SHARD_KEY_VALUES)")
+    assert database.contains("export const Shards = Schema.Literals(SHARD_COUNTS)")
+    assert database.contains("  shards: Shards.pipe(Schema.withDecodingDefaultKey(Effect.succeed(1))),")
+    assert output(c, "incidents.ts").contains("export const PREMIERE_SURGE = 4")
+    let rule = output(c, "database.rule.ts")
+    assert rule.contains("export const setShards = fieldSetter(")
+    assert rule.contains("    locked: 'database.shards',")
+    assert rule.contains("export const setTopology = fieldSetter(")
+    assert rule.contains("    scope: 'all-of-type',")
+} }
+
+/// Tokens that have broken qmc before, or sit on a boundary in the reader, the macro expander, or
+/// the exact numbers.
+priv const TOKENS: [str; 42] = [
+    "(", ")", "[", "]", "\"", "'", "`", ",", ",@", "#;", ";", ":", "\\", "\u{c}", "\0", "\r",
+    "\u{2028}", "é", "-", "->", "...", "&key", "&rest", "{", "}", "0", "-0", "1.", "1e9",
+    "99999999999999999999999999999%", "0.00000000000000000000000000001%",
+    "170141183460469231731687303715884105727", "(begin)", "(sym \"a b\" x)", "(str \"'\" x)",
+    "(defmacro m (x) `(m ,x))", "(defmacro d (x) `(begin (d2 ,x) (d2 ,x)))",
+    "(defmacro d2 (x) `(def ,(sym \"z-\" x) (,x ,x)))", "(d q)", "(def a.b 1)", "(type x? number)",
+    "(mix probe :page 0.00000000000000000000000000001% :read 0.00000000000000000000000000003%)",
+]
+
+/// A random byte offset where a character starts, from `from` to at most `span` bytes later.
+priv fn boundary(text: str, from: u64, span: u64, mut tape: std.Tape) -> u64 {
+    let at = std.num.min(from + tape.pick(span + 1), text.len())
+    while at > from && at < text.len() && text.byte(at) & 0xC0 == 0x80 { at -= 1 }
+    at
+}
+
+/// Cuts a piece out, repeats a piece, or adds a token, one to three times.
+priv fn broken_copy(text: str, mut tape: std.Tape) -> str {
+    let out = "$text"
+    for _ in 0..1 + tape.pick(3) {
+        let at = boundary(out, 0, out.len(), mut tape)
+        match tape.pick(4) {
+            0 => {
+                let end = boundary(out, at, 40, mut tape)
+                out = "${out[..at]}${out[end..]}"
+            }
+            1 => {
+                let end = boundary(out, at, 200, mut tape)
+                out = "${out[..end]}${out[at..]}"
+            }
+            _ => {
+                let token = TOKENS[tape.pick(42)]
+                let repeat: u64 = if tape.pick(8) == 0 { 300 } else { 1 }
+                out = "${out[..at]}${token.repeat(repeat)}${out[at..]}"
+            }
+        }
+    }
+    out
+}
+
+/// Any input must end in diagnostics or output, never a trap, a stack overflow, or a hang. A test
+/// that takes its tape as a parameter runs on the VM, which cannot read the content files, so this
+/// one makes its own. Run more cases with `blood test --seeds 0:1000 -k "broken content"`.
+test "broken content never crashes the compiler" (seed: u64) { provide { std.tasks.PoolTasks, std.sys.Host } {
+    let tape = std.tape.fresh(seed)
+    let files = content()?
+    for _ in 0..5 {
+        let inputs = [Input { name: file.name.clone(), text: file.text.clone() } for file in files]
+        let victim = tape.pick(inputs.len())
+        inputs[victim].text = broken_copy(inputs[victim].text, mut tape)
+        let c = compile(move inputs, 2)
+        let stopped = c.diagnostics.any { d => d.severity == .Error }
+        assert stopped == c.outputs.is_empty()
+    }
+} }

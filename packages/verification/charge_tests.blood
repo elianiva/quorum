@@ -1,0 +1,50 @@
+namespace models.charge
+
+priv fn confirms(fair: Vec<verify.Fairness<Law>>) -> str {
+    let sp = verify.spec<Rules, State, Act>(Rules { stutters: true })
+    let space = sp.try_explore(.{ name: "charge" }).space
+    let props: Vec<verify.Property<Pred>> = [.Eventually { pred: .Confirmed }]
+    models.verdict_name(sp.try_liveness_of(space, props, fair, .{ name: "charge" }))
+}
+
+/// A run with one retry, where the second `handle` leaves `charges` at `after_retry`.
+priv fn retried(after_retry: u8) -> str {
+    let lines = [
+        "{\"state\":{\"sent\":0,\"charges\":0,\"confirmed\":false}}",
+        "{\"action\":\"send\",\"state\":{\"sent\":1}}",
+        "{\"action\":\"send\",\"state\":{\"sent\":2}}",
+        "{\"action\":\"handle\",\"state\":{\"charges\":1}}",
+        "{\"action\":\"handle\",\"state\":{\"charges\":$after_retry}}",
+        "{\"action\":\"receive\",\"state\":{\"confirmed\":true}}",
+    ]
+    let log = ""
+    for line in lines { log.push("$line\n") }
+    log
+}
+
+test "charge: the code charges at most once" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "charge" })
+    assert space.states_len() == 29
+}
+
+test "charge: a server that charges every request it handles charges a retry twice" {
+    let proof = verify.spec<Rules, State, Act>(Rules { idempotent: false }).try_explore(.{ name: "charge" }).verdict
+    assert models.verdict_name(proof) == "charged_at_most_once"
+}
+
+test "charge: the client learns of the charge while each side keeps working" {
+    assert confirms([.Weak { law: .Send }, .Weak { law: .Handle }, .Weak { law: .Receive }]) == "proved"
+}
+
+test "charge: a server that never handles a request leaves the client waiting" {
+    assert confirms([.Weak { law: .Send }, .Weak { law: .Receive }]) == "<>"
+}
+
+test "charge: a recorded run with one retry is a run of the model" {
+    assert models.trace_refusal<Rules, State, Act>(.{}, retried(1)) == .None
+}
+
+test "charge: a recorded run that charges twice is refused at the second handle" {
+    let refusal = models.trace_refusal<Rules, State, Act>(.{}, retried(2)) ?? ""
+    assert refusal.starts_with("line 5 matches no step of the model")
+}

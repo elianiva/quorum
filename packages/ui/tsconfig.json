@@ -7,7 +7,7 @@
         "name": "@effect/language-service",
         "overrides": [
           {
-            "include": ["src/**/*.test.ts", "src/spock.ts", "src/board/lab/*.ts"],
+            "include": ["src/**/*.test.ts", "src/board/lab/*.ts"],
             "options": {
               "diagnosticSeverity": {
                 "nodeBuiltinImport": "off"

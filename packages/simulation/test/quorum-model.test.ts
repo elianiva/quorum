@@ -1,8 +1,8 @@
 // Plays the real quorum settings, Read your writes and Instance failures on the Missed Write
-// Sandbox's Wide-column Store and checks every run against the `played` model of
-// verification/quorum.spock. The verdicts are the solver's: a read is stale or refused when the
-// home region's API reads fail with that cause, and a checkout is stale when its stale share
-// exceeds what a strong quorum (R = W = N) leaves, which is the store's transaction share.
+// Sandbox's Wide-column Store and checks every run against packages/verification/quorum.blood. The
+// verdicts are the solver's: a read is stale or refused when the home region's API reads fail with
+// that cause, and a checkout is stale when its stale share exceeds what a strong quorum (R = W = N)
+// leaves, which is the store's transaction share.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
@@ -14,7 +14,7 @@ import { solveFlow } from '../src/solve.ts'
 import type { Game } from '../src/state.ts'
 import { activeIncident } from '../src/state.ts'
 import { step } from '../src/step.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 type Observed = Readonly<{
   n: number
@@ -149,7 +149,7 @@ test('quorums follow the quorum model', () => {
       for (const [field, value] of Object.entries(line.state ?? {}))
         if (value === true) seen.add(field)
     }
-    expect(traceRefusal('quorum.spock', 'played', lines)).toBeNull()
+    expect(traceRefusal('quorum', lines)).toBeNull()
   }
   expect([...seen].sort()).toEqual(
     [

@@ -1,5 +1,5 @@
-// Drives a Cache through random moves on the real code and checks each run against the `code`
-// model of verification/cache.spock with `spock trace`.
+// Drives a Cache through random moves on the real code and checks each run against
+// packages/verification/cache.blood.
 import { Result } from 'effect'
 import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
@@ -10,7 +10,7 @@ import { freeSandbox } from '../src/sandbox.ts'
 import { solveFlow } from '../src/solve.ts'
 import { step } from '../src/step.ts'
 import type { CacheEngine, CacheStrategy, Game, GameNode } from '../src/state.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 const RUNS = 10
 const MOVES = 80
@@ -157,7 +157,7 @@ const run = (seed: number): Readonly<{ lines: TraceLine[]; disagreements: string
   return { lines, disagreements }
 }
 
-describe('a Cache against verification/cache.spock', () => {
+describe('a Cache against packages/verification/cache.blood', () => {
   test('random runs of the real code are behaviors of the code model', () => {
     const seen = new Set<string>()
     for (let seed = 1; seed <= RUNS; seed += 1) {
@@ -170,7 +170,7 @@ describe('a Cache against verification/cache.spock', () => {
         if (was?.['life'] !== 'Up' && now?.['life'] === 'Up')
           seen.add(`back:${String(now?.['engine'])}`)
       }
-      expect(traceRefusal('cache.spock', 'code', lines), `seed ${seed}`).toBeNull()
+      expect(traceRefusal('cache', lines), `seed ${seed}`).toBeNull()
     }
     // The runs crash, restart and stampede the Cache, and bring both engines back.
     for (const covered of ['crash', 'restart', 'stampede', 'back:Redis', 'back:Memcached'])

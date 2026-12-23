@@ -248,7 +248,7 @@ The pure model that turns a Design and demand into the Ledger.
 _Avoid_: engine, kernel
 
 **Solver**:
-The part of the Simulation that runs the solve: a WebAssembly module built from Rust in `packages/simulation/solver`. It takes a Game and returns the Ledger and the Bottleneck. The rest of the Simulation, such as the Step and the catalog, stays in TypeScript ([ADR 0025](docs/adr/0025-the-solve-runs-in-a-rust-solver.md)).
+The part of the Simulation that runs the solve: a WebAssembly module built from Blood in `packages/simulation/solver`. It takes a Game and returns the Ledger and the Bottleneck. The rest of the Simulation, such as the Step and the catalog, stays in TypeScript ([ADR 0025](docs/adr/0025-the-solve-runs-in-a-rust-solver.md), [ADR 0036](docs/adr/0036-blood-builds-the-solver-qmc-and-the-models.md)).
 _Avoid_: kernel, engine
 
 **Step**:

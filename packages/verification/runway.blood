@@ -1,0 +1,199 @@
+// Model of packages/simulation/src/runway.ts `advanceRunway` and `acceptBridge`,
+// run once per Step from step.ts. Money is whole units: one Tick is one Step,
+// and a calendar day is `day` ticks (the real Step is 0.1 s of a 1440 s day).
+namespace models.runway
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    pub salary: i32 = 1
+    pub day: i32 = 3
+    /// false is the code: a bridge is offered only while none was offered before. true removes the guard.
+    pub re_bridge: bool = false
+    /// false is the code: a shutdown waits for a bridge offered on an earlier Step. true removes the guard.
+    pub same_step: bool = false
+    /// The Cash a finite check explores, either way: a state past it is checked but has no step.
+    pub bound: i32 = 90
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Bridge {
+    NotOffered
+    Offered
+    Taken
+}
+
+/// The two Nodes, one bit each in a set.
+const A: u8 = 1
+const B: u8 = 2
+const BOTH: u8 = 3
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub cash: i32 = 6
+    pub bridge: Bridge = .NotOffered
+    pub grant: i32 = 0
+    pub gone: u8 = 0
+    pub offers: u8 = 0
+    pub accepts: u8 = 0
+    pub runway_shut: bool = false
+    pub just_shut: bool = false
+    pub last_rev: i32 = 0
+    pub offer_and_shut: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    TickWithoutRevenue
+    TickEarningLittle
+    TickEarningMuch
+    AcceptBridge
+    Sell { node: u8 }
+    Place { node: u8 }
+}
+
+fn cost(node: u8) -> i32 { if node == A { 2 } else { 3 } }
+
+fn sum_cost(nodes: u8) -> i32 {
+    (if nodes & A != 0 { cost(A) } else { 0 }) + (if nodes & B != 0 { cost(B) } else { 0 })
+}
+
+fn billing(gone: u8) -> u8 { BOTH & ~gone }
+
+/// Gross Burn, as `ledger.burn`.
+fn burn(m: Rules, gone: u8) -> i32 { m.salary + sum_cost(billing(gone)) }
+
+fn dearest(gone: u8) -> u8 { if billing(gone) & B != 0 { B } else { A } }
+
+/// runway.ts `shutdown`: shut the dearest billing Node until net Burn is 0 or none bills. Each
+/// round shuts one Node, so two rounds shut both.
+fn shut_one(m: Rules, gone: u8, rev: i32) -> u8 {
+    if burn(m, gone) - rev <= 0 || billing(gone) == 0 { gone } else { gone | dearest(gone) }
+}
+
+fn shutdown(m: Rules, gone: u8, rev: i32) -> u8 { shut_one(m, shut_one(m, gone, rev), rev) }
+
+/// One Step: Cash moves by revenue minus Burn, then `advanceRunway` runs on the new Cash.
+fn tick(m: Rules, s: State, rev: i32) -> State {
+    let b = burn(m, s.gone)
+    let c = s.cash + rev - b
+    let can_offer = if m.re_bridge { s.bridge != .Offered } else { s.bridge == .NotOffered }
+    let offered = can_offer && c <= -b * m.day
+    let br: Bridge = if offered { .Offered } else { s.bridge }
+    let shut = (if m.same_step { br } else { s.bridge }) == .Offered && c <= -b * m.day * 3
+    State {
+        cash: c
+        bridge: if shut { .Taken } else { br }
+        grant: if offered { b * m.day * 3 } else { s.grant }
+        offers: if offered { s.offers + 1 } else { s.offers }
+        gone: if shut { shutdown(m, s.gone, rev) } else { s.gone }
+        runway_shut: s.runway_shut || shut
+        just_shut: shut
+        last_rev: rev
+        offer_and_shut: offered && shut
+        accepts: s.accepts
+    }
+}
+
+/// Whether the finite check explores `s`.
+pub fn bounded(m: Rules, s: State) -> bool { s.cash >= -m.bound && s.cash <= m.bound }
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        if !bounded(m, s) { return }
+        out.push(.TickWithoutRevenue)
+        out.push(.TickEarningLittle)
+        out.push(.TickEarningMuch)
+        out.push(.AcceptBridge)
+        out.push(.Sell { node: A })
+        out.push(.Sell { node: B })
+        out.push(.Place { node: A })
+        out.push(.Place { node: B })
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            .TickWithoutRevenue => .Some(tick(m, s, 0))
+            .TickEarningLittle => .Some(tick(m, s, 2))
+            .TickEarningMuch => .Some(tick(m, s, 5))
+            .AcceptBridge => {
+                if s.bridge != .Offered { return .None }
+                .Some(State { cash: s.cash + s.grant, bridge: .Taken, accepts: s.accepts + 1, just_shut: false, offer_and_shut: false, ..s })
+            }
+            // The player sells a Node, or places one back while Cash is positive.
+            .Sell { node } => {
+                if s.gone & node != 0 { return .None }
+                .Some(State { gone: s.gone | node, just_shut: false, offer_and_shut: false, ..s })
+            }
+            .Place { node } => {
+                if !(s.gone & node != 0 && s.cash > 0) { return .None }
+                .Some(State { gone: s.gone & ~node, just_shut: false, offer_and_shut: false, ..s })
+            }
+        }
+    }
+
+    fn check(m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        models.breaks(mut broken, s.offers <= 1, "offered_once")
+        // The grant and the dilution are taken at most once.
+        models.breaks(mut broken, s.accepts <= 1, "taken_once")
+        // A bridge that was accepted never leads to a runway shutdown (09 "Runway and running out of Cash").
+        models.breaks(mut broken, !(s.accepts > 0 && s.runway_shut), "no_shutdown_after_accept")
+        // After a shutdown, net Burn is zero or nothing bills.
+        models.breaks(mut broken, !s.just_shut || burn(m, s.gone) - s.last_rev <= 0 || billing(s.gone) == 0, "shutdown_stops")
+        // The player always gets a Step to answer the offer.
+        models.breaks(mut broken, !s.offer_and_shut, "answer_window")
+    }
+}
+
+/// Strengthens the induction: `offers` and `accepts` are what `bridge` says happened, a runway
+/// shutdown takes the bridge, an accepted bridge is Taken, no grant comes before the offer, Cash
+/// before the offer is above the offer line, and revenue is one of the three.
+pub fn bridge_counts(m: Rules, s: State) -> bool {
+    s.offers <= 1 && s.accepts <= 1
+        && ((s.offers == 0) == (s.bridge == .NotOffered))
+        && (s.accepts != 1 || (s.bridge == .Taken && !s.runway_shut))
+        && (!s.runway_shut || (s.bridge == .Taken && s.accepts == 0))
+        && (!s.just_shut || s.runway_shut)
+        && (s.bridge != .NotOffered || (s.grant == 0 && s.cash > -burn(m, 0) * m.day))
+        && (s.last_rev == 0 || s.last_rev == 2 || s.last_rev == 5)
+}
+
+impl models.Inductive<State> for Rules {
+    fn inductive(m: Self, s: State) -> bool {
+        let broken: Vec<verify.FailureId> = []
+        verify.Model.check(m, s, mut broken)
+        broken.len() == 0 && bridge_counts(m, s)
+    }
+}
+
+/// Every state with this `cash`, `grant` within `money` either way, `offers` and `accepts` up to 2
+/// and `last_rev` from 0 to 5: one slice of the domain of the bounded check.
+pub fn domain(cash: i32, money: i32) -> Vec<State> {
+    let out: Vec<State> = []
+    let bridges = [Bridge.NotOffered, Bridge.Offered, Bridge.Taken]
+    {
+        for grant in -money..=money {
+            for bridge in bridges {
+                for gone in 0u8..=BOTH {
+                    for offers in 0u8..=2 {
+                        for accepts in 0u8..=2 {
+                            for last_rev in 0i32..=5 {
+                                for flags in 0u8..8 {
+                                    out.push(State {
+                                        cash, bridge, grant, gone, offers, accepts, last_rev
+                                        runway_shut: flags & 1 != 0
+                                        just_shut: flags & 2 != 0
+                                        offer_and_shut: flags & 4 != 0
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}

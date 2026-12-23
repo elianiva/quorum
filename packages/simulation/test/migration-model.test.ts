@@ -1,6 +1,6 @@
 // Plays the real `startMigration`, `shiftMigration`, `cancelMigration` and `step` on the one
 // Service of a new Company (one App Server, PHP-FPM and mod_php as its two Stacks), and checks
-// every run against the `played` model of verification/migration.spock.
+// every run against packages/verification/migration.blood.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import type { Action } from '../src/action-kit.ts'
@@ -10,7 +10,7 @@ import { nextRandom } from '../src/random.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { setAutopilot } from '../src/work.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 const A = 'php_fpm'
 const B = 'mod_php'
@@ -95,7 +95,7 @@ test('a Stack migration runs as the migration model says', () => {
       seen.add(String(line.state?.['mig[p]']))
       seen.add(`stack ${String(line.state?.['stack[p]'])}`)
     }
-    expect(traceRefusal('migration.spock', 'played', lines)).toBeNull()
+    expect(traceRefusal('migration', lines)).toBeNull()
   }
   expect([...seen].sort()).toEqual(
     [

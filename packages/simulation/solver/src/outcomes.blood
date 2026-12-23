@@ -1,0 +1,574 @@
+//! The outcome tree: what one request of each kind meets at each Node and below it.
+namespace solver
+
+const SERIES_B_STAGE: f64 = 4.0
+const POOLER_TRANSACTION_MODE: u64 = 2
+const READ_YOUR_WRITES_STALE_SHARE: f64 = 0.2
+const WEAK_QUORUM_MISSED_WRITE_STALE: f64 = 0.05
+const QUORUM_STALE_CAP: f64 = 0.5
+const MULTI_CONFLICT_CAP: f64 = 0.5
+const REGION_COUNT: u64 = 4
+
+/// Outcomes already worked out. A cell counts only when its stamp is this epoch.
+pub struct Table {
+    values: Vec<Outcome> = []
+    stamps: Vec<u32> = []
+}
+
+fn Table.grow(mut t: Table, len: u64) {
+    while t.values.len() < len {
+        t.values.push(Outcome {})
+        t.stamps.push(0)
+    }
+}
+
+/// The parts of the solve that change while the tree is read.
+pub struct Work {
+    pub splits: Splits = Splits {}
+    epoch: u32 = 0
+    outcomes: Table = Table {}
+    attempts: Table = Table {}
+    below: Table = Table {}
+}
+
+/// Forgets every outcome. Call it before a tree over new rates or weights.
+pub fn Work.forget(mut k: Work, design: Design) {
+    let nodes = design.nodes.len()
+    k.outcomes.grow(nodes * NK)
+    k.below.grow(nodes * NK * 2)
+    k.attempts.grow(design.edges.len() * NK)
+    k.epoch = k.epoch.wrapping_add(1)
+    if k.epoch == 0 {
+        for stamp in mut k.outcomes.stamps { stamp = 0 }
+        for stamp in mut k.attempts.stamps { stamp = 0 }
+        for stamp in mut k.below.stamps { stamp = 0 }
+        k.epoch = 1
+    }
+}
+
+/// The figures the tree reads and never changes.
+pub struct Tree {
+    pub board: view Board
+    pub pass: view Pass
+    pub weights: Weights
+}
+
+@inline
+pub fn hop_ms(game: Game) -> f64 { HOP_MS + (if game.has(solver.research.KEEPALIVE) { 0.0 } else { HANDSHAKE_MS }) }
+
+fn callout_outcome() -> Outcome {
+    let out = Hop { fixed_ms: CALLOUT_MS / 2.0, variable_ms: CALLOUT_MS / 2.0 }.alone()
+    out.lose(CALLOUT_FAILURE, solver.fault.UPSTREAM)
+    out
+}
+
+pub fn Tree.own_hop(t: Tree, node: u64, kind: u64, value: f64) -> Hop {
+    let model = t.pass.models[node]
+    let here = t.board.nodes[node]
+    let known = bit_set(model.service_mask, kind)
+    let fixed_ms: f64 = if known { model.service_fixed[kind] } else { COMPONENT_LATENCY[here.type_code] }
+    Hop {
+        share: model.share_of(kind)
+        fixed_ms: fixed_ms + here.sampling_ms
+        variable_ms: if known { model.service_variable[kind] } else { 0.0 }
+        tail_p: model.tail_p
+        tail_ms: model.tail_ms
+        value
+    }
+}
+
+/// One attempt on `edge`, cut at its timeout.
+fn Tree.attempt(t: Tree, mut k: Work, edge: u64, kind: u64) -> Outcome {
+    let key = edge * NK + kind
+    if k.attempts.stamps[key] == k.epoch { return k.attempts.values[key] }
+    let policy = t.board.design.edges[edge]
+    let answer = t.outcome(mut k, policy.to_node, kind)
+    let result = answer.timed_out(policy.wait_ms())
+    if policy.hedge { result = result.hedged() }
+    k.attempts.values[key] = result
+    k.attempts.stamps[key] = k.epoch
+    result
+}
+
+/// A call on `edge` with its retries.
+fn Tree.call(t: Tree, mut k: Work, edge: u64, kind: u64) -> Outcome {
+    let policy = t.board.design.edges[edge]
+    if policy.open { return failed(solver.fault.REFUSED) }
+    let once = t.attempt(mut k, edge, kind)
+    if policy.retry == 0 { return once }
+    let again = if policy.retry == RETRY_NAIVE { once.retried(policy.timeout) } else { once.backed_off(policy.timeout, RETRY_BUDGET) }
+    if kind == solver.kind.CHARGE && !(t.board.game.has(solver.research.IDEMPOTENCY_KEYS) && t.board.game.fixed(solver.fix.IDEMPOTENCY_KEYS)) {
+        let timed_out_share: f64 = if once.success < 1.0 { once.lost[solver.fault.TIMEOUT] / (1.0 - once.success) } else { 0.0 }
+        let duplicates: f64 = if again.success > 0.0 { ((again.success - once.success).max(0.0) / again.success) * timed_out_share } else { 0.0 }
+        again.lose(duplicates, solver.fault.DUPLICATE)
+    }
+    again
+}
+
+pub fn Tree.failure_on(t: Tree, mut k: Work, edge: u64, kind: u64) -> f64 { 1.0 - t.attempt(mut k, edge, kind).success }
+
+/// The share of calls on `edge` that succeed too late for the caller.
+pub fn Tree.over_budget_on(t: Tree, mut k: Work, edge: u64, kind: u64) -> f64 {
+    let policy = t.board.design.edges[edge]
+    if policy.open || t.partitioned(policy.from_node, policy.to_node) { return 0.0 }
+    let answer = t.outcome(mut k, policy.to_node, kind)
+    answer.success * answer.slower_than(policy.wait_ms())
+}
+
+/// The answer over `edge` with no timeout and no retry.
+pub fn Tree.latency(t: Tree, mut k: Work, edge: u64, kind: u64) -> Outcome {
+    let policy = t.board.design.edges[edge]
+    if t.partitioned(policy.from_node, policy.to_node) { return failed(solver.fault.TIMEOUT) }
+    t.outcome(mut k, policy.to_node, kind).after(t.reach_ms(policy.from_node, policy.to_node))
+}
+
+fn Tree.placed(t: Tree, mut k: Work, edge: u64, kind: u64) -> Outcome {
+    let policy = t.board.design.edges[edge]
+    if t.partitioned(policy.from_node, policy.to_node) { return failed(solver.fault.TIMEOUT) }
+    t.call(mut k, edge, kind).after(t.reach_ms(policy.from_node, policy.to_node))
+}
+
+fn Tree.partitioned(t: Tree, from_node: u64, to_node: u64) -> bool {
+    if t.board.game.incident != Incident.Partition { return false }
+    let source = t.board.nodes[from_node]
+    let target = t.board.nodes[to_node]
+    source.region_index != target.region_index && source.type_code != solver.component.USERS && !COMPONENT_GLOBAL[source.type_code] && !COMPONENT_GLOBAL[target.type_code]
+}
+
+@inline
+fn Tree.mesh_ms(t: Tree, node: u64) -> f64 { if t.board.nodes[node].mesh { MESH_HOP_MS } else { 0.0 } }
+
+@inline
+fn Tree.reach_ms(t: Tree, from_node: u64, to_node: u64) -> f64 { t.place_ms(from_node, to_node) + t.mesh_ms(from_node) }
+
+@inline
+fn zoned(node: Node) -> bool {
+    let spreads = node.spread && (node.type_code == solver.component.WIDE || node.type_code == solver.component.DSQL)
+    COMPONENT_LIMITING[node.type_code] && !COMPONENT_FIXED[node.type_code] && !COMPONENT_SPANS_ZONES[node.type_code] && !spreads
+}
+
+fn Tree.place_ms(t: Tree, from_node: u64, to_node: u64) -> f64 {
+    let source = t.board.nodes[from_node]
+    let target = t.board.nodes[to_node]
+    if COMPONENT_GLOBAL[source.type_code] || COMPONENT_GLOBAL[target.type_code] { return 0.0 }
+    if target.type_code == solver.component.WIDE && bit_set(target.local_regions, at_most(source.region_index, 31)) { return 0.0 }
+    if source.region_index != target.region_index {
+        let rtt_ms = REGION_RTT[at_most(source.region_index, REGION_COUNT - 1)][at_most(target.region_index, REGION_COUNT - 1)]
+        return if source.type_code == solver.component.USERS { user_rtt_ms(t.board.game, rtt_ms * USER_ROUND_TRIPS) } else { rtt_ms }
+    }
+    if source.zone != target.zone && zoned(source) && zoned(target) { CROSS_ZONE_MS } else { 0.0 }
+}
+
+fn user_rtt_ms(game: Game, rtt_ms: f64) -> f64 {
+    if rtt_ms <= 0.0 { return rtt_ms }
+    let cut_ms: f64 = if game.has(solver.research.HTTP3) { rtt_ms * (1.0 - HTTP3_CUT) } else { rtt_ms }
+    if game.has(solver.research.ANYCAST) { (cut_ms - ANYCAST_MS).max(0.0) } else { cut_ms }
+}
+
+/// What a call of `kind` from `node` meets, over every Node that takes it.
+pub fn Tree.downstream(t: Tree, mut k: Work, node: u64, kind: u64, extra_hop_ms: f64) -> Outcome {
+    if kind == solver.kind.CALLOUT { return callout_outcome() }
+    let key = (node * NK + kind) * 2 + (if extra_hop_ms != 0.0 { 1 } else { 0 })
+    if k.below.stamps[key] == k.epoch { return k.below.values[key] }
+    let slots = k.splits.slots(t.board.design, node, kind, t.weights)
+    let total: f64 = 0.0
+    for at in slots.first..slots.end { total += k.splits.pair(at).share }
+    let result = failed(solver.fault.STRANDED)
+    if total > 0.0 {
+        let blend = Blend { total }
+        for at in slots.first..slots.end {
+            let pair = k.splits.pair(at)
+            blend.add(t.placed(mut k, pair.edge, kind), pair.share)
+        }
+        result = blend.finish().after(extra_hop_ms)
+    }
+    k.below.values[key] = result
+    k.below.stamps[key] = k.epoch
+    result
+}
+
+/// How long a caller at `node` holds its slot for one call of `kind`.
+pub fn Tree.held(t: Tree, mut k: Work, node: u64, kind: u64, extra_hop_ms: f64) -> f64 {
+    let slots = k.splits.slots(t.board.design, node, kind, t.weights)
+    let total: f64 = 0.0
+    for at in slots.first..slots.end {
+        let pair = k.splits.pair(at)
+        let policy = t.board.design.edges[pair.edge]
+        if !policy.open {
+            let attempts: f64 = if policy.retry == 0 { 1.0 } else { amplification(policy, t.failure_on(mut k, pair.edge, kind)) }
+            let wait_ms = policy.wait_ms()
+            let hedges: f64 = if policy.hedge { 1.0 + HEDGE_LOAD } else { 1.0 }
+            let answer = t.outcome(mut k, policy.to_node, kind)
+            let each_ms = answer.held_for(wait_ms) + extra_hop_ms + t.place_ms(node, policy.to_node) + t.mesh_ms(node)
+            total += pair.share * attempts * hedges * wait_ms.min(each_ms)
+        }
+    }
+    total
+}
+
+/// What a request of `kind` meets at `node`.
+pub fn Tree.outcome(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
+    let key = node * NK + kind
+    if k.outcomes.stamps[key] == k.epoch { return k.outcomes.values[key] }
+    let game = t.board.game
+    let here = t.board.nodes[node]
+    let result = Outcome {}
+    if here.down {
+        result = failed(if here.down_oom { solver.fault.OOM } else { solver.fault.DOWN })
+    } else if here.cert_until >= 0.0 && game.time >= here.cert_until {
+        result = failed(solver.fault.DOWN)
+    } else {
+        result = t.rule(mut k, node, kind)
+        if game.incident == Incident.LeapSecond && game.incident_region == here.region_index {
+            result = result.after(CLOCK_SKEW_MS)
+            result.lose(CLOCK_SKEW_LOSS, solver.fault.TIMEOUT)
+        }
+        if game.chaos_target == node { result.lose(CHAOS_FAILURE, solver.fault.REFUSED) }
+    }
+    k.outcomes.values[key] = result
+    k.outcomes.stamps[key] = k.epoch
+    result
+}
+
+fn Tree.rule(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
+    let game = t.board.game
+    let here = t.board.nodes[node]
+    let type_code = here.type_code
+    if type_code == solver.component.SERVER {
+        return if t.board.design.nodes[node].answers(kind) { t.answer_calls(mut k, node, kind) } else { failed(solver.fault.MISROUTED) }
+    }
+    if type_code == solver.component.DATABASE || type_code == solver.component.REPLICA { return t.database(node, kind) }
+    if type_code == solver.component.LB || type_code == solver.component.DNS || type_code == solver.component.CDC { return t.relay(mut k, node, kind) }
+    if type_code == solver.component.USERS {
+        let unreachable = game.incident == Incident.Bgp || (game.incident == Incident.Certificate && !game.any_certificate)
+        return if unreachable { failed(solver.fault.DOWN) } else { t.relay(mut k, node, kind) }
+    }
+    if type_code == solver.component.POOLER {
+        if here.pooler_mode == POOLER_TRANSACTION_MODE && kind == solver.kind.Q_TX { return failed(solver.fault.REFUSED) }
+        let relayed = t.relay(mut k, node, kind)
+        if here.pooler_mode != 0 && !game.fixed(solver.fix.SESSION_STATE) { relayed.lose(SESSION_STATE_CRASHES, solver.fault.CRASH) }
+        return relayed
+    }
+    if type_code == solver.component.CACHE { return t.cache(mut k, node, kind) }
+    if type_code == solver.component.FN {
+        if kind != solver.kind.JOB { return t.answer_calls(mut k, node, kind) }
+        let export_ms = game.data_gb * EXPORT_MS_PER_GB
+        if export_ms > FUNCTION_LIMIT_MS { return failed(solver.fault.TIMEOUT) }
+        let own = t.answer_calls(mut k, node, kind)
+        return Hop { fixed_ms: export_ms }.through(own)
+    }
+    if type_code == solver.component.CDN { return t.cdn(mut k, node, kind) }
+    if type_code == solver.component.WAF {
+        let relayed = t.relay(mut k, node, kind)
+        relayed.lose(waf_of(here, game).stops(kind), solver.fault.BLOCKED)
+        return relayed
+    }
+    if type_code == solver.component.GW {
+        let relayed = t.relay(mut k, node, kind)
+        relayed.lose(1.0 - t.pass.gateway_kept, solver.fault.THROTTLED)
+        return relayed
+    }
+    if type_code == solver.component.QUEUE { return t.queue(mut k, node, kind) }
+    if type_code == solver.component.WORKER { return t.worker(mut k, node, kind) }
+    if type_code == solver.component.LOG { return t.stream(mut k, node, kind) }
+    if type_code == solver.component.EDGE {
+        if !edge_runs(here) { return failed(solver.fault.REFUSED) }
+        if !t.board.code.rows[node].fits_edge(kind) { return failed(solver.fault.TIMEOUT) }
+        return t.answer_calls(mut k, node, kind)
+    }
+    t.store(node, kind)
+}
+
+/// The Components that answer by themselves.
+fn Tree.store(t: Tree, node: u64, kind: u64) -> Outcome {
+    let game = t.board.game
+    let here = t.board.nodes[node]
+    let type_code = here.type_code
+    let own = t.own_hop(node, kind, 1.0)
+    if type_code == solver.component.SEARCH { return t.search(node, kind) }
+    if type_code == solver.component.WIDE { return t.wide(node, kind) }
+    if type_code == solver.component.WS { return t.hub(node, kind) }
+    if type_code == solver.component.PSP && game.incident == Incident.PspOutage && !here.second_provider { return failed(solver.fault.UPSTREAM) }
+    if type_code == solver.component.AUTH || type_code == solver.component.MSGP || type_code == solver.component.WAREHOUSE || type_code == solver.component.PSP || type_code == solver.component.DSQL { return own.alone() }
+    if type_code == solver.component.LLM {
+        own.cause = solver.fault.THROTTLED
+        return own.alone()
+    }
+    let reply = own.alone()
+    if type_code == solver.component.STORAGE {
+        if kind == solver.kind.BLOB_GET { reply.lose(here.archived_share, solver.fault.TIMEOUT) }
+        return reply
+    }
+    if type_code == solver.component.DOC {
+        if kind == solver.kind.Q_TX && !here.transactions { reply.lose(DOC_PARTIAL, solver.fault.DUPLICATE) }
+        return reply
+    }
+    if type_code == solver.component.VEC {
+        reply.stale = if kind == solver.kind.Q_VECTOR { 1.0 - VEC_INDEXES_RECALL[here.index_type] } else { 0.0 }
+        return reply
+    }
+    if type_code == solver.component.GPU {
+        let need = GPU_MODELS_GB[here.gpu_model] * GPU_PRECISIONS_MEMORY[here.precision] + GPU_CACHE_GB * here.batch
+        if need > GPU_TYPES_GB[here.gpu] * flat_scale(here.size) { return failed(solver.fault.OOM) }
+        own.value = GPU_PRECISIONS_VALUE[here.precision] * GPU_MODELS_VALUE[here.gpu_model]
+        return own.alone()
+    }
+    failed(solver.fault.STRANDED)
+}
+
+fn Tree.relay(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
+    let below = t.downstream(mut k, node, kind, 0.0)
+    t.own_hop(node, kind, 1.0).through(below)
+}
+
+/// A realtime hub.
+fn Tree.hub(t: Tree, node: u64, kind: u64) -> Outcome {
+    let game = t.board.game
+    let here = t.board.nodes[node]
+    if RUNTIME_CONNECTION_KB[here.runtime] < 0.0 { return failed(solver.fault.REFUSED) }
+    let throttled = game.strikes(.Reconnect, node) && game.incident_throttled
+    let out = t.own_hop(node, kind, if here.presence { PRESENCE_VALUE } else { 1.0 }).alone()
+    if game.strikes(.SplitBrain, node) { out.lose(game.runtime_failure, solver.fault.STALE) }
+    if here.warming && !here.backoff && !throttled { out.lose(HERD_REFUSED * (if here.pinned { STICKY_HERD } else { 1.0 }), solver.fault.REFUSED) }
+    out
+}
+
+/// A queue or a log accepts work only when something takes it, and answers more slowly as it fills.
+fn Tree.enqueued(t: Tree, mut k: Work, node: u64, kind: u64) -> Option<Outcome> {
+    if t.downstream(mut k, node, kind, 0.0).lost[solver.fault.STRANDED] >= 1.0 { return .None }
+    let own = t.own_hop(node, kind, 1.0)
+    own.fixed_ms = own.fixed_ms + BACKLOG_MS * t.board.nodes[node].depth
+    .Some(own.alone())
+}
+
+fn Tree.stream(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
+    let here = t.board.nodes[node]
+    let .Some(out) = t.enqueued(mut k, node, kind) else { return failed(solver.fault.STRANDED) }
+    let inflow = t.pass.arriving[node][solver.kind.TASK] + t.pass.arriving[node][solver.kind.CHANGE]
+    let lag_seconds: f64 = if inflow > 0.0 { here.depth / inflow } else { 0.0 }
+    if lag_seconds > here.retain && lag_seconds > 0.0 { out.lose(1.0 - here.retain / lag_seconds, solver.fault.DROPPED) }
+    if !here.keyed { out.lose(1.0 - 1.0 / here.partitions.floor().max(1.0), solver.fault.STALE) }
+    out
+}
+
+fn Tree.queue(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
+    let here = t.board.nodes[node]
+    let .Some(out) = t.enqueued(mut k, node, kind) else { return failed(solver.fault.STRANDED) }
+    let inflow = t.pass.arriving[node][solver.kind.TASK]
+    if here.max_length > 0.0 && here.depth >= here.max_length && inflow > 0.0 {
+        out.lose((1.0 - t.pass.drained[node] / inflow).max(0.0), solver.fault.DROPPED)
+    }
+    out
+}
+
+/// An answer that comes from here for `hit` of the calls, and from below for the rest.
+fn mixed(own: Hop, hit: f64, stale: f64, below: Outcome) -> Outcome {
+    let total = hit + (1.0 - hit)
+    if total <= 0.0 { return own.alone() }
+    let here = answered(0.0, 0.0)
+    here.stale = stale
+    let blend = Blend { total }
+    blend.add(here, hit)
+    blend.add(below, 1.0 - hit)
+    own.through(blend.finish())
+}
+
+fn Tree.cdn(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
+    let here = t.board.nodes[node]
+    let hit = cdn_hit(t.board.game, here, kind)
+    if hit <= 0.0 { return t.relay(mut k, node, kind) }
+    let stale: f64 = if kind == solver.kind.PAGE && t.board.game.time < here.stale_until { STALE_AFTER_DEPLOY } else { 0.0 }
+    let below = t.downstream(mut k, node, kind, 0.0)
+    mixed(t.own_hop(node, kind, 1.0), hit, stale, below)
+}
+
+fn Tree.cache(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
+    let here = t.board.nodes[node]
+    let own = t.own_hop(node, kind, 1.0)
+    if kind == solver.kind.CHANGE { return own.alone() }
+    let strategy = cache_strategy_of(t.board.game, here)
+    let call_hop_ms = hop_ms(t.board.game)
+    if kind == solver.kind.Q_WRITE && CACHE_STRATEGIES_WRITE[strategy] == "through" {
+        own.fixed_ms = own.fixed_ms + CACHE_STRATEGIES_WRITE_MS[strategy]
+        let stored = t.downstream(mut k, node, kind, call_hop_ms)
+        return own.through(stored)
+    }
+    if kind == solver.kind.Q_WRITE && CACHE_STRATEGIES_WRITE[strategy] == "ahead" { return own.alone() }
+    if kind != solver.kind.Q_READ { return t.relay(mut k, node, kind) }
+    let missed = t.downstream(mut k, node, kind, call_hop_ms + CACHE_STRATEGIES_LOAD_MS[strategy])
+    mixed(own, t.pass.hits[node], t.pass.stale_hits[node], missed)
+}
+
+fn Tree.worker(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
+    let game = t.board.game
+    let mix = task_mix_of(game, t.pass.tasks[node])
+    let calls: [f64; 16] = [0.0; 16]
+    let origins: u64 = 0
+    for origin in 0..NR {
+        if mix[origin] > 0.0 {
+            origins |= 1 << origin
+            let profile = game.profile_of(origin)
+            for at in 0..NB { calls[at] += mix[origin] * PROFILE_ASYNC_CALLS[profile][NR + at] }
+        }
+    }
+    let own = t.own_hop(node, kind, 1.0)
+    let call_hop_ms = hop_ms(game)
+    let made = own.calls()
+    for at in 0..NB {
+        if calls[at] > 0.0 {
+            let answer = t.downstream(mut k, node, NR + at, call_hop_ms)
+            made.add(answer, calls[at])
+        }
+    }
+    let out = made.finish(own, false)
+    out.lose(t.crashes(node, origins), solver.fault.CRASH)
+    out
+}
+
+fn Tree.search(t: Tree, node: u64, kind: u64) -> Outcome {
+    let game = t.board.game
+    let here = t.board.nodes[node]
+    let out = t.own_hop(node, kind, 1.0).alone()
+    if kind != solver.kind.Q_SEARCH { return out }
+    let diverged: f64 = 0.0
+    if game.stage >= SERIES_B_STAGE {
+        let fed = false
+        let share: f64 = 1.0
+        if t.pass.arriving[node][solver.kind.CHANGE] > 0.0 {
+            for slot in 0..t.board.nodes.len() {
+                if t.board.nodes[slot].type_code == solver.component.CDC && !t.board.nodes[slot].down {
+                    fed = true
+                    share = share.min(t.pass.models[slot].share)
+                }
+            }
+        }
+        diverged = if fed { CDC_LAG_STALE + (1.0 - share) * CDC_DROP_STALE } else if game.has(solver.research.OUTBOX) { OUTBOX_STALE } else { DUAL_WRITE_STALE }
+    }
+    let relevance = SEARCH_VARIANTS_CAP[here.search_variant].min(game.users * SEARCH_VARIANTS_RELEVANCE[here.search_variant])
+    out.stale = SEARCH_REFRESH_STALE[refresh_row(here)].max(diverged).max(relevance)
+    out
+}
+
+fn Tree.wide(t: Tree, node: u64, kind: u64) -> Outcome {
+    let here = t.board.nodes[node]
+    let n = here.replicas_n()
+    let r = here.replicas_r()
+    let w = here.replicas_w()
+    let up = n - (if here.lost_replicas > 0.0 { 1.0 } else { 0.0 })
+    if (if kind == solver.kind.Q_READ { r } else { w }) > up { return failed(solver.fault.REFUSED) }
+    let reply = t.own_hop(node, kind, 1.0).alone()
+    if kind == solver.kind.Q_TX {
+        reply.stale = WIDE_TX_STALE
+        reply.lose(WIDE_TX_DUPLICATE, solver.fault.DUPLICATE)
+        return reply
+    }
+    if kind != solver.kind.Q_READ { return reply }
+    let work = split_work(t.pass.arriving[node])
+    let write_share: f64 = if work.reads + work.writes > 0.0 { work.writes / (work.reads + work.writes) } else { 0.0 }
+    let missed = (n - w) / n
+    let quorum_stale: f64 = if r + w > n { 0.0 } else { (WIDE_STALE * write_share * missed * (2.0 / (r + 1.0)) + WEAK_QUORUM_MISSED_WRITE_STALE * missed).min(QUORUM_STALE_CAP) }
+    let regions = t.board.game.spread_regions
+    let spread_stale: f64 = if here.spread && regions > 1.0 { WIDE_SPREAD_LAG_STALE * (1.0 - 1.0 / regions) * write_share } else { 0.0 }
+    reply.stale = (quorum_stale + spread_stale).min(1.0)
+    reply
+}
+
+fn Tree.database(t: Tree, node: u64, kind: u64) -> Outcome {
+    let game = t.board.game
+    let here = t.board.nodes[node]
+    let writes = kind == solver.kind.Q_WRITE || kind == solver.kind.Q_TX
+    let puts = kind == solver.kind.BLOB_PUT
+    if game.strikes(.DiskFull, node) && (writes || puts) { return failed(solver.fault.REFUSED) }
+    if game.strikes(.MigrationLock, node) && writes { return failed(solver.fault.TIMEOUT) }
+    if game.strikes(.AccidentalDelete, node) && (writes || kind == solver.kind.Q_READ) { return failed(solver.fault.REFUSED) }
+    let primary = here.type_code == solver.component.DATABASE
+    if primary && writes && here.sync_stalled { return failed(solver.fault.TIMEOUT) }
+
+    let refused: f64 = 0.0
+    if t.pass.pools[node] is .Some(pool) { if pool.used > pool.total && pool.used > 0.0 { refused = 1.0 - pool.total / pool.used } }
+    let stale: f64 = 0.0
+    if !primary && kind == solver.kind.Q_READ && !here.synchronous { stale = t.pass.stale_share }
+    if kind == solver.kind.Q_SCAN && here.materialized && game.has(solver.research.PRECOMPUTE) { stale = MATERIALIZED_STALE }
+    let reply = Outcome { success: 1.0 - refused, value: 1.0, stale }
+    reply.lost[solver.fault.REFUSED] = refused
+    let out = t.own_hop(node, kind, 1.0).through(reply)
+
+    if primary && (writes || puts) && here.topology == solver.topology.MULTI && here.databases_in_group > 1.0 {
+        out.lose((MULTI_CONFLICT * (here.databases_in_group - 1.0)).min(MULTI_CONFLICT_CAP), solver.fault.REFUSED)
+    } else if kind == solver.kind.Q_TX {
+        let sharding = here.sharding(here.databases_in_group.max(1.0))
+        out.lose(sharding.cross * DISTRIBUTED_TX_FAILURE * sharding.shards, solver.fault.TIMEOUT)
+    }
+    out
+}
+
+/// A server, a function, or an edge function: its own work, then every call it makes.
+fn Tree.answer_calls(t: Tree, mut k: Work, node: u64, kind: u64) -> Outcome {
+    if kind >= NR { return failed(solver.fault.STRANDED) }
+    let game = t.board.game
+    let here = t.board.nodes[node]
+    if kind == solver.kind.RT && RUNTIME_CONNECTION_KB[here.runtime] < 0.0 { return failed(solver.fault.REFUSED) }
+    let own = t.own_hop(node, kind, FRAMEWORK_VALUE[here.framework][kind] * ai_value(here, kind))
+    own.fixed_ms = own.fixed_ms + transfer_ms(here, kind, t.board.flags[node].offloaded) * game.payload[kind]
+    let crashes = t.crashes(node, 1 << kind)
+    if here.local_db {
+        let out = own.alone()
+        out.lose(crashes, solver.fault.CRASH)
+        return out
+    }
+    let code = t.board.code.rows[node]
+    let call_hop_ms = hop_ms(game)
+    let reads_primary = here.ryw && game.has(solver.research.RYW_ROUTING)
+    let made = own.calls()
+    for at in 0..NB {
+        let count = code.calls[kind][at]
+        if count > 0.0 {
+            let answer = t.downstream(mut k, node, NR + at, call_hop_ms)
+            if reads_primary && at == solver.backend.Q_READ && answer.stale > 0.0 {
+                // A leaderless store has no primary to route a read to, so its stale share stays;
+                // only the share from stores with a primary is routed.
+                let leaderless = t.leaderless_stale(mut k, node, NR + at).min(answer.stale)
+                answer.stale = leaderless + (if kind == solver.kind.BUY { 0.0 } else { (answer.stale - leaderless) * READ_YOUR_WRITES_STALE_SHARE })
+            }
+            made.add(answer, count)
+        }
+    }
+    let out = made.finish(own, kind == solver.kind.READ || kind == solver.kind.BUY || kind == solver.kind.SEARCH)
+    out.lose(crashes, solver.fault.CRASH)
+    if game.incident == Incident.Mtu && kind == solver.kind.UPLOAD { out.lose(MTU_LOSS, solver.fault.TIMEOUT) }
+    out
+}
+
+/// The stale share `node`'s calls of `kind` get from the Wide-column Stores it links to.
+fn Tree.leaderless_stale(t: Tree, mut k: Work, node: u64, kind: u64) -> f64 {
+    let slots = k.splits.slots(t.board.design, node, kind, t.weights)
+    let total: f64 = 0.0
+    let stale: f64 = 0.0
+    for at in slots.first..slots.end {
+        let pair = k.splits.pair(at)
+        total += pair.share
+        if t.board.design.target_type(pair.edge) == solver.component.WIDE {
+            let answer = t.placed(mut k, pair.edge, kind)
+            stale += answer.stale * pair.share
+        }
+    }
+    if total > 0.0 { stale / total } else { 0.0 }
+}
+
+/// The share of requests of `kinds` that `node`'s code crashes on.
+fn Tree.crashes(t: Tree, node: u64, kinds: u64) -> f64 {
+    let game = t.board.game
+    let here = t.board.nodes[node]
+    let clustered = here.cluster != NOTHING
+    let deploy: f64 = if game.deploy_kinds & kinds != 0 { game.deploy_share * (if clustered { ROLLOUT_SHARE } else { 1.0 }) } else { 0.0 }
+    let upgrade: f64 = if clustered && game.strikes(.ClusterUpgrade, here.cluster) { UPGRADE_CRASHES } else { 0.0 }
+    let runtime: f64 = if game.incident_node == node { game.runtime_failure } else { 0.0 }
+    let bugs: f64 = if here.buggy { MIGRATION_BUGS } else { 0.0 }
+    ((deploy + upgrade + runtime + bugs) * here.blast).min(1.0)
+}
+
+fn ai_value(node: Node, kind: u64) -> f64 {
+    if kind != solver.kind.AI || node.recall < 0.0 { return 1.0 }
+    let python = RUNTIME_LANGUAGE[node.runtime] == solver.language.PYTHON && node.runtime != solver.runtime.PYPY
+    (1.0 + (VEC_AI_LIFT - 1.0) * node.recall) * (if python { ML_AI_BONUS } else { 1.0 })
+}

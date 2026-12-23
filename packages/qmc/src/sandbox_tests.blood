@@ -1,0 +1,155 @@
+/// Sandboxes and Designs, tested through `compile`.
+namespace qmc
+
+priv const BOARD_PRELUDE: str = """
+    (kinds :request (page read write) :backend (q-read))
+    (build-groups (data "Data"))
+    (dock-groups (data "Data" :family data))
+    (tracks (data "Data"))
+    (component users :code users :name "Users" :product "p" :group data :dock data :cost 1 :latency 2ms
+      :sends (requests) :outbound (server) :blurb "b")
+    (component server :code server :name "Server" :product "p" :group data :dock data :cost 1 :latency 2ms
+      :accepts (requests) :sends (q-read) :inbound (users) :outbound (database) :blurb "b")
+    (component database :code database :name "Database" :product "p" :group data :dock data :cost 1
+      :latency 2ms :accepts (q-read) :inbound (server) :blurb "b")
+    (research balancing :name "Balancing" :track data :cost 1 :era garage :blurb "b")
+    (era garage :name "Garage" :slo 99% :incident-every 60s :market 100 :raise-at 50 :grant 10 :dilution 10%
+      :growth 1% :apdex-target 90% :cost-index 1 :salary-index 1 :max-severity 3 :mix (:page 100%)
+      :question "q" :arrivals "a")
+    (incident instance :name "Instance" :era garage :severity 3 :duration 60s :cause "c" :prevention "p")
+    (sandbox-themes basics)
+    (sandbox-research early balancing)
+
+    """
+
+/// A Sandbox with the Nodes `server` and `database`.
+priv fn sandbox(id: str, link: str, incident: str, condition: str) -> str {
+    """
+    (sandbox $id :name "S" :theme basics :era garage :users 1
+      :node (:id server :component server :x 0 :y 0)
+      :node (:id database :component database :x 1 :y 0)
+      :link ($link)
+      :objective (objective :goal "g" :hold 1 $incident :condition ($condition)))
+
+    """
+}
+
+/// A Sandbox with a single plain Link and objective.
+priv fn plain_sandbox(id: str) -> str { sandbox(id, "users -> server", "", "fresh") }
+
+/// Compiles `body` beside a Sandbox that teaches the prelude's one Incident.
+priv fn compile_board(body: str) -> Compiled needs { std.tasks.Tasks } {
+    compile_one("$BOARD_PRELUDE$body${plain_sandbox("instance")}")
+}
+
+priv fn board_codes(body: str) -> Vec<str> needs { std.tasks.Tasks } {
+    let codes = codes_of(compile_board(body))
+    codes.retain { code => !code.starts_with("warning ") }
+    codes
+}
+
+priv const BOARD: str = """
+    (sandbox second-server :name "Second Server" :theme basics :era garage :users 100 :research (early)
+      :node (:id server :component server :x 440 :y 280)
+      :node (:id database :component database :x 760 :y 280 :size 2)
+      :link (users -> server)
+      :link (server -> database)
+      :objective (objective :goal "Serve it" :hold 90 :condition (serve :apdex 90%)))
+
+    """
+
+test "a sandbox compiles into ids and data" { provide { std.tasks.PoolTasks } {
+    let c = compile_board(BOARD)
+    assert c.diagnostics.is_empty()
+    assert output(c, "sandbox-ids.ts").contains("'second-server'")
+    let data = output(c, "sandboxes.ts")
+    assert data.contains("research: ['balancing']")
+    assert data.contains("'early': ['balancing']")
+    assert data.contains("condition: { kind: 'serve', apdex: 0.9 }")
+} }
+
+priv const DESIGN: str = """
+    (design shop :name "Shop" :era garage :users 100
+      :node (:id users :component users :x 0 :y 0)
+      :node (:id server :component server :x 300 :y 0 :size 2)
+      :link (users -> server)
+      :box (:id app :name "App" :nodes (server)))
+
+    """
+
+test "a design places its own users and boxes its nodes" { provide { std.tasks.PoolTasks } {
+    let c = compile_board(DESIGN)
+    assert c.diagnostics.is_empty()
+    let data = output(c, "designs.ts")
+    assert data.contains("{ id: 'users', type: 'users', x: 0, y: 0 }")
+    assert data.contains("{ id: 'app', name: 'App', nodes: ['server'] }")
+    let broken = swap(DESIGN, "  :node (:id users :component users :x 0 :y 0)\n", "")
+    assert board_codes(swap(broken, ":nodes (server)", ":nodes (server nothing)")) == ["unknown-endpoint", "unknown-node"]
+} }
+
+test "a node names a real component and a link joins board nodes" { provide { std.tasks.PoolTasks } {
+    let s = plain_sandbox("s")
+    assert board_codes(swap(s, ":component server", ":component nope")).contains("unknown-component")
+    assert board_codes(swap(s, "users -> server", "users -> nothing")) == ["unknown-endpoint"]
+} }
+
+test "a link path expands to every pair" { provide { std.tasks.PoolTasks } {
+    let c = compile_board(sandbox("s", "users -> server -> database", "", "fresh"))
+    let links = [(link.from.clone(), link.to.clone()) for link in c.catalog.sandboxes[0].board.links]
+    assert links == [("users", "server"), ("server", "database")]
+} }
+
+test "a link path fans out and keeps its fields" { provide { std.tasks.PoolTasks } {
+    let c = compile_board(sandbox("s", "users -> server database :timeout 1 :retries naive", "", "fresh"))
+    let links = c.catalog.sandboxes[0].board.links
+    assert links.len() == 2
+    for link in links { assert [field.key.clone() for field in link.fields] == ["timeout", "retries"] }
+} }
+
+test "a link path needs nodes on both sides of every arrow" { provide { std.tasks.PoolTasks } {
+    assert board_codes(sandbox("s", "users ->", "", "fresh")).contains("bad-form")
+    assert board_codes(sandbox("s", "users server", "", "fresh")).contains("bad-form")
+} }
+
+test "a condition checks its arity and its incident" { provide { std.tasks.PoolTasks } {
+    assert board_codes(sandbox("s", "users -> server", "", "serve")).contains("missing-key")
+    let shut_out = sandbox("s", "users -> server", "", "shut-out :incident nope :min-users 1")
+    assert board_codes(shut_out).contains("unknown-incident")
+} }
+
+test "a condition labels its arguments in any order" { provide { std.tasks.PoolTasks } {
+    let c = compile_board(sandbox("s", "users -> server", "", "within :burn 12 :apdex 90%"))
+    let args = c.catalog.sandboxes[0].objectives[0].condition.args
+    assert [arg.key.clone() for arg in args] == ["apdex", "burn"]
+} }
+
+test "an incident labels its kind" { provide { std.tasks.PoolTasks } {
+    let c = compile_board(sandbox("s", "users -> server", ":incident (:kind instance :only server)", "fresh"))
+    let objective = c.catalog.sandboxes[0].objectives[0]
+    assert objective.incident is .Some(incident) && incident.kind.text == "instance"
+        && incident.only is .Some(only) && only.text == "server"
+} }
+
+test "a forced incident hits a component on the board" { provide { std.tasks.PoolTasks } {
+    let forced = sandbox("s", "users -> server", ":incident (:kind instance :only database)", "fresh")
+    assert board_codes(forced).is_empty()
+    let removed = swap(forced, "  :node (:id database :component database :x 1 :y 0)\n", "")
+    assert board_codes(removed) == ["incident-not-on-board"]
+} }
+
+test "every incident has a guided sandbox" { provide { std.tasks.PoolTasks } {
+    assert codes_of(compile_one("$BOARD_PRELUDE$BOARD")) == ["incident-without-sandbox"]
+    assert compile_one("$BOARD_PRELUDE${plain_sandbox("instance")}").diagnostics.is_empty()
+} }
+
+test "a mix cannot exceed one" { provide { std.tasks.PoolTasks } {
+    assert board_codes(swap(plain_sandbox("s"), ":users 1", ":users 1 :mix (:page 60% :read 60%)")) == ["mix-total"]
+} }
+
+test "a research set cannot include itself" { provide { std.tasks.PoolTasks } {
+    assert board_codes("(sandbox-research a b)\n(sandbox-research b a)\n").contains("research-cycle")
+} }
+
+test "a sandbox must name a declared theme" { provide { std.tasks.PoolTasks } {
+    assert board_codes(swap(plain_sandbox("s"), ":theme basics", ":theme nothing")) == ["unknown-theme"]
+} }

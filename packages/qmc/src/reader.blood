@@ -1,0 +1,461 @@
+/// The reader: text to S-expressions with spans.
+///
+/// Syntax: `( … )` lists, `[ … ]` rows, `:keyword`, `"string"`, symbols, numbers with an optional
+/// unit (`2ms`, `44%`, `5_000`, `1.15x`), `'x` quote, `` `x `` quasiquote, `,x` unquote, `,@x`
+/// splice, `;` line comments, and `#;` to comment out the next form.
+///
+/// The reader recovers from errors: an unclosed list closes at the end of the file and a stray
+/// closer is skipped, so one typo reports once and the rest of the file still reads.
+namespace qmc
+
+@derive(Eq)
+pub enum Kind {
+    List(Vec<Sexp>)
+    Row(Vec<Sexp>)
+    Symbol(str)
+    Keyword(str)
+    Str(str)
+    Num(Number)
+}
+
+@derive(Eq)
+pub struct Sexp { pub kind: Kind, pub span: Span }
+
+pub fn Sexp.symbol(s: Sexp) -> Option<view str> {
+    if s.kind is .Symbol(name) { .Some(name) } else { .None }
+}
+
+pub fn Sexp.keyword(s: Sexp) -> Option<view str> {
+    if s.kind is .Keyword(name) { .Some(name) } else { .None }
+}
+
+pub fn Sexp.is_symbol(s: Sexp, name: str) -> bool { s.symbol() is .Some(text) && text == name }
+
+pub fn Sexp.is_keyword(s: Sexp, name: str) -> bool { s.keyword() is .Some(text) && text == name }
+
+pub fn Sexp.is_key(s: Sexp) -> bool { s.kind is .Keyword(_) }
+
+pub fn Sexp.list(s: Sexp) -> Option<[Sexp]> {
+    if s.kind is .List(items) { .Some(items) } else { .None }
+}
+
+/// The items of a list or a row.
+pub fn Sexp.children(s: Sexp) -> Option<[Sexp]> {
+    match s.kind {
+        .List(items) | .Row(items) => .Some(items)
+        _ => .None
+    }
+}
+
+/// The head symbol of a list, such as `research` in `(research …)`.
+pub fn Sexp.head(s: Sexp) -> Option<view str> {
+    let items = s.list()?
+    if items.is_empty() { .None } else { items[0].symbol() }
+}
+
+pub fn Sexp.has_head(s: Sexp, name: str) -> bool { s.head() is .Some(text) && text == name }
+
+pub fn Sexp.describe(s: Sexp) -> str {
+    match s.kind {
+        .List(_) => "a list"
+        .Row(_) => "a row"
+        .Symbol(_) => "a symbol"
+        .Keyword(_) => "a keyword"
+        .Str(_) => "a string"
+        .Num(_) => "a number"
+    }
+}
+
+/// The item at `i`, when there is one.
+pub fn item_at(items: [Sexp], i: u64) -> Option<view Sexp> {
+    if i < items.len() { .Some(items[i]) } else { .None }
+}
+
+impl std.Show for Sexp {
+    fn show(s: Sexp, mut out: str) {
+        match s.kind {
+            .List(items) => push_seq(mut out, "(", items, ")")
+            .Row(items) => push_seq(mut out, "[", items, "]")
+            .Symbol(name) => out.push(name)
+            .Keyword(name) => {
+                out.push(":")
+                out.push(name)
+            }
+            .Str(text) => push_escaped(mut out, text)
+            .Num(n) => n.show(mut out)
+        }
+    }
+}
+
+priv fn push_seq(mut out: str, open: str, items: [Sexp], close: str) {
+    out.push(open)
+    for i in 0..items.len() {
+        if i > 0 { out.push(" ") }
+        items[i].show(mut out)
+    }
+    out.push(close)
+}
+
+/// Characters past ASCII that a terminal hides or that join the character before them.
+priv const HIDDEN_CHARS: [(u32, u32); 11] = [
+    (0x80, 0xA0), (0xAD, 0xAD), (0x300, 0x36F), (0x1680, 0x1680), (0x2000, 0x200F),
+    (0x2028, 0x202F), (0x205F, 0x206F), (0x20D0, 0x20F0), (0x3000, 0x3000), (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+]
+
+priv fn is_hidden(c: std.text.Char) -> bool {
+    for range in HIDDEN_CHARS { if c >= range.0 && c <= range.1 { return true } }
+    false
+}
+
+/// A string as `expand` and the diagnostics print it: quoted, with a hidden character as `\u{…}`.
+pub fn push_escaped(mut out: str, text: str) {
+    out.push("\"")
+    for c in text.chars() {
+        match c {
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            '\n' => out.push("\\n")
+            '\t' => out.push("\\t")
+            '\r' => out.push("\\r")
+            0 => out.push("\\0")
+            _ => {
+                let hidden = c < 0x20 || c == 0x7F
+                    || (c > 0x7F && is_hidden(c))
+                if hidden {
+                    out.push("\\u{")
+                    out.push_hex_u64(c.to_u64(), 0)
+                    out.push("}")
+                } else {
+                    out.push_char(c)
+                }
+            }
+        }
+    }
+    out.push("\"")
+}
+
+/// How deep forms may nest. Every later pass recurses over the tree, so a deeper file would
+/// overflow the stack instead of reporting an error.
+pub const MAX_NESTING: u64 = 256
+
+/// The punctuation a symbol or keyword may hold besides ASCII letters and digits. Names reach the
+/// generated TypeScript and Blood as identifiers, so a quote, brace, or semicolon must never get in.
+pub const NAME_PUNCTUATION: str = "-_.?*/+<>=&!$"
+
+/// The first character that may not appear in a symbol or keyword, if any.
+pub fn bad_name_char(name: str) -> Option<std.text.Char> {
+    for c in name.chars() {
+        let ok = c < 0x80 && (std.text.is_ascii_alnum(c.to_u8()) || is_name_punctuation(c.to_u8()))
+        if !ok { return .Some(c) }
+    }
+    .None
+}
+
+priv fn is_name_punctuation(c: u8) -> bool {
+    let marks: [u8] = NAME_PUNCTUATION
+    marks.any { mark => mark == c }
+}
+
+priv fn is_space(c: u8) -> bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+priv fn is_control(c: u8) -> bool { (c < 0x20 && !is_space(c)) || c == 0x7F }
+
+priv fn is_closer(c: u8) -> bool { c == ')' || c == ']' }
+
+/// A byte that ends a symbol, keyword, or number.
+priv fn ends_atom(c: u8) -> bool {
+    match c {
+        '(' | ')' | '[' | ']' | '"' | ';' | '\'' | '`' | ',' => true
+        _ => c <= 0x20 || c == 0x7F
+    }
+}
+
+/// The byte as text, for a message about a bracket.
+priv fn byte_text(c: u8) -> str { std.text.from_scalar(c.to_u32()) }
+
+pub struct Read { pub forms: Vec<Sexp>, pub sink: Sink }
+
+pub fn read(file: u32, text: str) -> Read {
+    let r = Reader { text, bytes: text, file }
+    let forms: Vec<Sexp> = []
+    loop {
+        r.skip_trivia()
+        if r.pos >= r.bytes.len() { break }
+        let c = r.bytes[r.pos]
+        if is_closer(c) {
+            let span = r.span(r.pos, r.pos + 1)
+            r.sink.push(
+                Diagnostic.error("unbalanced", span, "unexpected `${byte_text(c)}`")
+                    .label("nothing to close here"),
+            )
+            r.pos += 1
+        } else if r.form() is .Some(form) {
+            forms.push(form)
+        }
+    }
+    Read { forms, sink: move r.sink }
+}
+
+priv struct Reader {
+    text: view str
+    bytes: [u8]
+    file: u32
+    pos: u64 = 0
+    sink: Sink = Sink {}
+    depth: u64 = 0
+    /// Set once the nesting limit is hit: the rest of the file is dropped with one error.
+    too_deep: bool = false
+}
+
+priv fn Reader.span(r: Reader, start: u64, end: u64) -> Span { Span.new(r.file, start, end) }
+
+/// The byte at the cursor, or `.None` at the end of the file.
+priv fn Reader.peek(r: Reader) -> Option<u8> {
+    if r.pos < r.bytes.len() { .Some(r.bytes[r.pos]) } else { .None }
+}
+
+/// Skips spaces, `;` comments, and each form after a `#;`. A loop, not recursion, so a long run of
+/// `#;` cannot overflow the stack.
+priv fn Reader.skip_trivia(mut r: Reader) {
+    let pending: u64 = 0
+    loop {
+        while r.pos < r.bytes.len() {
+            let c = r.bytes[r.pos]
+            if is_space(c) {
+                r.pos += 1
+            } else if c == ';' {
+                r.pos = std.bytes.find_byte(r.bytes, r.pos, r.bytes.len(), '\n')
+            } else if c == '#' && r.pos + 1 < r.bytes.len() && r.bytes[r.pos + 1] == ';' {
+                r.pos += 2
+                pending += 1
+            } else {
+                break
+            }
+        }
+        if pending == 0 { return }
+        let at_closer = match r.peek() { .Some(c) => is_closer(c), .None => true }
+        if at_closer {
+            let span = r.span(if r.pos > 0 { r.pos - 1 } else { 0 }, r.pos)
+            r.sink.error("expected-form", span, "`#;` needs a form after it to comment out")
+            return
+        }
+        pending -= 1
+        let _ = r.form()
+    }
+}
+
+/// Reads one form. Returns `.None` only at the end of the file or after a reported error.
+priv fn Reader.form(mut r: Reader) -> Option<Sexp> {
+    if r.depth >= MAX_NESTING {
+        if !r.too_deep {
+            r.too_deep = true
+            let span = r.span(r.pos, std.num.min(r.pos + 1, r.bytes.len()))
+            r.sink.push(
+                Diagnostic.error("too-deep", span, "forms nest more than $MAX_NESTING deep here")
+                    .label("the rest of the file is not read"),
+            )
+        }
+        r.pos = r.bytes.len()
+        return .None
+    }
+    r.depth += 1
+    let form = r.form_at_depth()
+    r.depth -= 1
+    form
+}
+
+priv fn Reader.form_at_depth(mut r: Reader) -> Option<Sexp> {
+    r.skip_trivia()
+    let start = r.pos
+    let c = r.peek()?
+    // The caller reports or consumes the closer.
+    if is_closer(c) { return .None }
+    if is_control(c) {
+        r.pos += 1
+        r.sink.push(
+            Diagnostic.error(
+                "bad-char",
+                r.span(start, r.pos),
+                "the control character U+${std.text.fmt_hex_u64_upper(c.to_u64(), 4)} is not allowed here",
+            )
+                .help("remove it; only spaces, tabs, and line breaks separate forms"),
+        )
+        return .None
+    }
+    match c {
+        '(' | '[' => .Some(r.seq())
+        '"' => .Some(r.string())
+        '\'' | '`' | ',' => r.quoted()
+        _ => .Some(r.atom())
+    }
+}
+
+/// Reads `'x`, `` `x ``, `,x`, or `,@x` as a list of two: the long name and the form.
+priv fn Reader.quoted(mut r: Reader) -> Option<Sexp> {
+    let start = r.pos
+    let mark = r.bytes[start]
+    r.pos += 1
+    let name = match mark {
+        '\'' => "quote"
+        '`' => "quasiquote"
+        _ => if r.peek() is .Some('@') {
+            r.pos += 1
+            "unquote-splicing"
+        } else {
+            "unquote"
+        }
+    }
+    let head_span = r.span(start, r.pos)
+    if r.form() is .Some(inner) {
+        let span = r.span(start, inner.span.end.to_u64())
+        return .Some(Sexp { kind: .List([Sexp { kind: .Symbol(move name), span: head_span }, inner]), span })
+    }
+    if !r.too_deep { r.sink.error("expected-form", head_span, "`$name` needs a form after it") }
+    .None
+}
+
+priv fn Reader.seq(mut r: Reader) -> Sexp {
+    let start = r.pos
+    let open = r.bytes[start]
+    let close: u8 = if open == '(' { ')' } else { ']' }
+    r.pos += 1
+    let items: Vec<Sexp> = []
+    loop {
+        r.skip_trivia()
+        let .Some(c) = r.peek() else {
+            if !r.too_deep {
+                r.sink.push(
+                    Diagnostic.error(
+                        "unbalanced",
+                        r.span(start, start + 1),
+                        "this `${byte_text(open)}` is never closed",
+                    )
+                        .label("opened here")
+                        .help("add `${byte_text(close)}`"),
+                )
+            }
+            break
+        }
+        if is_closer(c) {
+            if c != close {
+                r.sink.push(
+                    Diagnostic.error(
+                        "unbalanced",
+                        r.span(r.pos, r.pos + 1),
+                        "expected `${byte_text(close)}`, found `${byte_text(c)}`",
+                    )
+                        .label("wrong closer")
+                        .note(r.span(start, start + 1), "this is the opener it should close"),
+                )
+            }
+            // A wrong closer still closes the opener, so the rest of the file lines up.
+            r.pos += 1
+            break
+        }
+        if r.form() is .Some(item) { items.push(item) }
+    }
+    let kind: Kind = if open == '(' { .List(move items) } else { .Row(move items) }
+    Sexp { kind, span: r.span(start, r.pos) }
+}
+
+priv fn Reader.string(mut r: Reader) -> Sexp {
+    let start = r.pos
+    r.pos += 1
+    let value = ""
+    loop {
+        // Copy the run up to the next byte that needs a decision.
+        let run = r.pos
+        while r.pos < r.bytes.len() && !stops_string(r.bytes[r.pos]) { r.pos += 1 }
+        value.push(r.text[run..r.pos])
+        let .Some(c) = r.peek() else {
+            r.sink.push(
+                Diagnostic.error("unterminated-string", r.span(start, start + 1), "this string never ends")
+                    .label("starts here"),
+            )
+            break
+        }
+        if c == '"' {
+            r.pos += 1
+            break
+        }
+        if c == '\\' { r.escape(mut value) } else { r.control_in_string(mut value) }
+    }
+    Sexp { kind: .Str(move value), span: r.span(start, r.pos) }
+}
+
+/// A quote, a backslash, an ASCII control character, or the first byte of a control character
+/// from U+0080 to U+009F.
+priv fn stops_string(c: u8) -> bool {
+    c == '"' || c == '\\' || (c < 0x20 && c != '\n' && c != '\t') || c == 0x7F || c == 0xC2
+}
+
+/// Reads the escape at the cursor.
+priv fn Reader.escape(mut r: Reader, mut value: str) {
+    let start = r.pos
+    r.pos += 1
+    if r.pos >= r.bytes.len() { return }
+    let e = std.text.decode_char(r.text, r.pos)
+    r.pos += e.len
+    match e.c {
+        'n' => value.push("\n")
+        't' => value.push("\t")
+        '"' => value.push("\"")
+        '\\' => value.push("\\")
+        // A backslash before a line break joins the lines and drops the indent.
+        '\n' => while r.peek() is .Some(' ') | .Some('\t') { r.pos += 1 }
+        other => r.sink.error("bad-escape", r.span(start, r.pos), "unknown escape `\\${std.text.from_scalar(other)}`")
+    }
+}
+
+/// A raw carriage return or other control character would end or corrupt the string literal qmc
+/// writes, so only a line break and a tab pass through.
+priv fn Reader.control_in_string(mut r: Reader, mut value: str) {
+    let start = r.pos
+    let d = std.text.decode_char(r.text, start)
+    r.pos += d.len
+    if d.c >= 0xA0 {
+        value.push_char(d.c)
+        return
+    }
+    r.sink.push(
+        Diagnostic.error(
+            "bad-char",
+            r.span(start, r.pos),
+            "the control character U+${std.text.fmt_hex_u64_upper(d.c.to_u64(), 4)} is not allowed in a string",
+        )
+            .help("save the file with LF line endings, and write a tab as \\t"),
+    )
+}
+
+priv fn Reader.atom(mut r: Reader) -> Sexp {
+    let start = r.pos
+    while r.pos < r.bytes.len() && !ends_atom(r.bytes[r.pos]) { r.pos += 1 }
+    let span = r.span(start, r.pos)
+    let token: view str = r.text[start..r.pos]
+    let first = r.bytes[start]
+    let signed = (first == '-' || first == '+') && token.len() > 1
+    if std.text.is_ascii_digit(first) || (signed && std.text.is_ascii_digit(r.bytes[start + 1])) {
+        let number = try { Number.parse(token)? } catch {
+            BadNumber { why } => {
+                r.sink.error("bad-number", span, "`$token` is not a number: $why")
+                Number.int(0, .None)
+            }
+        }
+        return Sexp { kind: .Num(number), span }
+    }
+    let is_key = first == ':'
+    let name: view str = if is_key { token[1..] } else { token }
+    let kind: Kind = if is_key { .Keyword(name.to_owned()) } else { .Symbol(name.to_owned()) }
+    if name.is_empty() {
+        r.sink.push(
+            Diagnostic.error("bad-name", span, "a keyword needs a name after `:`").label("empty keyword"),
+        )
+    } else if bad_name_char(name) is .Some(bad) {
+        r.sink.push(
+            Diagnostic.error("bad-name", span, "`$token` holds `${std.text.from_scalar(bad)}`, which a name may not hold")
+                .help("a name uses ASCII letters, digits, and $NAME_PUNCTUATION"),
+        )
+    }
+    Sexp { kind, span }
+}

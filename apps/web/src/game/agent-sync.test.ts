@@ -1,6 +1,6 @@
-// Drives agent-room.ts (`syncAgent`, `setAgentAccess`, `pruneAgentRooms` and the `send` timer)
-// with random moves, and checks each run against `code` in verification/agent_sync.spock. The test
-// plays everything around it: the Model (only its playing Company, read through `playingId`), the
+// Drives agent-room.ts (`syncAgent`, `setAgentAccess`, `pruneAgentRooms` and the `send` timer) with
+// random moves, and checks each run against packages/verification/agent_sync.blood. The test plays
+// everything around it: the Model (only its playing Company, read through `playingId`), the
 // settings Command that calls `setAgentAccess`, the Company index (a deleted Company is pruned),
 // localStorage, the interval, `roomIdOf` (each hash resolves when the test says), and the server
 // behind `fetch` (a PUT lands, then replies ok, refused or not at all, then its body parses; each
@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { AgentSync, AgentSyncEvent } from './agent-sync-machine.ts'
 import type { Model } from './model.ts'
-import { seeded, traceRefusal, type TraceLine } from '../../test/spock.ts'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 import { AGENT_ROOMS_KEY } from './storage.ts'
 
 const hooks = vi.hoisted(() => ({
@@ -418,14 +418,14 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test('agent-room.ts follows agent_sync.spock through random moves', async () => {
+test('agent-room.ts follows agent_sync.blood through random moves', async () => {
   const seen = new Set<string>()
   const disagreements = new Set<string>()
   for (let seed = 1; seed <= 70; seed += 1) {
     const result = await run(seed)
     for (const line of result.lines) if (line.action !== undefined) seen.add(line.action)
     for (const line of result.disagreements) disagreements.add(line)
-    expect(traceRefusal('agent_sync.spock', 'code', result.lines), `seed ${seed}`).toBeNull()
+    expect(traceRefusal('agent_sync', result.lines), `seed ${seed}`).toBeNull()
   }
   expect([...seen].sort()).toEqual(
     [

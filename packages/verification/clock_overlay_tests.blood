@@ -1,0 +1,25 @@
+namespace models.clock_overlay
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "clock_overlay" }).verdict)
+}
+
+priv fn inside(space: verify.Space<State, Act, verify.Exact<Rules, State>>) -> u64 {
+    let n: u64 = 0
+    for index in 0..space.states_len() {
+        if space.get_cloned(index) is .Some(s) && bounded(s) { n += 1 }
+    }
+    n
+}
+
+// The walk checks the states one tick past the bound and explores none of them, so the test
+// counts the states inside the bound.
+test "clock_overlay: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "clock_overlay" })
+    assert inside(space) == 137
+}
+
+// Drops PausedByOverlay: an overlay opens without pausing the clock.
+test "clock_overlay: without PausedByOverlay an overlay hides behind a running clock" {
+    assert verdict(Rules { pauses_for_overlay: false }) == "no_hidden_overlay"
+}

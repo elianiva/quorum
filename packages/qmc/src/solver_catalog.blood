@@ -1,0 +1,607 @@
+/// Writes the Solver's `catalog.blood` from the clauses `solver` lowers.
+namespace qmc
+
+/// The most ids a mask can hold, one for each bit of a `u64`.
+priv const MASK_BITS: u64 = 64
+
+/// The catalog text as it grows, and what later declarations may refer to.
+priv struct SolverText {
+    text: str = ""
+    /// The ids of each axis declared so far.
+    axes: Map<str, Vec<str>> = Map.new()
+    /// Every item name written, with the declaration that wrote it.
+    claimed: Map<str, Span> = Map.new()
+    sink: Sink = Sink {}
+}
+
+/// Whether the declarations ask for a Solver catalog at all.
+pub fn Catalog.wants_solver(c: Catalog) -> bool { !c.solver.is_empty() || c.defs.any { def => def.solver } }
+
+/// The Solver catalog. `.None` means the errors that stopped it are in the sink.
+pub fn render_solver(catalog: Catalog, mut sink: Sink) -> Option<str> {
+    let values = Values.new(catalog)
+    let out = SolverText {}
+    out.text.push("namespace solver\n\n")
+    for clause in catalog.solver { out.clause(clause, mut values) }
+    out.text.push("\n")
+    for def in catalog.defs { if def.solver { out.table(def, mut values) } }
+    out.text.push("\n")
+    out.constants(catalog, mut values)
+    let SolverText { text, sink: found, .. } = move out
+    if found.has_errors() {
+        sink.extend(move found)
+        return .None
+    }
+    let digest = std.crypto.sha256(text[..text.len() - 1])
+    text.push("\npub const CATALOG_HASH: u32 = 0x")
+    for byte in digest[..4] { text.push_hex_u64(byte.to_u64(), 2) }
+    text.push("\n")
+    .Some(move text)
+}
+
+/// Every item and variant name in `catalog.blood` comes from content, so each one is checked
+/// before it is written.
+priv fn is_blood_name(name: str) -> bool {
+    let bytes: [u8] = name
+    !bytes.is_empty() && name != "_" && !std.text.is_ascii_digit(bytes[0])
+        && bytes.all { c => std.text.is_ascii_alnum(c) || c == '_' }
+}
+
+/// A number as the Solver catalog writes it: `1.0`, `0.25`, or `std.f64.INFINITY`.
+priv fn blood_number(n: f64) -> str {
+    if n == std.f64.INFINITY { return "std.f64.INFINITY" }
+    if n == -std.f64.INFINITY { return "-std.f64.INFINITY" }
+    let text = js_number(n)
+    if n == n.trunc() && n.abs() < 1e21 { text.push(".0") }
+    text
+}
+
+priv fn push_blood_string(mut out: str, text: str) {
+    out.push("\"")
+    for c in text.chars() {
+        match c {
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            '\n' => out.push("\\n")
+            '\r' => out.push("\\r")
+            '\t' => out.push("\\t")
+            // A lone dollar would start an interpolation.
+            '$' => out.push("$$$$")
+            _ => {
+                if c < 0x20 || (c >= 0x7F && c < 0xA0) {
+                    out.push("\\u{")
+                    out.push_hex_u64(c.to_u64(), 0)
+                    out.push("}")
+                } else {
+                    out.push_char(c)
+                }
+            }
+        }
+    }
+    out.push("\"")
+}
+
+priv fn blood_string(text: str) -> str {
+    let out = ""
+    push_blood_string(mut out, text)
+    out
+}
+
+/// `connectionKB` to `CONNECTION_KB`, and an id such as `q-read` to `Q_READ`.
+priv fn const_name(id: str) -> str {
+    let out = ""
+    let after_word = false
+    for c in id.chars() {
+        let upper = c >= 'A' && c <= 'Z'
+        let lower_or_digit = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+        if out.is_empty() && c >= '0' && c <= '9' { out.push("_") }
+        if upper && after_word { out.push("_") }
+        if upper || lower_or_digit { out.push_char(std.text.upper_char(c)) } else { out.push("_") }
+        after_word = lower_or_digit
+    }
+    out
+}
+
+/// `write-behind` to `WriteBehind`, an enum variant.
+priv fn variant_name(value: str) -> str {
+    let out = ""
+    let first = true
+    // A dash or underscore waits here, because a lowercase letter after it replaces it.
+    let held: Option<std.text.Char> = .None
+    for c in value.chars() {
+        let lower = c >= 'a' && c <= 'z'
+        if held is .Some(dash) {
+            held = .None
+            if lower {
+                out.push_char(std.text.upper_char(c))
+                continue
+            }
+            out.push_char(dash)
+        }
+        if c == '-' || c == '_' {
+            held = .Some(c)
+        } else {
+            out.push_char(if first && lower { std.text.upper_char(c) } else { c })
+        }
+        first = false
+    }
+    if held is .Some(dash) { out.push_char(dash) }
+    out
+}
+
+/// The ids of a value: a list of strings, or the keys of a record.
+priv fn ids_of(value: V) -> Option<Vec<str>> {
+    match value {
+        .Arr(items) => {
+            let ids = Vec.with_capacity<str>(items.len())
+            for item in items { if item is .Str(id) { ids.push(id.clone()) } else { return .None } }
+            .Some(move ids)
+        }
+        .Obj(_) => .Some(value.keys())
+        _ => .None
+    }
+}
+
+/// What a path reads in a row, with the default in place of `null` and a missing value.
+priv fn read_or(row: Option<view V>, path: [str], default: Option<V>) -> V {
+    let found: V = if row is .Some(cells) { owned(cells.walk(path)) } else { .Undefined }
+    if found is .Null | .Undefined && default is .Some(fallback) { return fallback.clone() }
+    found
+}
+
+/// What reading a missing value gives, for the texts that name it.
+priv fn describe_found(v: Option<view V>) -> str { if v is .Some(found) { found.describe() } else { "nothing" } }
+
+/// Claims an item name. An error is reported when it is not a name or is taken.
+priv fn SolverText.claim(mut out: SolverText, name: str, span: Span) -> bool {
+    if !is_blood_name(name) {
+        solver_error(mut out.sink, span, "`$name` cannot be a Blood name in the Solver catalog")
+        return false
+    }
+    if out.claimed.get_cloned_str(name) is .Some(first) {
+        out.sink.push(
+            Diagnostic.error("solver", span, "the Solver catalog already has an item `$name`")
+                .note(first, "first here"),
+        )
+        return false
+    }
+    out.claimed.insert(name.clone(), span)
+    true
+}
+
+/// Evaluates an export and returns where it is in `values`.
+priv fn SolverText.load(mut out: SolverText, mut values: Values, name: str, span: Span) -> Option<u64> {
+    try { .Some(values.load(name)?) } catch {
+        NoValue { why } => {
+            solver_error(mut out.sink, span, move why)
+            .None
+        }
+    }
+}
+
+/// A clause's `:default`. The outer `.None` means it could not be evaluated.
+priv fn SolverText.default(mut out: SolverText, mut values: Values, d: Option<Datum>) -> Option<Option<V>> {
+    let .Some(given) = d else { return .Some(.None) }
+    try { .Some(.Some(values.datum(given)?)) } catch {
+        NoValue { why } => {
+            solver_error(mut out.sink, given.span, move why)
+            .None
+        }
+    }
+}
+
+priv fn SolverText.axis(mut out: SolverText, name: Name) -> Option<Vec<str>> {
+    if out.axes.get_cloned_str(name.text) is .Some(ids) { return .Some(ids.clone()) }
+    out.sink.push(unknown("solver", name, "axis declared before this", out.axes.keys()))
+    .None
+}
+
+/// Writes `pub const NAME: [TYPE; N] = […]`.
+priv fn SolverText.array(mut out: SolverText, name: str, ty: str, items: Vec<str>) {
+    out.text.push("pub const $name: [$ty; ${items.len()}] = [${std.text.join(items, ", ")}]\n")
+}
+
+/// Writes `namespace solver.NAME` with a constant for the position of each id.
+priv fn SolverText.positions(mut out: SolverText, module: str, ids: [str]) {
+    out.text.push("namespace solver.$module\n")
+    for i in 0..ids.len() { out.text.push("pub const ${const_name(ids[i])}: u64 = $i\n") }
+    out.text.push("namespace solver\n")
+}
+
+/// One array's items, all of one scalar type.
+priv struct Scalars { ty: str, items: Vec<str> }
+
+/// The type and items of an array of values, or `.None` when they are not all numbers, all flags,
+/// or all strings. An empty array holds numbers.
+priv fn scalars_of(values: [V]) -> Option<Scalars> {
+    let ty = if values.is_empty() { "f64" } else {
+        match values[0] {
+            .Num(_) => "f64"
+            .Bool(_) => "bool"
+            .Str(_) => "str"
+            _ => return .None
+        }
+    }
+    let items = Vec.with_capacity<str>(values.len())
+    for value in values {
+        match (value, ty) {
+            (.Num(n), "f64") => items.push(blood_number(n))
+            (.Bool(b), "bool") => items.push("$b")
+            (.Str(s), "str") => items.push(blood_string(s))
+            _ => return .None
+        }
+    }
+    .Some(Scalars { ty, items })
+}
+
+priv fn SolverText.scalars(mut out: SolverText, values: [V], what: str, span: Span) -> Option<Scalars> {
+    if scalars_of(values) is .Some(found) { return .Some(found) }
+    let kinds = [value.describe() for value in values]
+    kinds.sort()
+    kinds.dedup()
+    solver_error(
+        mut out.sink, span,
+        "`$what` mixes ${std.text.join(kinds, " and ")}; a Solver array holds numbers, flags, or strings, so give it a :default",
+    )
+    .None
+}
+
+priv fn SolverText.clause(mut out: SolverText, clause: Clause, mut values: Values) {
+    match clause.kind {
+        .Axis(axis) => out.axis_clause(axis, clause.span, mut values)
+        .Columns { source, over, entries } => out.columns(source, over, entries, mut values)
+        .Matrix { .. } => out.matrix(clause, mut values)
+        .Masks { source, over, bits, entries } => {
+            let .Some(at) = out.load(mut values, source.text, source.span) else { return }
+            let .Some(rows) = out.axis(over) else { return }
+            let .Some(bits) = out.bits(bits) else { return }
+            for entry in entries {
+                if !out.claim(entry.name, entry.span) { continue }
+                let lines = "pub const ${entry.name}: [u64; ${rows.len()}] = [\n"
+                for row in rows {
+                    let found: Option<view V> = .None
+                    if values.at(at).get(row) is .Some(row) { found = row.walk(entry.field) }
+                    let .Some(mask) = out.mask(found, bits, entry.span) else { return }
+                    lines.push("    $mask,\n")
+                }
+                out.text.push("$lines]\n")
+            }
+        }
+        .Mask { name, list, bits } => {
+            let .Some(at) = out.load(mut values, list.text, list.span) else { return }
+            let .Some(bits) = out.bits(bits) else { return }
+            let .Some(mask) = out.mask(.Some(values.at(at)), bits, clause.span) else { return }
+            if out.claim(name, clause.span) { out.text.push("pub const $name: u64 = $mask\n") }
+        }
+        .Member { name, list, over, byte } => {
+            let .Some(at) = out.load(mut values, list.text, list.span) else { return }
+            let .Some(ids) = out.axis(over) else { return }
+            let .Some(members) = ids_of(values.at(at)) else {
+                solver_error(mut out.sink, list.span, "`${list.text}` is not a list of ids")
+                return
+            }
+            for member in members {
+                if ids.contains(member) { continue }
+                solver_error(mut out.sink, list.span, "`$member` is not on the axis `${over.text}`")
+            }
+            let items: Vec<str> = []
+            for id in ids {
+                let found = members.contains(id)
+                items.push(if byte { if found { "1" } else { "0" } } else { "$found" })
+            }
+            if out.claim(name, clause.span) { out.array(name, if byte { "u8" } else { "bool" }, items) }
+        }
+        .Pairs { .. } => out.pairs(clause, mut values)
+    }
+}
+
+priv fn SolverText.axis_clause(mut out: SolverText, axis: AxisClause, span: Span, mut values: Values) {
+    let ids: Vec<str> = []
+    for list in axis.of {
+        let .Some(at) = out.load(mut values, list.text, list.span) else { return }
+        let value = values.at(at)
+        let .Some(found) = ids_of(value) else {
+            solver_error(
+                mut out.sink, list.span, "`${list.text}` is ${value.describe()}, not a list of ids or a record",
+            )
+            return
+        }
+        ids.append_cloned(found)
+    }
+    let name = axis.name
+    let seen: Set<str> = Set.new()
+    for id in ids {
+        if !seen.insert(id.clone()) {
+            solver_error(mut out.sink, name.span, "the axis `${name.text}` lists `$id` twice")
+        }
+    }
+    let n = ids.len()
+    if axis.count is .Some(count) && out.claim(count, span) { out.text.push("pub const $count: u64 = $n\n") }
+    if axis.names is .Some(names) && out.claim(names, span) { 
+        let items = [blood_string(id) for id in ids]
+        out.array(names, "str", items)
+    }
+    if axis.module is .Some(module) && out.claim(module, span) { out.positions(module, ids) }
+    if axis.index is .Some(index) && out.claim(index, span) {
+        out.text.push("pub fn $index(name: str) -> u64 {\n    match name {\n")
+        for i in 0..n { out.text.push("        ${blood_string(ids[i])} => $i,\n") }
+        out.text.push("        _ => 0,\n    }\n}\n")
+    }
+    if axis.tester is .Some(tester) && out.claim(tester, span) {
+        out.text.push("pub fn $tester(index: u64) -> bool {\n    index < ${axis.count ?? "$n"}\n}\n")
+    }
+    if out.axes.replace(name.text.clone(), ids).is_some() {
+        solver_error(mut out.sink, name.span, "the axis `${name.text}` is declared twice")
+    }
+}
+
+priv fn SolverText.columns(
+    mut out: SolverText, source: Name, over: Option<Name>, entries: [SolverColumn], mut values: Values,
+) {
+    let .Some(at) = out.load(mut values, source.text, source.span) else { return }
+    let table = values.at(at)
+    if over.is_none() && !(table is .Arr(_) | .Obj(_)) {
+        solver_error(mut out.sink, source.span, "`${source.text}` is ${table.describe()}, not rows")
+        return
+    }
+    let ids = table.keys()
+    if over is .Some(name) {
+        let .Some(axis) = out.axis(name) else { return }
+        ids = axis.clone()
+    }
+    for column in entries {
+        let .Some(default) = out.default(mut values, column.default) else { continue }
+        let table = values.at(at)
+        out.column(column, [read_or(table.get(id), column.field, default) for id in ids])
+    }
+}
+
+/// Writes one array, with a value for each row.
+priv fn SolverText.column(mut out: SolverText, column: SolverColumn, move values: Vec<V>) {
+    let name = column.name
+    let span = column.span
+    if column.index is .Some(axis) {
+        let .Some(ids) = out.axis(axis) else { return }
+        let items = Vec.with_capacity<str>(values.len())
+        for value in values {
+            let at: Option<u64> = if value is .Str(s) { ids.find_index({ id => id == s }) } else { .None }
+            let .Some(at) = at else {
+                solver_error(mut out.sink, span, "`$name` reads ${debug_text(value)}, which is not on the axis `${axis.text}`")
+                return
+            }
+            items.push("$at")
+        }
+        if out.claim(name, span) { out.array(name, "u64", items) }
+        return
+    }
+    if column.enumeration is .Some(enumeration) {
+        out.enum_column(column, enumeration, values)
+        return
+    }
+    let .Some(found) = out.scalars(values, name, span) else { return }
+    if out.claim(name, span) { out.array(name, found.ty, found.items) }
+}
+
+/// An array of enum values, after the enum its distinct values declare.
+priv fn SolverText.enum_column(mut out: SolverText, column: SolverColumn, enumeration: str, values: [V]) {
+    let name = column.name
+    let span = column.span
+    let texts: Vec<str> = []
+    let variants: Vec<str> = []
+    let items = Vec.with_capacity<str>(values.len())
+    for value in values {
+        let text = match value {
+            .Str(s) => s.clone()
+            _ => {
+                solver_error(mut out.sink, span, "`$name` is an enum, but a row has ${value.describe()}")
+                return
+            }
+        }
+        let variant = variant_name(text)
+        if !texts.contains(text) {
+            if !is_blood_name(variant) {
+                solver_error(
+                    mut out.sink, span, "`$name` has the value ${quoted(text)}, which cannot be a Blood enum variant",
+                )
+                return
+            }
+            if variants.find_index({ v => v == variant }) is .Some(other) {
+                solver_error(
+                    mut out.sink, span,
+                    "`$name` has the values ${quoted(texts[other])} and ${quoted(text)}, which both become the variant `$variant`",
+                )
+                return
+            }
+            texts.push(move text)
+            variants.push(variant.clone())
+        }
+        items.push(".$variant")
+    }
+    if out.claim(enumeration, span) {
+        out.text.push("@derive(Copy, Eq, Show)\npub enum $enumeration {\n")
+        for variant in variants { out.text.push("    $variant,\n") }
+        out.text.push("}\n")
+    }
+    if out.claim(name, span) { out.array(name, enumeration, items) }
+}
+
+priv fn SolverText.matrix(mut out: SolverText, clause: Clause, mut values: Values) {
+    let .Matrix { name, source, field, rows, cols, default } = clause.kind else { return }
+    let span = clause.span
+    let .Some(at) = out.load(mut values, source.text, source.span) else { return }
+    let .Some(default) = out.default(mut values, default) else { return }
+    let .Some(rows) = out.axis(rows) else { return }
+    let .Some(cols) = out.axis(cols) else { return }
+    let fill = match default {
+        .Some(.Num(n)) => blood_number(n)
+        _ => {
+            solver_error(mut out.sink, span, "a matrix needs a numeric :default")
+            return
+        }
+    }
+    if !out.claim(name, span) { return }
+    out.text.push("pub const $name: [[f64; ${cols.len()}]; ${rows.len()}] = [\n")
+    let table = values.at(at)
+    for row in rows {
+        let cells = Vec.filled(cols.len(), fill.clone())
+        if table.get(row) is .Some(entry) && entry.walk(field) is .Some(record) {
+            for key in record.keys() {
+                let .Some(col) = cols.find_index({ c => c == key }) else {
+                    solver_error(mut out.sink, span, "`$row` has `$key`, which is not on the column axis")
+                    continue
+                }
+                match record.get(key) {
+                    .Some(.Num(n)) => cells[col] = blood_number(n)
+                    other => solver_error(mut out.sink, span, "`$row.$key` is ${describe_found(other)}, not a number")
+                }
+            }
+        }
+        out.text.push("    [${std.text.join(cells, ", ")}],\n")
+    }
+    out.text.push("]\n")
+}
+
+priv fn SolverText.pairs(mut out: SolverText, clause: Clause, mut values: Values) {
+    let .Pairs { name, source, over, join, default } = clause.kind else { return }
+    let .Some(at) = out.load(mut values, source.text, source.span) else { return }
+    let .Some(default) = out.default(mut values, default) else { return }
+    let .Some(ids) = out.axis(over) else { return }
+    let table = values.at(at)
+    let rows = Vec.with_capacity<str>(ids.len())
+    for from in ids {
+        let cells = Vec.with_capacity<str>(ids.len())
+        for to in ids {
+            let found: Option<view V> = .None
+            if from != to {
+                found = table.get("$from$join$to")
+                if found is .None | .Some(.Undefined) { found = table.get("$to$join$from") }
+            }
+            match read_or(found, [], default) {
+                .Num(n) => cells.push(blood_number(n))
+                other => {
+                    solver_error(
+                        mut out.sink, clause.span, "the pair `$from$join$to` is ${other.describe()}, not a number",
+                    )
+                    return
+                }
+            }
+        }
+        rows.push("[${std.text.join(cells, ", ")}]")
+    }
+    if out.claim(name, clause.span) {
+        out.array(name, "[f64; ${ids.len()}]", rows)
+    }
+}
+
+/// The ids of an axis whose positions are bits of a mask.
+priv fn SolverText.bits(mut out: SolverText, bits: Name) -> Option<Vec<str>> {
+    let ids = out.axis(bits)?
+    if ids.len() <= MASK_BITS { return .Some(ids) }
+    solver_error(mut out.sink, bits.span, "a mask is a u64, but the axis `${bits.text}` has ${ids.len()} ids")
+    .None
+}
+
+/// The bits of a list of ids. A missing list has none.
+priv fn SolverText.mask(mut out: SolverText, value: Option<view V>, bits: [str], span: Span) -> Option<str> {
+    let ids: Vec<str> = []
+    if value is .Some(list) && !list.is_missing() {
+        let .Some(found) = ids_of(list) else {
+            solver_error(mut out.sink, span, "a mask reads a list of ids, found ${list.describe()}")
+            return .None
+        }
+        ids = found.clone()
+    }
+    let mask: u64 = 0
+    for id in ids {
+        let .Some(bit) = bits.find_index({ b => b == id }) else {
+            solver_error(mut out.sink, span, "`$id` is not on the mask's axis")
+            return .None
+        }
+        mask |= 1u64 << bit
+    }
+    let text = "0x"
+    text.push_hex_u64(mask, 0)
+    .Some(move text)
+}
+
+/// Every column of an `:export-solver` table, named `TABLE_COLUMN`, with a namespace of its keys
+/// when it declares an id array and no typed id.
+priv fn SolverText.table(mut out: SolverText, def: Def, mut values: Values) {
+    let .Some(at) = out.load(mut values, def.export, def.span) else { return }
+    let table = values.at(at)
+    let keys = table.keys()
+    // A record of scalars is one row; any other record holds rows.
+    let single = !(table is .Arr(_)) && keys.all { key => !(table.get(key) is .Some(.Obj(_))) }
+    if def.id_type.is_none() && def.ids is .Some(ids) && ids.ends_with("_IDS") {
+        let module = std.text.ascii_lower_str("${ids[..ids.len() - 4]}")
+        if out.claim(module, def.span) { out.positions(module, keys) }
+    }
+    let rows: Vec<V> = if single { [table.to_owned()] } else { [owned(table.get(key)) for key in keys] }
+    let fields: Vec<str> = []
+    for row in rows { for field in row.keys() { if !fields.contains(field) { fields.push(field.clone()) } } }
+    // `check_solver_columns` guarantees every row has every column with one scalar type.
+    for field in fields {
+        if field == "name" && rows.all({ row => row.get("name") is .Some(.Str(_)) }) { continue }
+        let cells = [owned(row.get(field)) for row in rows]
+        if cells.any({ v => v is .Obj(_) | .Arr(_) | .Null | .Undefined }) { continue }
+        let column = "${def.export}_${const_name(field)}"
+        let .Some(found) = out.scalars(cells, column, def.span) else { continue }
+        if out.claim(column, def.span) { out.array(column, found.ty, found.items) }
+    }
+}
+
+/// Every scalar the catalog exports that no declaration already wrote.
+priv fn SolverText.constants(mut out: SolverText, catalog: Catalog, mut values: Values) {
+    let names = catalog.state_tuples()
+    for name in TYPED { names.push(name.clone()) }
+    for def in catalog.defs {
+        names.push(def.export.clone())
+        if def.ids is .Some(ids) { names.push(ids.clone()) }
+    }
+    names.sort()
+    names.dedup()
+    let count: u64 = 0
+    for name in names {
+        let bytes: [u8] = name
+        let is_const = bytes.all { c => std.text.is_ascii_upper(c) || std.text.is_ascii_digit(c) || c == '_' }
+        if !is_const || out.claimed.contains(name) { continue }
+        // A value that cannot be evaluated is one the Solver does not read.
+        let at = try { values.load(name)? } catch { NoValue { .. } => continue }
+        match values.at(at) {
+            .Num(n) if n.is_finite() => out.text.push("pub const $name: f64 = ${blood_number(n)}\n")
+            .Bool(b) => out.text.push("pub const $name: bool = $b\n")
+            .Str(s) => out.text.push("pub const $name: str = ${blood_string(s)}\n")
+            .Arr(items) => {
+                let .Some(found) = scalars_of(items) else { continue }
+                if found.ty == "bool" { continue }
+                out.array(name, found.ty, found.items)
+            }
+            _ => continue
+        }
+        count += 1
+    }
+    out.text.push("pub const SCALAR_COUNT: u64 = $count\n")
+}
+
+/// A string as the diagnostics quote it.
+priv fn quoted(text: str) -> str {
+    let out = ""
+    push_escaped(mut out, text)
+    out
+}
+
+/// A value as the `:index` error shows it, such as `Str("php")`.
+priv fn debug_text(value: V) -> str {
+    match value {
+        .Num(n) => "Num(${blood_number(n)})"
+        .Str(s) => "Str(${quoted(s)})"
+        .Bool(b) => "Bool($b)"
+        .Null => "Null"
+        .Undefined => "Undefined"
+        .Arr(items) => "Arr([${std.text.join([debug_text(item) for item in items], ", ")}])"
+        .Obj(properties) => {
+            let fields = ["(${quoted(p.key)}, ${debug_text(p.value)})" for p in properties]
+            "Obj([${std.text.join(fields, ", ")}])"
+        }
+    }
+}

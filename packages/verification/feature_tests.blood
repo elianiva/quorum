@@ -1,0 +1,48 @@
+namespace models.feature
+
+priv fn explored(m: Rules) -> verify.Explored<State, Act, verify.Exact<Rules, State>> {
+    verify.spec<Rules, State, Act>(m).try_explore(.{ name: "feature" })
+}
+
+/// `rollout_settles` for one Feature and three levels, with propagation weakly fair or not.
+priv fn settles(fair: bool) -> str {
+    let m = Rules { features: 1, levels: 3, stutters: true }
+    let sp = verify.spec<Rules, State, Act>(m)
+    let space = sp.try_explore(.{ name: "feature" }).space
+    assert space.states_len() == 104
+    let props: Vec<verify.Property<Pred>> = [.LeadsTo { trigger: .Unsettled { f: 0 }, response: .SettledOrDark { f: 0 } }]
+    let laws: Vec<verify.Fairness<Law>> = if fair { [.Weak { law: .Propagate { f: 0 } }] } else { [] }
+    models.verdict_name(sp.try_liveness_of(space, props, laws, .{ name: "feature" }))
+}
+
+// The walk has no symmetry reduction, so the two Features give 45,632 states.
+test "feature: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "feature" })
+    assert space.states_len() == 45_632
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+// If removeFeature left lastDeploy alone, a rollback would bring a removed Feature back as
+// Awaiting, and the next deploy would ship code that was taken out.
+test "feature: a remove that keeps lastDeploy lets a rollback bring the Feature back" {
+    assert models.verdict_name(explored(Rules { remove_clears_last: false }).verdict) == "last_built"
+}
+
+test "feature: the deploy guard before e7fdd046, waiting for a bad deploy only, keeps every rule" {
+    let m = Rules { deploy_guard: 1 }
+    let space = verify.spec<Rules, State, Act>(m).explore(.{ name: "feature" })
+    assert models.broken_step(m, space) == .None
+}
+
+test "feature: a deploy during a rollback makes the rollback take back the wrong batch" {
+    let m = Rules { deploy_guard: 0 }
+    assert models.broken_step(m, explored(m).space) == .Some("rollback_takes_batch")
+}
+
+test "feature: advancePropagation runs every Step, so a rollout settles" {
+    assert settles(true) == "proved"
+}
+
+test "feature: without the Step's propagation, a rollout may never reach its target" {
+    assert settles(false) == "~>"
+}

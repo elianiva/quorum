@@ -1,0 +1,21 @@
+name: Blood
+description: Installs the pinned Blood compiler and its linker, so `content` can build qmc and the Solver.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      with:
+        path: ~/.blood
+        key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-blood.sh') }}
+    # Compiled functions, so a job compiles only what changed. A cold model check takes 98 s.
+    - uses: actions/cache@v6
+      with:
+        path: ~/.cache/blood
+        key: blood-objects-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('scripts/install-blood.sh', 'packages/**/*.blood') }}
+        restore-keys: |
+          blood-objects-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
+    - shell: bash
+      run: |
+        scripts/install-blood.sh
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"

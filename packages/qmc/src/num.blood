@@ -1,0 +1,298 @@
+/// Exact numbers with units.
+///
+/// Every literal is a rational, so `(44% 35% 15% 6%)` sums to exactly 1 and the compiler never
+/// needs an epsilon. Units carry a dimension: `2ms` is a time and cannot fill a share.
+namespace qmc
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Unit {
+    None
+    /// `44%`, a share: 0.44.
+    Percent
+    /// `1.15x`, a multiplier.
+    Times
+    Ms
+    S
+    Min
+    H
+}
+
+@derive(Copy, Eq)
+pub enum Dimension { Plain, Share, Factor, Time }
+
+pub fn Unit.dimension(u: Unit) -> Dimension {
+    match u {
+        .None => .Plain
+        .Percent => .Share
+        .Times => .Factor
+        .Ms | .S | .Min | .H => .Time
+    }
+}
+
+/// The size of one unit in its dimension's base: shares in 1, times in seconds.
+priv fn unit_scale(u: Unit) -> Ratio {
+    match u {
+        .None | .Times | .S => Ratio.int(1)
+        .Percent => Ratio.new(false, uint.U128.ONE, uint.U128.from_u64(100))
+        .Ms => Ratio.new(false, uint.U128.ONE, uint.U128.from_u64(1000))
+        .Min => Ratio.int(60)
+        .H => Ratio.int(3600)
+    }
+}
+
+priv const UNIT_SUFFIXES: [(Unit, str); 7] = [
+    (.None, ""), (.Percent, "%"), (.Times, "x"), (.Ms, "ms"), (.S, "s"), (.Min, "min"), (.H, "h"),
+]
+
+priv fn unit_suffix(u: Unit) -> str {
+    for entry in UNIT_SUFFIXES { if entry.0 == u { return entry.1.clone() } }
+    ""
+}
+
+priv fn unit_from_suffix(suffix: str) -> Option<Unit> {
+    for entry in UNIT_SUFFIXES { if entry.1 == suffix { return .Some(entry.0) } }
+    .None
+}
+
+pub fn Dimension.name(d: Dimension) -> str {
+    match d {
+        .Plain => "a plain number"
+        .Share => "a share (%)"
+        .Factor => "a factor (x)"
+        .Time => "a time (ms, s, min, h)"
+    }
+}
+
+/// A reduced fraction. The sign stands apart, so zero is never negative.
+@derive(Copy, Eq, Hash)
+pub struct Ratio {
+    pub neg: bool
+    pub num: uint.U128
+    pub den: uint.U128
+}
+
+/// The largest numerator or denominator a fraction holds. A sum past it is an error in the content
+/// rather than a rounded number.
+priv const RATIO_BITS: u64 = 127
+
+priv fn gcd(a: uint.U128, b: uint.U128) -> uint.U128 {
+    let x = a
+    let y = b
+    while !y.is_zero() {
+        // Nearly every literal fits one word, where the remainder is one instruction.
+        if x.high_u64() == 0 && y.high_u64() == 0 {
+            let p = x.low_u64()
+            let q = y.low_u64()
+            while q != 0 {
+                let r = p % q
+                p = q
+                q = r
+            }
+            return uint.U128.from_u64(p)
+        }
+        let r = rem(x, y)
+        x = y
+        y = r
+    }
+    x
+}
+
+priv fn div(a: uint.U128, b: uint.U128) -> uint.U128 { div_rem(a, b).0 }
+
+priv fn rem(a: uint.U128, b: uint.U128) -> uint.U128 { div_rem(a, b).1 }
+
+/// No denominator is ever zero, so a division by zero here is a bug in qmc.
+priv fn div_rem(a: uint.U128, b: uint.U128) -> (uint.U128, uint.U128) {
+    if a.high_u64() == 0 && b.high_u64() == 0 {
+        let q = a.low_u64() / b.low_u64()
+        return (uint.U128.from_u64(q), uint.U128.from_u64(a.low_u64() % b.low_u64()))
+    }
+    try { a.div_rem(b)? } catch {
+        std.DivByZero { .. } => {
+            assert !b.is_zero()
+            (uint.U128.ZERO, uint.U128.ZERO)
+        }
+    }
+}
+
+priv fn mul_within(a: uint.U128, b: uint.U128) -> uint.U128 fails { std.Overflow } {
+    let product = a.checked_mul(b)?
+    if product.bit_len() > RATIO_BITS { fail std.Overflow {} }
+    product
+}
+
+pub fn Ratio.new(neg: bool, num: uint.U128, den: uint.U128) -> Ratio {
+    assert !den.is_zero()
+    let g = gcd(num, den)
+    Ratio { neg: neg && !num.is_zero(), num: div(num, g), den: div(den, g) }
+}
+
+pub fn Ratio.int(n: u64) -> Ratio {
+    Ratio { neg: false, num: uint.U128.from_u64(n), den: uint.U128.ONE }
+}
+
+pub fn Ratio.is_int(r: Ratio) -> bool { r.den.is_one() }
+
+/// The shortest decimal that is exactly this value, or `.None` when it repeats (1/3).
+pub fn Ratio.decimal(r: Ratio) -> Option<str> {
+    let den = r.den
+    for factor in [2u64, 5] {
+        let by = uint.U128.from_u64(factor)
+        while !den.is_one() {
+            let (q, left) = div_rem(den, by)
+            if !left.is_zero() { break }
+            den = q
+        }
+    }
+    if !den.is_one() { return .None }
+    let out = if r.neg { "-" } else { "" }
+    let (whole, rest) = div_rem(r.num, r.den)
+    out.push("$whole")
+    if rest.is_zero() { return .Some(move out) }
+    out.push(".")
+    while !rest.is_zero() {
+        let (digit, left) = div_rem(rest.wrapping_mul_u64(10), r.den)
+        out.push_u64(digit.low_u64())
+        rest = left
+    }
+    .Some(move out)
+}
+
+/// The exact sum, or `.None` when it does not fit. Adds over the least common denominator, so
+/// decimals of any length add without growing the denominator.
+pub fn Ratio.checked_add(a: Ratio, b: Ratio) -> Option<Ratio> {
+    try {
+        let g = gcd(a.den, b.den)
+        let x = mul_within(a.num, div(b.den, g))?
+        let y = mul_within(b.num, div(a.den, g))?
+        let den = mul_within(div(a.den, g), b.den)?
+        let (neg, num) = if a.neg == b.neg {
+            (a.neg, x.checked_add(y)?)
+        } else if x.ge(y) {
+            (a.neg, x.wrapping_sub(y))
+        } else {
+            (b.neg, y.wrapping_sub(x))
+        }
+        if num.bit_len() > RATIO_BITS { .None } else { .Some(Ratio.new(neg, num, den)) }
+    } catch {
+        std.Overflow { .. } => .None
+    }
+}
+
+/// The product. A literal has at most 30 digits and a unit's scale at most four, so the product
+/// always fits; anything else is a bug in qmc, which must stop instead of writing a wrong number.
+pub fn Ratio.mul(a: Ratio, b: Ratio) -> Ratio {
+    let product: Option<Ratio> = try {
+        .Some(Ratio.new(a.neg != b.neg, mul_within(a.num, b.num)?, mul_within(a.den, b.den)?))
+    } catch {
+        std.Overflow { .. } => .None
+    }
+    let .Some(exact) = product else {
+        assert product is .Some(_)
+        return a
+    }
+    exact
+}
+
+pub fn Ratio.div(a: Ratio, b: Ratio) -> Ratio {
+    a.mul(Ratio { neg: b.neg, num: b.den, den: b.num })
+}
+
+/// Compares two fractions that are not negative by their continued fractions, so two long literals
+/// compare without multiplying.
+priv fn cmp_magnitude(x: Ratio, y: Ratio) -> Ordering {
+    loop (a: uint.U128 = x.num, b: uint.U128 = x.den, c: uint.U128 = y.num, d: uint.U128 = y.den) {
+        let (q1, r1) = div_rem(a, b)
+        let (q2, r2) = div_rem(c, d)
+        if q1 != q2 { break q1.cmp(q2) }
+        if r1.is_zero() || r2.is_zero() { break r1.cmp(r2) }
+        // r1/b against r2/d orders the same way as d/r2 against b/r1.
+        continue(d, r2, b, r1)
+    }
+}
+
+impl std.Ord for Ratio {
+    fn cmp(a: Ratio, b: Ratio) -> Ordering {
+        if a.neg != b.neg { return if a.neg { .Less } else { .Greater } }
+        if a.neg { cmp_magnitude(b, a) } else { cmp_magnitude(a, b) }
+    }
+
+    fn unordered(_r: Ratio) -> bool { false }
+}
+
+impl std.Show for Ratio {
+    fn show(r: Ratio, mut out: str) {
+        match r.decimal() {
+            .Some(text) => out.push(text)
+            .None => out.push("${if r.neg { "-" } else { "" }}${r.num}/${r.den}")
+        }
+    }
+}
+
+/// A literal as written: its value in its own unit, and the unit.
+@derive(Copy, Eq, Hash)
+pub struct Number { pub value: Ratio, pub unit: Unit }
+
+/// Why a token is not a number.
+pub struct BadNumber { pub why: str }
+
+pub fn Number.int(n: u64, unit: Unit) -> Number { Number { value: Ratio.int(n), unit } }
+
+pub fn Number.parse(token: str) -> Number fails { BadNumber } {
+    let clean = token.replace("_", "")
+    let bytes: [u8] = clean
+    let split: u64 = 0
+    while split < bytes.len() {
+        let c = bytes[split]
+        let sign = split == 0 && (c == '-' || c == '+')
+        if !(std.text.is_ascii_digit(c) || c == '.' || sign) { break }
+        split += 1
+    }
+    let suffix: view str = clean[split..]
+    let .Some(unit) = unit_from_suffix(suffix) else {
+        fail BadNumber { why: "unknown unit `$suffix`" }
+    }
+    let start: u64 = if split > 0 && (bytes[0] == '-' || bytes[0] == '+') { 1 } else { 0 }
+    let digits: view str = clean[start..split]
+    let dot = digits.find(".") ?? digits.len()
+    let whole: view str = digits[..dot]
+    let has_dot = dot < digits.len()
+    let frac: view str = if has_dot { digits[dot + 1..] } else { "" }
+    if whole.is_empty() || frac.contains(".") || (has_dot && frac.is_empty()) {
+        fail BadNumber { why: "expected digits like 12 or 1.5" }
+    }
+    if whole.len() + frac.len() > 30 { fail BadNumber { why: "too many digits" } }
+    let num = uint.U128.ZERO
+    for part in [whole, frac] {
+        for c in part.chars() {
+            num = num.carrying_mul_u64(10, (c - '0').to_u64()).0
+        }
+    }
+    let den = uint.U128.ONE
+    for _ in 0..frac.len() { den = den.wrapping_mul_u64(10) }
+    Number { value: Ratio.new(start == 1 && bytes[0] == '-', num, den), unit }
+}
+
+/// The value in its dimension's base unit: `44%` is 11/25 and `2ms` is 1/500 s.
+pub fn Number.base(n: Number) -> Ratio {
+    if n.unit == .None { n.value } else { n.value.mul(unit_scale(n.unit)) }
+}
+
+/// The value in `unit`, which must share this number's dimension.
+pub fn Number.in_unit(n: Number, unit: Unit) -> Ratio {
+    n.base().div(unit_scale(unit))
+}
+
+impl std.Show for Number {
+    fn show(n: Number, mut out: str) {
+        n.value.show(mut out)
+        out.push(unit_suffix(n.unit))
+    }
+}
+
+/// The difference, for two values whose exact difference is known to fit.
+pub fn Ratio.minus(a: Ratio, b: Ratio) -> Ratio {
+    let difference = a.checked_add(Ratio { neg: !b.neg && !b.num.is_zero(), ..b })
+    assert difference.is_some()
+    difference ?? a
+}

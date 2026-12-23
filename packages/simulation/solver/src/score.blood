@@ -1,0 +1,129 @@
+//! How well each request kind does, and what it earns.
+namespace solver
+
+
+/// One way Users reach the Design: from a region, into a source Node, with extra latency.
+@derive(Copy)
+pub struct Route {
+    pub region_index: u64
+    pub source: u64
+    pub share: f64
+    pub extra_ms: f64
+}
+
+/// What one route's requests meet: `raw` at the source, and `outcome` as its Users see it.
+@derive(Copy)
+pub struct Answer {
+    pub route: Route
+    pub outcome: Outcome
+    pub raw: Outcome
+}
+
+/// The async work each kind queues, and how much of it finishes in time.
+pub struct Completions {
+    pub enqueued: [f64; 17] = [0.0; 17]
+    pub scored: [f64; 17] = [0.0; 17]
+    /// The seconds a task waits at each queue Node.
+    pub waits: Vec<f64> = []
+}
+
+@derive(Copy)
+pub struct Score {
+    pub result: Outcome
+    pub finish: f64
+    pub apdex: f64
+    pub completion: Option<f64>
+    pub earned: f64
+}
+
+@inline
+pub fn attempts_allowed(node: Node) -> f64 { if node.dlq { node.attempts } else { FOREVER_ATTEMPTS } }
+
+pub fn Completions.count(mut c: Completions, t: Tree, mut k: Work) {
+    c.enqueued = [0.0; 17]
+    c.scored = [0.0; 17]
+    refill(mut c.waits, t.board.nodes.len(), 0.0)
+    for slot in 0..t.board.nodes.len() {
+        let node = t.board.nodes[slot]
+        if node.type_code == solver.component.QUEUE {
+            let drained = t.pass.drained[slot]
+            let wait: f64 = if node.depth <= 0.0 { 0.0 } else if drained > 0.0 { node.depth / drained } else { std.f64.INFINITY }
+            c.waits[slot] = wait
+            if !node.down && t.pass.task_order[slot].sum(t.pass.tasks[slot]) > 0.0 {
+                let tasks = t.pass.tasks[slot]
+                let done = finished_task(t.downstream(mut k, slot, solver.kind.TASK, 0.0), wait, attempts_allowed(node))
+                for kind in 0..NR {
+                    if PROFILE_COMPLETION[kind] > 0.0 && tasks[kind] > 0.0 {
+                        c.enqueued[kind] += tasks[kind]
+                        c.scored[kind] += tasks[kind] * done.success * done.apdex(PROFILE_COMPLETION[kind])
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One task from its queue to its last attempt.
+fn finished_task(worker: Outcome, wait: f64, allowed: f64) -> Outcome {
+    if !wait.is_finite() || worker.lost[solver.fault.STRANDED] >= 1.0 { return failed(solver.fault.STRANDED) }
+    let failure = (1.0 - worker.success - worker.lost[solver.fault.DROPPED]).max(0.0).min(1.0)
+    let lost = task_lost(failure, allowed)
+    let out = worker
+    out.lost = [0.0; 13]
+    out.success = 1.0 - lost
+    out.fixed_ms = worker.fixed_ms + (wait + (task_attempts(failure, allowed) - 1.0) * TASK_RETRY_SECONDS) * MS_PER_SECOND
+    out.lost[solver.fault.UPSTREAM] = lost
+    out
+}
+
+@inline
+pub fn user_hop_ms(game: Game, ms: f64, kind: u64) -> f64 {
+    if kind == solver.kind.PAGE && game.has(solver.research.HTTP2) { ms * (1.0 - HTTP2_CUT) } else { ms }
+}
+
+/// Scores `kind` at `rate`. The answer of each route goes to `answers`.
+pub fn score_kind(t: Tree, mut k: Work, routes: [Route], done: Completions, kind: u64, rate: f64, mut answers: Vec<Answer>) -> Score {
+    let game = t.board.game
+    let regressed_ms: f64 = if game.incident == Incident.LatencyRegression { LATENCY_REGRESSION_MS } else { 0.0 }
+    answers.clear()
+    let total: f64 = 0.0
+    let extra_ms: f64 = 0.0
+    for route in routes {
+        extra_ms = user_hop_ms(game, route.extra_ms, kind) + regressed_ms
+        let raw = if route.source == NOTHING { failed(solver.fault.STRANDED) } else { t.outcome(mut k, route.source, kind) }
+        answers.push(Answer { route, outcome: raw.after(extra_ms), raw })
+        total += route.share
+    }
+    let result = failed(solver.fault.STRANDED)
+    if answers.len() == 1 && extra_ms == 0.0 {
+        result = answers[0].outcome
+    } else if total > 0.0 {
+        let blend = Blend { total }
+        for answer in answers { blend.add(answer.outcome, answer.route.share) }
+        result = blend.finish()
+    }
+    let completion: Option<f64> = .None
+    let finish: f64 = 1.0
+    if done.enqueued[kind] > 0.0 {
+        let completed = done.scored[kind] / done.enqueued[kind]
+        let async_share: f64 = if result.success <= 0.0 { 0.0 } else { (done.enqueued[kind] / (rate * result.success)).min(1.0) }
+        completion = .Some(completed)
+        finish = 1.0 - async_share + async_share * completed
+    }
+    let apdex = result.apdex(PROFILE_APDEX[kind]) * finish
+    let deadline = VENTURE_DEADLINE[at_most(game.venture, VENTURE_DEADLINE.len() - 1)]
+    let in_time = deadline < 0.0 || result.mean() <= deadline
+    let earned = rate * result.success * apdex * KIND_VALUE[kind] * result.value * game.value[kind] * (if in_time { 1.0 } else { 0.0 })
+    Score { result, finish, apdex, completion, earned }
+}
+
+/// The revenue per second, without the rest of the Ledger.
+pub fn revenue_of(t: Tree, mut k: Work, routes: [Route], mut done: Completions, mut answers: Vec<Answer>) -> f64 {
+    done.count(t, mut k)
+    let revenue: f64 = 0.0
+    for kind in 0..NR {
+        let rate = t.board.demand[kind]
+        if rate > 0.0 && PROFILE_SCORED[kind] { revenue += score_kind(t, mut k, routes, done, kind, rate, mut answers).earned }
+    }
+    revenue + t.board.game.subscriptions
+}

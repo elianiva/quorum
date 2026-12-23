@@ -1,0 +1,154 @@
+/// Passes that change the joined catalog: content names become export names, Eras become their
+/// index, and `(text …)` prose becomes the finished string.
+namespace qmc
+
+/// Rewrites every reference to a def into the SCREAM_CASE name the generated module exports, so
+/// content can write `db-engines` and the TypeScript still reads `DB_ENGINES`.
+pub fn rewrite(mut catalog: Catalog) {
+    let names: Map<str, str> = Map.new()
+    // A typed export or an `:ids` array has no content name of its own; its kebab spelling is
+    // that name, so `(ref incidents split-brain duration)` reads `INCIDENTS`.
+    for entry in TYPED_EXPORTS { for name in entry.1.split(" ") { add_kebab(mut names, name) } }
+    for def in catalog.defs { if def.ids is .Some(ids) { add_kebab(mut names, ids) } }
+    for def in catalog.defs { names.insert(def.name.text.clone(), def.export.clone()) }
+    for def in mut catalog.defs { rename_datum(mut def.value, names) }
+    for id in mut catalog.ids { rename(mut id.values, names) }
+    for component in mut catalog.components {
+        rename_value(mut component.name.value, names)
+        rename_value(mut component.product.value, names)
+        rename_value(mut component.blurb.value, names)
+        rename_value(mut component.latency.value, names)
+    }
+    for research in mut catalog.research {
+        rename_value(mut research.name.value, names)
+        rename_value(mut research.blurb.value, names)
+        if research.shape.is_none() { continue }
+        let shape = std.mem.replace(mut research.shape, .None)
+        if move shape is .Some(shape) {
+            for field in mut shape.fields { rename_value(mut field.value.value, names) }
+            research.shape = .Some(move shape)
+        }
+    }
+    for era in mut catalog.eras {
+        rename_value(mut era.name.value, names)
+        rename_value(mut era.question.value, names)
+        rename_value(mut era.arrivals.value, names)
+    }
+    for incident in mut catalog.incidents {
+        rename_value(mut incident.name.value, names)
+        rename_value(mut incident.cause.value, names)
+        rename_value(mut incident.prevention.value, names)
+        let surge = std.mem.replace(mut incident.surge, .None)
+        if move surge is .Some(surge) {
+            rename_value(mut surge.by.value, names)
+            incident.surge = .Some(move surge)
+        }
+    }
+    for gate in mut catalog.gates {
+        if gate.what is .Table(name) { gate.what = .Table(as_constant(name)) }
+        for value in mut gate.open.values { rename_datum(mut value, names) }
+    }
+    for state in mut catalog.states {
+        for field in mut state.fields {
+            rename_datum(mut field.default, names)
+            if field.values_name is .Some(name) { field.values_name = .Some(as_constant(name)) }
+            if field.label is .Some(.Table(name)) { field.label = .Some(.Table(as_constant(name))) }
+        }
+    }
+}
+
+priv fn as_constant(name: Name) -> Name { Name { text: constant(name.text), span: name.span } }
+
+/// Lets content name an all-caps export in kebab case.
+priv fn add_kebab(mut names: Map<str, str>, export: str) {
+    let bytes: [u8] = export
+    if !bytes.all({ c => std.text.is_ascii_upper(c) || std.text.is_ascii_digit(c) || c == '_' }) { return }
+    names.insert(std.text.ascii_lower_str(export).replace_ascii_byte('_', '-'), export.clone())
+}
+
+priv fn rename(mut name: Name, names: Map<str, str>) {
+    if names.get_view_str(name.text) is .Some(export) { name.text = export.to_owned() }
+}
+
+priv fn rename_value(mut value: Value, names: Map<str, str>) {
+    match value {
+        .Const(name) => {
+            if names.get_view_str(name.text) is .Some(export) {
+                value = .Const(Name { text: export.to_owned(), span: name.span })
+            }
+        }
+        .Ref(path) if !path.is_empty() => {
+            if names.get_view_str(path[0].text) is .Some(export) {
+                let renamed = path.clone()
+                renamed[0].text = export.to_owned()
+                value = .Ref(move renamed)
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn rename_datum(mut value: Datum, names: Map<str, str>) {
+    value.edit { mut d =>
+        match d.kind {
+            .Ref(name) => {
+                if names.get_view_str(name.text) is .Some(export) {
+                    d.kind = .Ref(Name { text: export.to_owned(), span: name.span })
+                }
+            }
+            .Member(name, path) => {
+                if names.get_view_str(name.text) is .Some(export) {
+                    d.kind = .Member(Name { text: export.to_owned(), span: name.span }, path.clone())
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Replaces `(era NAME)` values with their index. The check pass reports an unknown Era before
+/// this runs.
+pub fn resolve_eras(mut catalog: Catalog) {
+    let eras: Map<str, u64> = Map.new()
+    for i in 0..catalog.eras.len() { eras.insert(catalog.eras[i].id.text.clone(), i) }
+    for def in mut catalog.defs { resolve_datum_eras(mut def.value, eras) }
+    for state in mut catalog.states {
+        for field in mut state.fields { resolve_datum_eras(mut field.default, eras) }
+    }
+}
+
+priv fn resolve_datum_eras(mut value: Datum, eras: Map<str, u64>) {
+    value.edit { mut d =>
+        if d.kind is .Era(name) && eras.lookup_str(name.text) is .Some(index) { d.kind = .Num(Ratio.int(index)) }
+    }
+}
+
+/// Replaces every `(text …)` with its finished string. A hole that reads nothing, or reads a value
+/// that is not a number or a string, is an error.
+pub fn render_texts(mut catalog: Catalog, mut sink: Sink) {
+    let rendered: Vec<str> = []
+    let values = Values.new(catalog)
+    for def in catalog.defs {
+        def.value.visit { d =>
+            if !(d.kind is .Text(_)) { return }
+            let text = ""
+            try { if values.datum(d)? is .Str(finished) { text = finished.clone() } } catch {
+                NoValue { why } => {
+                    sink.push(Diagnostic.error("bad-hole", d.span, why.clone()).label("in this text"))
+                }
+            }
+            rendered.push(move text)
+        }
+    }
+    // `edit` reaches the texts in the same order as `visit`, because no text holds another.
+    let next: u64 = 0
+    for def in mut catalog.defs {
+        def.value.edit { mut d =>
+            if d.kind is .Text(_) {
+                d.kind = .Str(rendered[next].clone())
+                d.parts = []
+                next += 1
+            }
+        }
+    }
+}

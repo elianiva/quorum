@@ -1,7 +1,7 @@
 // Plays the real `raise`, `decline` and `step` from Era 1 up to the Era before the IPO, and checks
-// every run against the `played` model of verification/era_round.spock. The test moves the user
-// count above or below the Era's `raiseAt` itself, standing in for growth and churn; the Milestone
-// offer, the guards and the move to the next Era are the code's.
+// every run against packages/verification/era_round.blood. The test moves the user count above or
+// below the Era's `raiseAt` itself, standing in for growth and churn; the Milestone offer, the
+// guards and the move to the next Era are the code's.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import { canRaise, decline, raise } from '../src/actions.ts'
@@ -12,7 +12,7 @@ import { nextRandom } from '../src/random.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { setAutopilot } from '../src/work.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
 const FIRST_STAGE = 1
 
@@ -69,7 +69,7 @@ test('funding rounds are offered and answered as the era_round model says', () =
       seen.add(String(line.state?.['round']))
       if (line.action) seen.add(String(line.args?.[0]))
     }
-    expect(traceRefusal('era_round.spock', 'played', lines)).toBeNull()
+    expect(traceRefusal('era_round', lines)).toBeNull()
   }
   expect([...seen].sort()).toEqual(['Declined', 'Offered', 'Raised', 'Waiting'])
   expect(furthest).toBe(PRE_IPO_STAGE - FIRST_STAGE)

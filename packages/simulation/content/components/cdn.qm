@@ -44,9 +44,9 @@
 (def esi-page-hit 0.2)
 
 (table cache-keys
-  :key         id
-  :export-rust
-  :ids         cache-key-ids
+  :key           id
+  :export-solver
+  :ids           cache-key-ids
   [id     name                       hit  leak]
   [full   "Path, query and cookies"    1     0]
   [query  "Path and query"           1.1     1]

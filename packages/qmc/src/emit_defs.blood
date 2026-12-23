@@ -1,0 +1,155 @@
+/// Writes the defs of one content file as a generated module.
+namespace qmc
+
+/// Calls `f` with every value name a datum reads, in the order they are written.
+pub fn Datum.each_read(d: Datum, f: Name -> ()) {
+    d.visit { part => if part.reads() is .Some(name) { f(name) } }
+}
+
+/// Defs in dependency order, with the catalog order as the tie-break. A def may read one that is
+/// declared after it, but a constant must be initialized before it is read.
+priv fn ordered(catalog: Catalog, defs: Vec<u64>) -> Vec<u64> {
+    let index: Map<str, u64> = Map.new()
+    for at in 0..defs.len() { index.insert(catalog.defs[defs[at]].export.clone(), at) }
+    let users: Vec<Vec<u64>> = [[] for _ in 0..defs.len()]
+    let left = Vec.filled(defs.len(), 0u64)
+    for at in 0..defs.len() {
+        let seen: Vec<u64> = []
+        catalog.defs[defs[at]].value.each_read { name =>
+            if index.lookup_str(name.text) is .Some(dep) && dep != at && !seen.contains(dep) {
+                seen.push(dep)
+                users[dep].push(at)
+                left[at] += 1
+            }
+        }
+    }
+    let ready: std.BTreeSet<u64> = std.BTreeSet.new()
+    for at in 0..defs.len() { if left[at] == 0 { let _ = ready.insert(at) } }
+    let done = Vec.filled(defs.len(), false)
+    let out: Vec<u64> = []
+    while ready.pop_first() is .Some(at) {
+        done[at] = true
+        out.push(defs[at])
+        for user in users[at] {
+            left[user] -= 1
+            if left[user] == 0 { let _ = ready.insert(user) }
+        }
+    }
+    // A cycle has no such order. The check pass refuses one, so this only keeps every def.
+    for at in 0..defs.len() { if !done[at] { out.push(defs[at]) } }
+    out
+}
+
+/// One generated def, with its doc, annotation, value, and optional id array.
+priv fn push_def(mut out: str, scope: Scope, def: Def, mut needs: Vec<Need>) {
+    def.value.each_read { name => scope.need_value(name.text, def.module, mut needs) }
+    for ty in [def.ty.clone(), def.satisfies.clone()] {
+        for used in type_names(ty ?? "") { scope.need_type(used, def.module, mut needs) }
+    }
+    if def.doc is .Some(doc) { push_doc(mut out, doc) }
+    let head = "export const ${def.export}"
+    if def.ty is .Some(ty) { head.push(": $ty") }
+    head.push(" = ")
+    out.push(head)
+    push_ts(mut out, def.value, 0, head.len())
+    if def.as_const { out.push(" as const") }
+    if def.satisfies is .Some(ty) { out.push(" satisfies $ty") }
+    out.push("\n")
+    let .Some(ids) = def.ids else { return }
+    let keys: Vec<str> = if def.value.kind is .Record { texts(def.value.keys()) } else { [] }
+    out.push("export const $ids = [${ts_list(keys)}] as const\n")
+    if def.id_type is .Some(id_type) {
+        out.push("export const $id_type = Schema.Literals($ids)\nexport type $id_type = typeof $id_type.Type\n")
+        add_need(mut needs, Need { from: "effect", name: "Schema", ty: false })
+    }
+}
+
+priv fn push_doc(mut out: str, doc: str) {
+    if !doc.contains("\n") {
+        out.push("/** $doc */\n")
+        return
+    }
+    out.push("/**\n")
+    for line in doc.lines() { out.push("${" * $line".trim_end()}\n") }
+    out.push(" */\n")
+}
+
+/// Every value name the typed forms read. Those defs must come before the typed body in their
+/// generated module, while a def that reads a typed export must come after it.
+pub fn typed_reads(catalog: Catalog) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for c in catalog.components {
+        add_read(mut out, c.name.value)
+        add_read(mut out, c.product.value)
+        add_read(mut out, c.blurb.value)
+        add_read(mut out, c.latency.value)
+    }
+    for r in catalog.research {
+        add_read(mut out, r.name.value)
+        add_read(mut out, r.blurb.value)
+        if r.shape is .Some(shape) { for field in shape.fields { add_read(mut out, field.value.value) } }
+    }
+    for era in catalog.eras {
+        add_read(mut out, era.name.value)
+        add_read(mut out, era.question.value)
+        add_read(mut out, era.arrivals.value)
+    }
+    for i in catalog.incidents {
+        add_read(mut out, i.name.value)
+        add_read(mut out, i.cause.value)
+        add_read(mut out, i.prevention.value)
+        if i.surge is .Some(surge) { add_read(mut out, surge.by.value) }
+    }
+    for gate in catalog.gates {
+        for value in gate.open.values { value.each_read { name => let _ = out.insert(name.text.clone()) } }
+    }
+    for state in catalog.states {
+        for field in state.fields { field.default.each_read { name => let _ = out.insert(name.text.clone()) } }
+    }
+    out
+}
+
+/// The name a value reads, when it reads one.
+pub fn Value.reads(value: Value) -> Option<view Name> {
+    match value {
+        .Const(name) => .Some(name)
+        .Ref(path) if !path.is_empty() => .Some(path[0])
+        _ => .None
+    }
+}
+
+priv fn add_read(mut out: Set<str>, value: Value) {
+    if value.reads() is .Some(name) { let _ = out.insert(name.text.clone()) }
+}
+
+/// The defs of a generated module, split into the ones its typed body reads, which must come
+/// before that body, and the rest.
+pub struct DefBlocks { pub needs: Vec<Need> = [], pub early: str = "", pub late: str = "" }
+
+pub fn def_blocks(catalog: Catalog, scope: Scope, typed_reads: Set<str>, module: str) -> DefBlocks {
+    let local: Vec<u64> = []
+    for i in 0..catalog.defs.len() { if catalog.defs[i].module == module { local.push(i) } }
+    let defs = ordered(catalog, local)
+    // A def the typed body reads may itself read another local def, so that one comes early too.
+    // Readers come after what they read, so one pass from the end finds them all.
+    let early: Set<str> = Set.new()
+    for i in 0..defs.len() {
+        let def = catalog.defs[defs[defs.len() - 1 - i]]
+        if typed_reads.contains(def.export) || early.contains(def.export) {
+            let _ = early.insert(def.export.clone())
+            def.value.each_read { name => let _ = early.insert(name.text.clone()) }
+        }
+    }
+    let blocks = DefBlocks {}
+    for i in defs {
+        let def = catalog.defs[i]
+        let block = ""
+        push_def(mut block, scope, def, mut blocks.needs)
+        let is_early = early.contains(def.export)
+        let first = if is_early { blocks.early.is_empty() } else { blocks.late.is_empty() }
+        // A blank line sets a block apart, unless it is a one-line def at the start.
+        let gap = if !first || block.count("\n") > 1 { "\n" } else { "" }
+        if is_early { blocks.early.push("$gap$block") } else { blocks.late.push("$gap$block") }
+    }
+    blocks
+}

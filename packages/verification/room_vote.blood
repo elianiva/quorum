@@ -1,0 +1,237 @@
+// A Room's vote (packages/simulation/src/vote-machine.ts: `RoomVote = Idle | Open { vote }` with
+// `Opened`, `Balloted` and `Closed`; the machine keeps Open on Balloted and has no handler for a
+// second Opened) as its callers move it. apps/backend/src/contexts/room/room.ts `startVote` sends
+// Opened and refuses while a vote is open; `ballot` sends Balloted while the vote does not pass,
+// and Closed when it passes, when it is an exit, when the deadline has gone and when `raise` or
+// `decline` refuses; `leave` sets the vote to Idle when the last seat goes; `advance` sends Closed
+// when `game.time` reaches `closesAt`. room-object.ts routes `startVote` and `ballot` and gates
+// them with `openVoteOf` and the open vote's id. apps/web/src/game/update/room.ts projects the
+// wire `Vote | null` into `RoomVote` (`roomVoteOf`); like the wire, that is outside this model.
+// `phase` and `seats` are the Room lifecycle's, so "only a Live Room with a seat opens a vote"
+// means something; the exit's Room end (`stepLifecycle` Ended, then `handOver`) is
+// RoomLifecycle's, and this model stops at Closed. `votePasses` and the Game's answer are outside
+// the model: `pass` and `failed_answer` are the two ways a passing fund or decline vote ends.
+// `leave` closes the vote when the last seat goes, so an Idle Room never carries an Open vote;
+// `seats` stops at one, so every leave is the last seat. A leave that keeps a seat drops that
+// seat's ballot through Balloted, which this one-seat model does not need.
+namespace models.room_vote
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// `startVote` refuses while a vote is open. Off, a second Opened reaches the machine, which
+    /// ignores it, and `second_open_refused` breaks.
+    pub refuses_second_open: bool = true
+    /// `leave` sets the vote to Idle when the last seat goes. Off keeps it Open, so
+    /// `no_open_vote_when_idle` breaks.
+    pub closes_on_leave: bool = true
+    /// The bound of the finite check. Every action's own guard already keeps `opens`
+    /// and `ballots` at 2 or less, so it cuts nothing.
+    pub bounded: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase {
+    Idle
+    Live
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Vote {
+    Idle
+    Open
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Kind {
+    Fund
+    Exit
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Close {
+    Pass
+    Exit
+    Failed
+    Lapse
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub phase: Phase = .Idle
+    pub seats: u8 = 0
+    pub vote: Vote = .Idle
+    pub kind: Option<Kind> = .None
+    pub opens: u8 = 0
+    pub ballots: u8 = 0
+    pub last_close: Option<Close> = .None
+}
+
+/// Whether the finite check explores `s`.
+pub fn bounded(s: State) -> bool { s.opens <= 2 && s.ballots <= 2 }
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Join
+    Leave
+    Ballot
+    Pass
+    Exit
+    FailedAnswer
+    Lapse
+    Open(Kind)
+}
+
+priv fn is_exit(k: Option<Kind>) -> bool { k is .Some(.Exit) }
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) {
+        out.push(State {})
+    }
+
+    fn actions(m: Self, s: State, mut out: Vec<Act>) {
+        if m.bounded && !bounded(s) { return }
+        out.push(.Join)
+        out.push(.Leave)
+        out.push(.Ballot)
+        out.push(.Pass)
+        out.push(.Exit)
+        out.push(.FailedAnswer)
+        out.push(.Lapse)
+        out.push(.Open(.Fund))
+        out.push(.Open(.Exit))
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // room.ts `join` and `watching`: a seat joins and the Room is Live.
+            .Join => {
+                if !(s.phase == .Idle && s.seats == 0) { return .None }
+                .Some(State { phase: .Live, seats: 1, ..s })
+            }
+            // room.ts `leave`: the last seat goes, the Room turns Idle, and the vote goes with it.
+            .Leave => {
+                if s.seats != 1 { return .None }
+                let vote: Vote = if m.closes_on_leave { .Idle } else { s.vote }
+                let kind: Option<Kind> = if m.closes_on_leave { .None } else { s.kind }
+                .Some(State { seats: 0, phase: .Idle, vote, kind, ..s })
+            }
+            // room.ts `startVote`, then the machine's Opened: only a Live Room with a seat starts
+            // one, and only when no vote is open. A second Opened is ignored by the machine.
+            .Open(k) => {
+                if !(s.phase == .Live && s.seats > 0 && s.opens < 2) { return .None }
+                if m.refuses_second_open && s.vote != .Idle { return .None }
+                let idle = s.vote == .Idle
+                let vote: Vote = if idle { .Open } else { s.vote }
+                let kind: Option<Kind> = if idle { .Some(k) } else { s.kind }
+                let last_close: Option<Close> = if idle { .None } else { s.last_close }
+                .Some(State { opens: s.opens + 1, vote, kind, last_close, ..s })
+            }
+            // room.ts `ballot`: a ballot that does not pass is Balloted, and the vote stays open.
+            .Ballot => {
+                if !(s.vote == .Open && s.seats > 0 && s.ballots < 2) { return .None }
+                .Some(State { ballots: s.ballots + 1, ..s })
+            }
+            // room.ts `ballot`: the fund or decline vote passes and its answer lands.
+            .Pass => {
+                if !(s.vote == .Open && s.seats > 0 && !is_exit(s.kind) && s.ballots < 2) { return .None }
+                .Some(State { ballots: s.ballots + 1, vote: .Idle, last_close: .Some(.Pass), ..s })
+            }
+            // room.ts `ballot`: the exit vote passes, so Closed (the Room then ends through
+            // RoomLifecycle).
+            .Exit => {
+                if !(s.vote == .Open && s.seats > 0 && is_exit(s.kind) && s.ballots < 2) { return .None }
+                .Some(State { ballots: s.ballots + 1, vote: .Idle, last_close: .Some(.Exit), ..s })
+            }
+            // room.ts `ballot`: the vote passes but `raise` or `decline` refuses, so it closes
+            // without an answer.
+            .FailedAnswer => {
+                if !(s.vote == .Open && s.seats > 0 && !is_exit(s.kind) && s.ballots < 2) { return .None }
+                .Some(State { ballots: s.ballots + 1, vote: .Idle, last_close: .Some(.Failed), ..s })
+            }
+            // room.ts `advance`, and `ballot` when the deadline has gone: Closed.
+            .Lapse => {
+                if !(s.vote == .Open && s.phase == .Live) { return .None }
+                .Some(State { vote: .Idle, last_close: .Some(.Lapse), ..s })
+            }
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // An Open vote always carries its Vote.
+        models.breaks(mut broken, s.vote == .Idle || s.kind is .Some(_), "open_has_vote")
+        // An Idle Room carries no Open vote.
+        models.breaks(mut broken, s.phase != .Idle || s.vote == .Idle, "no_open_vote_when_idle")
+        // The range of the field: `seats: 0..=1`.
+        models.breaks(mut broken, s.seats <= 1, "State.seats")
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {
+    fn step_check(_m: Self, s: State, _a: Act, next: State, mut broken: Vec<str>) {
+        // Only a Live Room with a seat opens a vote.
+        if next.opens > s.opens && !(s.phase == .Live && s.seats > 0) { broken.push("open_needs_live_seat") }
+        // A second open is refused: no Opened reaches the machine while a vote is open.
+        if next.opens > s.opens && s.vote != .Idle { broken.push("second_open_refused") }
+        // Only an Open vote accepts a ballot.
+        if next.ballots > s.ballots && s.vote != .Open { broken.push("ballot_needs_open") }
+        // A passing ballot closes the vote.
+        if next.last_close is .Some(.Pass) && next.vote != .Idle { broken.push("pass_closes") }
+        // A passing exit closes the vote.
+        if next.last_close is .Some(.Exit) && next.vote != .Idle { broken.push("exit_closes") }
+        // A lapse closes the vote.
+        if next.last_close is .Some(.Lapse) && next.vote != .Idle { broken.push("lapse_closes") }
+        // A refused raise or decline closes the vote.
+        if next.last_close is .Some(.Failed) && next.vote != .Idle { broken.push("failed_answer_closes") }
+    }
+}
+
+priv fn kind_name(k: Kind) -> str {
+    match k {
+        .Fund => "Fund"
+        .Exit => "Exit"
+    }
+}
+
+priv fn close_name(c: Close) -> str {
+    match c {
+        .Pass => "Pass"
+        .Exit => "Exit"
+        .Failed => "Failed"
+        .Lapse => "Lapse"
+    }
+}
+
+/// apps/backend/src/contexts/room/room-vote.test.ts logs each accepted call; `open` without its kind.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Join => .{ name: "join" }
+            .Leave => .{ name: "leave" }
+            .Ballot => .{ name: "ballot" }
+            .Pass => .{ name: "pass" }
+            .Exit => .{ name: "exit" }
+            .FailedAnswer => .{ name: "failed_answer" }
+            .Lapse => .{ name: "lapse" }
+            .Open(k) => .{ name: "open", args: [.Str { value: kind_name(k) }] }
+        }
+    }
+
+    fn observe(_m: Self, s: State) -> std.json.Value {
+        let out = std.json.object()
+        out.push("phase", .Str { value: if s.phase == .Idle { "Idle" } else { "Live" } })
+        out.push("seats", models.json_int(s.seats))
+        out.push("vote", .Str { value: if s.vote == .Idle { "Idle" } else { "Open" } })
+        out.push("kind", match s.kind {
+            .Some(k) => .Str { value: kind_name(k) }
+            .None => .Null
+        })
+        out.push("opens", models.json_int(s.opens))
+        out.push("ballots", models.json_int(s.ballots))
+        out.push("last_close", match s.last_close {
+            .Some(c) => .Str { value: close_name(c) }
+            .None => .Null
+        })
+        out.finish()
+    }
+}

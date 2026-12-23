@@ -1,0 +1,518 @@
+//! The words every other file uses: Node, Game, Model, and the size tables.
+namespace solver.cause
+
+pub const RUNTIME: u64 = 0
+pub const COLLECTOR: u64 = 1
+pub const OPCACHE: u64 = 2
+pub const VARIANT: u64 = 3
+pub const ARM: u64 = 4
+pub const RECYCLE: u64 = 5
+pub const WARMUP: u64 = 6
+pub const FRAMEWORK: u64 = 7
+pub const JIT: u64 = 8
+pub const HASHING: u64 = 9
+pub const ASYNC: u64 = 10
+pub const COMPRESSION: u64 = 11
+pub const LOCAL_DB: u64 = 12
+pub const SERIALIZATION: u64 = 13
+pub const AUTH: u64 = 14
+pub const SAMPLING: u64 = 15
+pub const NEIGHBOURS: u64 = 16
+pub const SWAPPING: u64 = 17
+pub const GC: u64 = 18
+pub const SLOW_QUERY: u64 = 19
+pub const DISK: u64 = 20
+pub const EVICTION: u64 = 21
+pub const HOT_SHARD: u64 = 22
+pub const BLOAT: u64 = 23
+pub const DENORMALIZATION: u64 = 24
+pub const INDEXES: u64 = 25
+pub const FEATURES: u64 = 26
+pub const ENGINE: u64 = 27
+pub const MULTI_LEADER: u64 = 28
+pub const SCATTER: u64 = 29
+pub const REPORT: u64 = 30
+pub const RETENTION: u64 = 31
+pub const VIEW: u64 = 32
+pub const BUSIEST_SHARD: u64 = 33
+
+namespace solver.limit
+
+pub const NONE: u64 = 0
+pub const CPU: u64 = 1
+pub const WORKERS: u64 = 2
+pub const NETWORK: u64 = 3
+pub const MEMORY: u64 = 4
+pub const CREDITS: u64 = 5
+pub const THROUGHPUT: u64 = 6
+pub const DISK: u64 = 7
+pub const CONNECTIONS: u64 = 8
+
+namespace solver.unit
+
+pub const CPU: u64 = 0
+pub const WORKERS: u64 = 1
+pub const NETWORK: u64 = 2
+pub const DISK: u64 = 3
+
+namespace solver.topology
+
+pub const MULTI: u64 = 1
+pub const SHARDED: u64 = 2
+
+namespace solver
+
+/// No Node, no Link, or no Service.
+pub const NOTHING: u64 = 0xffff_ffff_ffff_ffff
+
+pub const BURSTABLE_FAMILY: u64 = 0
+pub const GENERAL_FAMILY: u64 = 1
+pub const COMPUTE_FAMILY: u64 = 2
+pub const MEMORY_FAMILY: u64 = 3
+pub const ARM_FAMILY: u64 = 4
+pub const NO_CAPACITY_UTILIZATION: f64 = 99.0
+pub const MS_PER_SECOND: f64 = 1000.0
+pub const KB_PER_GIB: f64 = 1048576.0
+const KB_PER_SECOND_PER_GBPS: f64 = 125000.0
+pub const MIN_UTILIZATION: f64 = 1e-9
+
+@inline
+pub fn bit_set(mask: u64, bit: u64) -> bool { (mask >> bit) & 1 == 1 }
+
+/// Request kinds in the order they were first seen. JavaScript objects keep that order, and
+/// floating-point sums depend on it.
+@derive(Copy)
+pub struct Order {
+    pub kinds: [u8; 33] = [0; 33]
+    pub len: u64 = 0
+    pub seen: u64 = 0
+}
+
+@inline
+pub fn Order.push(mut o: Order, kind: u64) {
+    let bit: u64 = 1 << kind
+    if o.seen & bit == 0 {
+        o.seen |= bit
+        o.kinds[o.len] = kind.to_u8()
+        o.len += 1
+    }
+}
+
+@inline
+pub fn Order.at(o: Order, index: u64) -> u64 { o.kinds[index].to_u64() }
+
+pub fn every_kind() -> Order {
+    let order = Order {}
+    for kind in 0..NK { order.push(kind) }
+    order
+}
+
+@inline
+pub fn Order.sum(o: Order, rates: [f64; 33]) -> f64 {
+    let total: f64 = 0.0
+    for index in 0..o.len { total += rates[o.at(index)] }
+    total
+}
+
+/// A figure per kind, in first-seen order.
+@derive(Copy)
+pub struct Keyed {
+    pub values: [f64; 33] = [0.0; 33]
+    pub keys: Order = Order {}
+}
+
+@inline
+pub fn Keyed.add(mut k: Keyed, kind: u64, value: f64) {
+    k.values[kind] += value
+    k.keys.push(kind)
+}
+
+@inline
+pub fn Keyed.total(k: Keyed) -> f64 { k.keys.sum(k.values) }
+
+/// One line of a Receipt: a factor, or an amount when `plus`.
+@derive(Copy)
+pub struct CostLine {
+    pub cause: u64
+    pub plus: bool
+    pub value: f64
+}
+
+/// The Receipt lines, kept only when `on`. The solve needs the total alone.
+pub struct Lines {
+    pub on: bool = false
+    pub items: Vec<CostLine> = []
+}
+
+@inline
+pub fn Lines.times(mut l: Lines, cause: u64, value: f64) {
+    if l.on && value != 1.0 { l.items.push(CostLine { cause, plus: false, value }) }
+}
+
+@inline
+pub fn Lines.plus(mut l: Lines, cause: u64, value: f64) {
+    if l.on && value != 0.0 { l.items.push(CostLine { cause, plus: true, value }) }
+}
+
+/// The Incidents the solve reads. `Elsewhere` is a known one that changes no figure here.
+@derive(Copy, Eq)
+pub enum Incident {
+    Calm
+    GcStorm
+    Loop
+    Connections
+    RetryStorm
+    SlowQuery
+    ReportDb
+    HotShard
+    TableBloat
+    Stuffing
+    ReplLag
+    Reconnect
+    SplitBrain
+    HotKey
+    Regex
+    StaleRead
+    Bgp
+    Certificate
+    DoubleCharge
+    PspOutage
+    Partition
+    LeapSecond
+    Mtu
+    JvmWarmup
+    DiskFull
+    MigrationLock
+    AccidentalDelete
+    ClusterUpgrade
+    LatencyRegression
+    Elsewhere
+}
+
+pub fn incident_named(id: str) -> Incident {
+    match id {
+        "gc-storm" => .GcStorm
+        "loop" => .Loop
+        "connections" => .Connections
+        "retry-storm" => .RetryStorm
+        "slow-query" => .SlowQuery
+        "report-db" => .ReportDb
+        "hot-shard" => .HotShard
+        "table-bloat" => .TableBloat
+        "stuffing" => .Stuffing
+        "repl-lag" => .ReplLag
+        "reconnect" => .Reconnect
+        "split-brain" => .SplitBrain
+        "hot-key" => .HotKey
+        "regex" => .Regex
+        "stale-read" => .StaleRead
+        "bgp" => .Bgp
+        "certificate" => .Certificate
+        "double-charge" => .DoubleCharge
+        "psp-outage" => .PspOutage
+        "partition" => .Partition
+        "leap-second" => .LeapSecond
+        "mtu" => .Mtu
+        "jvm-warmup" => .JvmWarmup
+        "disk-full" => .DiskFull
+        "migration-lock" => .MigrationLock
+        "accidental-delete" => .AccidentalDelete
+        "cluster-upgrade" => .ClusterUpgrade
+        "latency-regression" => .LatencyRegression
+        _ => .Elsewhere
+    }
+}
+
+pub struct Game {
+    pub users: f64 = 0.0
+    pub researched: [u64; 4] = [0; 4]
+    pub incident: Incident = .Calm
+    pub incident_node: u64 = NOTHING
+    pub incident_region: u64 = NOTHING
+    pub incident_throttled: bool = false
+    pub incident_started: f64 = 0.0
+    pub chaos_target: u64 = NOTHING
+    pub sandbox: bool = false
+    pub scenario_tasks: bool = false
+    pub fixes: u64 = 0
+    pub data_staffed: bool = false
+    pub data_gb: f64 = 0.0
+    pub mix: [f64; 17] = [0.0; 17]
+    pub value: [f64; 17] = [1.0; 17]
+    pub payload: [f64; 17] = [1.0; 17]
+    pub query: [f64; 16] = [1.0; 16]
+    pub subscriptions: f64 = 0.0
+    pub insight_perk: f64 = 0.0
+    pub time: f64 = 0.0
+    pub service_count: u64 = 0
+    pub service_indexes: f64 = 0.0
+    pub kind_service: [u64; 17] = [NOTHING; 17]
+    pub stage: f64 = 0.0
+    pub venture: u64 = 0
+    pub deploy_share: f64 = 0.0
+    pub deploy_kinds: u64 = 0
+    pub runtime_failure: f64 = 0.0
+    pub cost_index: f64 = 0.0
+    pub egress_factor: f64 = 0.0
+    pub salaries: f64 = 0.0
+    pub shares: [f64; 4] = [0.0; 4]
+    /// What the whole Design says, found once for each solve.
+    pub any_certificate: bool = false
+    pub cdn_on_board: bool = false
+    pub edge_on_board: bool = false
+    pub edge_auth: bool = false
+    pub static_pages: f64 = 0.0
+    pub spread_regions: f64 = 1.0
+}
+
+@inline
+pub fn Game.has(g: Game, research: u64) -> bool { bit_set(g.researched[research / 64], research % 64) }
+
+@inline
+pub fn Game.fixed(g: Game, fix: u64) -> bool { (g.sandbox && !g.scenario_tasks) || bit_set(g.fixes, fix) }
+
+/// The struck Node of a running `incident`.
+@inline
+pub fn Game.strikes(g: Game, incident: Incident, node: u64) -> bool { g.incident == incident && g.incident_node == node }
+
+pub struct Node {
+    pub id: u64 = 0
+    pub type_code: u64 = 0
+    pub size: f64 = 0.0
+    pub workers: f64 = 0.0
+    pub replicas: f64 = 0.0
+    pub runtime: u64 = 0
+    pub framework: u64 = 0
+    pub family: u64 = 0
+    pub compress: bool = false
+    pub local_db: bool = false
+    pub leak: f64 = 0.0
+    pub credits: f64 = 0.0
+    pub concurrency: f64 = 0.0
+    pub pm: u64 = 0
+    pub gogc: u64 = 0
+    pub collector: u64 = 0
+    pub recycle: bool = false
+    pub warm_share: f64 = 0.0
+    pub down: bool = false
+    pub down_oom: bool = false
+    pub shut: bool = false
+    pub zone: u64 = 0
+    pub region_index: u64 = 0
+    pub db_engine: u64 = 0
+    pub ryw: bool = false
+    pub materialized: bool = false
+    pub shed: bool = false
+    pub degrade: bool = false
+    pub sticky: bool = false
+    pub fanout_on_write: bool = false
+    pub policy: u64 = 0
+    pub variant: u64 = 0
+    pub depth: f64 = 0.0
+    pub shards: f64 = 0.0
+    pub shard_key: u64 = 0
+    pub iops: u64 = 0
+    pub keep: u64 = 0
+    pub topology: u64 = 0
+    pub pooler_mode: u64 = 0
+    pub synchronous: bool = false
+    /// Negative when the Node has no certificate.
+    pub cert_until: f64 = -1.0
+    pub rate_limit: f64 = 0.0
+    pub burst: f64 = 0.0
+    pub max_length: f64 = 0.0
+    pub dlq: bool = false
+    pub attempts: f64 = 0.0
+    pub transactions: bool = false
+    pub blast: f64 = 1.0
+    pub buggy: bool = false
+    pub databases_in_group: f64 = 0.0
+    pub sync_stalled: bool = false
+    pub mesh: bool = false
+    pub sampling_ms: f64 = 0.0
+    pub users_in_group: f64 = 0.0
+    pub r2: bool = false
+    pub archived_share: f64 = 0.0
+    pub search_variant: u64 = 0
+    pub search_shards: f64 = 0.0
+    pub heap: u64 = 0
+    pub search_replicas: f64 = 0.0
+    pub refresh_seconds: f64 = 0.0
+    pub second_provider: bool = false
+    pub gpu: u64 = 0
+    pub gpu_model: u64 = 0
+    pub precision: u64 = 0
+    pub batch: f64 = 0.0
+    pub quorum_n: f64 = 0.0
+    pub quorum_r: f64 = 0.0
+    pub quorum_w: f64 = 0.0
+    pub lost_replicas: f64 = 0.0
+    pub spread: bool = false
+    pub cache_engine: u64 = 0
+    pub ttl_seconds: f64 = 0.0
+    pub swr: bool = false
+    pub early_expiry: bool = false
+    pub coalesce: bool = false
+    pub cache_strategy: u64 = 0
+    pub split: bool = false
+    pub paranoia: f64 = 0.0
+    pub under_attack: bool = false
+    pub poisoned: bool = false
+    pub ramped: bool = false
+    pub sample_rate: f64 = 0.0
+    pub burn: f64 = 0.0
+    pub retrieval: f64 = 0.0
+    pub store_get: f64 = 0.0
+    pub store_put: f64 = 0.0
+    pub sync_wait: f64 = 0.0
+    pub iops_factor: f64 = 0.0
+    pub steal: f64 = 0.0
+    pub cluster: u64 = NOTHING
+    pub index_type: u64 = 0
+    pub stale_until: f64 = 0.0
+    pub cache_key: u64 = 0
+    pub presence: bool = false
+    pub backoff: bool = false
+    pub clustering: bool = false
+    pub warming: bool = false
+    pub partitions: f64 = 0.0
+    pub acks: u64 = 0
+    pub retain: f64 = 0.0
+    pub keyed: bool = false
+    pub auth_edge: bool = false
+    pub merge: bool = false
+    /// What the Links around the Node say, found once for each solve.
+    pub pinned: bool = false
+    pub cdc_mirrored: bool = false
+    pub queue_attempts: f64 = 0.0
+    pub recall: f64 = -1.0
+    pub majority_ms: f64 = 0.0
+    pub local_regions: u64 = 0
+}
+
+@derive(Copy)
+pub struct Gauge {
+    pub used: f64
+    pub total: f64
+}
+
+@derive(Copy)
+pub struct Resources {
+    pub cpu_cores: Option<Gauge> = .None
+    pub ram_gb: Option<Gauge> = .None
+    pub slots: Option<Gauge> = .None
+    pub network_kbps: Option<Gauge> = .None
+    pub credits: Option<Gauge> = .None
+}
+
+/// What one Node does with the rates that reach it.
+pub struct Model {
+    pub utilization: f64 = 0.0
+    pub share: f64 = 0.0
+    pub capacity: f64 = 0.0
+    pub limit: u64 = 0
+    pub service_fixed: [f64; 33] = [0.0; 33]
+    pub service_variable: [f64; 33] = [0.0; 33]
+    pub service_mask: u64 = 0
+    pub tail_p: f64 = 0.0
+    pub tail_ms: f64 = 0.0
+    pub processes: f64 = 0.0
+    pub inflight: f64 = 0.0
+    /// The share kept of each kind in `shares_mask`, when the Node sheds load.
+    pub shares: [f64; 17] = [0.0; 17]
+    pub shares_mask: u64 = 0
+    pub efficiency: f64 = 1.0
+    pub collecting: f64 = 1.0
+    pub work_unit: u64 = NOTHING
+    pub work: [f64; 33] = [0.0; 33]
+    pub resources: Resources = Resources {}
+    pub throttled: bool = false
+    pub swapping: bool = false
+    pub disk: bool = false
+}
+
+@inline
+pub fn Model.share_of(m: Model, kind: u64) -> f64 {
+    if kind < NR && bit_set(m.shares_mask, kind) { m.shares[kind] } else { m.share }
+}
+
+@derive(Copy)
+pub struct ServerFlags {
+    pub sampling: f64 = 0.0
+    pub hashing: f64 = 0.0
+    pub delegated: bool = false
+    pub local: bool = false
+    pub offloaded: bool = false
+    pub worker: bool = false
+    pub pod: bool = false
+    pub mesh: bool = false
+}
+
+@derive(Copy)
+pub struct ServerCtx {
+    pub boost: f64
+    pub inflight: f64
+    pub flags: ServerFlags
+}
+
+@inline
+pub fn wait_for(service: f64, utilization: f64, servers: f64) -> f64 {
+    let rho: f64 = if utilization < 0.98 { utilization } else { 0.98 }
+    let s: f64 = if servers > 1.0 { servers } else { 1.0 }
+    (service * rho) / (s * (1.0 - rho))
+}
+
+/// The share a Node keeps at `utilization`.
+@inline
+pub fn kept_at(utilization: f64) -> f64 { if utilization > 1.0 { 1.0 / utilization } else { 1.0 } }
+
+@inline
+pub fn grown(base: f64, factor: f64, steps: f64) -> f64 {
+    let value = base
+    let index: f64 = 0.0
+    while index < steps {
+        value *= factor
+        index += 1.0
+    }
+    index = 0.0
+    while index > steps {
+        value /= factor
+        index -= 1.0
+    }
+    value
+}
+
+@inline
+pub fn flat_scale(size: f64) -> f64 { grown(1.0, 2.0, size - 1.0) }
+
+const VCPU: [f64; 9] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 96.0]
+const GBPS: [f64; 9] = [0.5, 1.0, 2.0, 5.0, 10.0, 12.5, 25.0, 50.0, 100.0]
+const GB_PER_VCPU: [f64; 5] = [2.0, 4.0, 2.0, 8.0, 4.0]
+
+@inline
+pub fn vcpu_of(size: f64) -> f64 {
+    let at = size.to_u64()
+    if at < 9 { VCPU[at] } else { 1.0 }
+}
+
+@inline
+pub fn network_of(size: f64) -> f64 {
+    let at = size.to_u64()
+    (if at < 9 { GBPS[at] } else { 1.0 }) * KB_PER_SECOND_PER_GBPS
+}
+
+@inline
+pub fn ram_of(size: f64, family: u64) -> f64 {
+    vcpu_of(size) * (if family < 5 { GB_PER_VCPU[family] } else { 4.0 })
+}
+
+/// Sets `v` to `n` copies of `x` and keeps its storage.
+pub fn refill<T: std.Copy>(mut v: Vec<T>, n: u64, x: T) {
+    v.truncate(n)
+    for each in mut v { each = x }
+    v.reserve(n - v.len())
+    while v.len() < n { v.push(x.clone()) }
+}
+
+@inline
+pub fn at_most(value: u64, limit: u64) -> u64 { if value < limit { value } else { limit } }

@@ -1,0 +1,396 @@
+//! How the host's rows of figures become a Game and its Nodes.
+/// Where each figure is in a Node's row. `SLOT` in `src/solver.ts` has the same numbers.
+namespace solver.slot
+
+pub const USERS: u64 = 0
+pub const TIME: u64 = 2
+pub const SANDBOX: u64 = 3
+pub const SCENARIO_TASKS: u64 = 4
+pub const INCIDENT_NODE: u64 = 5
+pub const SIZE: u64 = 6
+pub const WORKERS: u64 = 7
+pub const REPLICAS: u64 = 8
+pub const RUNTIME: u64 = 9
+pub const FRAMEWORK: u64 = 10
+pub const FAMILY: u64 = 11
+pub const COMPRESS: u64 = 12
+pub const LOCAL_DB: u64 = 13
+pub const LEAK: u64 = 14
+pub const CREDITS: u64 = 15
+pub const CONCURRENCY: u64 = 16
+pub const PM: u64 = 17
+pub const GOGC: u64 = 18
+pub const COLLECTOR: u64 = 19
+pub const RECYCLE: u64 = 20
+pub const WARM: u64 = 21
+pub const DOWN: u64 = 22
+pub const ZONE: u64 = 23
+pub const REGION: u64 = 24
+pub const DB_ENGINE: u64 = 25
+pub const SAMPLING: u64 = 28
+pub const DELEGATED: u64 = 30
+pub const OFFLOADED: u64 = 32
+pub const POD: u64 = 34
+pub const MESH: u64 = 35
+pub const TYPE_CODE: u64 = 36
+pub const ID: u64 = 37
+pub const INCIDENT: u64 = 38
+pub const SHARDS: u64 = 39
+pub const SHARD_KEY: u64 = 40
+pub const IOPS: u64 = 41
+pub const KEEP: u64 = 42
+pub const TOPOLOGY: u64 = 43
+pub const DEPTH: u64 = 44
+pub const USERS_IN_GROUP: u64 = 46
+pub const SERVICE_INDEXES: u64 = 47
+pub const STAGE: u64 = 48
+pub const VENTURE: u64 = 49
+pub const VARIANT: u64 = 52
+pub const POLICY: u64 = 53
+pub const STICKY: u64 = 54
+pub const FANOUT: u64 = 55
+pub const MODE: u64 = 56
+pub const MATERIALIZED: u64 = 57
+pub const SYNC: u64 = 58
+pub const RYW: u64 = 59
+pub const CERT_UNTIL: u64 = 60
+pub const RATE_LIMIT: u64 = 61
+pub const BURST: u64 = 62
+pub const MAX_LENGTH: u64 = 63
+pub const DLQ: u64 = 64
+pub const ATTEMPTS: u64 = 65
+pub const BLAST: u64 = 66
+pub const BUGGY: u64 = 67
+pub const DATABASES_IN_GROUP: u64 = 68
+pub const SYNC_STALLED: u64 = 69
+pub const POISONED: u64 = 71
+pub const TRANSACTIONS: u64 = 72
+pub const SAMPLING_MS: u64 = 73
+pub const DOWN_OOM: u64 = 74
+pub const FIXES: u64 = 75
+pub const R2: u64 = 76
+pub const ARCHIVED: u64 = 77
+pub const SEARCH_VARIANT: u64 = 78
+pub const SEARCH_SHARDS: u64 = 79
+pub const HEAP: u64 = 80
+pub const SEARCH_REPLICAS: u64 = 81
+pub const REFRESH: u64 = 82
+pub const SECOND_PROVIDER: u64 = 83
+pub const GPU: u64 = 84
+pub const GPU_MODEL: u64 = 85
+pub const PRECISION: u64 = 86
+pub const BATCH: u64 = 87
+pub const QUORUM_N: u64 = 88
+pub const QUORUM_R: u64 = 89
+pub const QUORUM_W: u64 = 90
+pub const LOST: u64 = 91
+pub const SPREAD: u64 = 92
+pub const DATA_STAFFED: u64 = 93
+pub const CACHE_ENGINE: u64 = 94
+pub const TTL: u64 = 95
+pub const SWR: u64 = 96
+pub const EARLY_EXPIRY: u64 = 97
+pub const COALESCE: u64 = 98
+pub const CACHE_STRATEGY: u64 = 99
+pub const SPLIT: u64 = 100
+pub const PARANOIA: u64 = 101
+pub const UNDER_ATTACK: u64 = 102
+pub const INCIDENT_STARTED: u64 = 103
+pub const INCIDENT_REGION: u64 = 104
+pub const CHAOS_TARGET: u64 = 105
+pub const RAMPED: u64 = 106
+pub const CLUSTER: u64 = 107
+pub const DEPLOY_SHARE: u64 = 108
+pub const DEPLOY_KINDS: u64 = 109
+pub const RUNTIME_FAILURE: u64 = 110
+pub const INDEX_TYPE: u64 = 111
+pub const STALE_UNTIL: u64 = 112
+pub const CACHE_KEY: u64 = 113
+pub const PRESENCE: u64 = 114
+pub const BACKOFF: u64 = 115
+pub const CLUSTERING: u64 = 116
+pub const WARMING: u64 = 117
+pub const INCIDENT_THROTTLED: u64 = 118
+pub const PARTITIONS: u64 = 119
+pub const ACKS: u64 = 120
+pub const RETAIN: u64 = 121
+pub const KEYED: u64 = 122
+pub const AUTH_EDGE: u64 = 123
+pub const MERGE: u64 = 124
+pub const SHUT: u64 = 125
+pub const DATA: u64 = 126
+pub const SUBSCRIPTIONS: u64 = 127
+pub const SAMPLE_RATE: u64 = 128
+pub const INSIGHT_PERK: u64 = 129
+pub const BURN: u64 = 130
+pub const RETRIEVAL: u64 = 131
+pub const STORE_GET: u64 = 132
+pub const STORE_PUT: u64 = 133
+pub const COST_INDEX: u64 = 134
+pub const EGRESS_FACTOR: u64 = 135
+pub const SALARIES: u64 = 136
+pub const SHARE_COMPUTE: u64 = 137
+pub const SHARE_DATA: u64 = 138
+pub const SHARE_STORAGE: u64 = 139
+pub const SHARE_OBSERVABILITY: u64 = 140
+pub const SERVICE_COUNT: u64 = 141
+pub const SYNC_WAIT: u64 = 142
+pub const IOPS_FACTOR: u64 = 143
+pub const STEAL: u64 = 144
+pub const SHED: u64 = 145
+pub const DEGRADE: u64 = 146
+
+namespace solver
+
+pub const SCALARS: u64 = 147
+const ROUTE_FIELDS: u64 = 4
+
+@inline
+pub fn index_or_nothing(value: f64) -> u64 { if value >= 0.0 { value.to_u64() } else { NOTHING } }
+
+fn node_of(row: [f64]) -> Node {
+    Node {
+        blast: if row[solver.slot.BLAST] > 0.0 { row[solver.slot.BLAST] } else { 1.0 }
+        id: row[solver.slot.ID].to_u64()
+        type_code: row[solver.slot.TYPE_CODE].to_u64()
+        size: row[solver.slot.SIZE]
+        workers: row[solver.slot.WORKERS]
+        replicas: row[solver.slot.REPLICAS]
+        runtime: row[solver.slot.RUNTIME].to_u64()
+        framework: row[solver.slot.FRAMEWORK].to_u64()
+        family: row[solver.slot.FAMILY].to_u64()
+        compress: row[solver.slot.COMPRESS] != 0.0
+        local_db: row[solver.slot.LOCAL_DB] != 0.0
+        leak: row[solver.slot.LEAK]
+        credits: row[solver.slot.CREDITS]
+        concurrency: row[solver.slot.CONCURRENCY]
+        pm: row[solver.slot.PM].to_u64()
+        gogc: row[solver.slot.GOGC].to_u64()
+        collector: row[solver.slot.COLLECTOR].to_u64()
+        recycle: row[solver.slot.RECYCLE] != 0.0
+        warm_share: row[solver.slot.WARM]
+        down: row[solver.slot.DOWN] != 0.0
+        zone: row[solver.slot.ZONE].to_u64()
+        region_index: row[solver.slot.REGION].to_u64()
+        db_engine: row[solver.slot.DB_ENGINE].to_u64()
+        ryw: row[solver.slot.RYW] != 0.0
+        materialized: row[solver.slot.MATERIALIZED] != 0.0
+        shed: row[solver.slot.SHED] != 0.0
+        degrade: row[solver.slot.DEGRADE] != 0.0
+        sticky: row[solver.slot.STICKY] != 0.0
+        fanout_on_write: row[solver.slot.FANOUT] != 0.0
+        policy: row[solver.slot.POLICY].to_u64()
+        variant: row[solver.slot.VARIANT].to_u64()
+        depth: row[solver.slot.DEPTH]
+        shards: row[solver.slot.SHARDS]
+        shard_key: row[solver.slot.SHARD_KEY].to_u64()
+        iops: row[solver.slot.IOPS].to_u64()
+        keep: row[solver.slot.KEEP].to_u64()
+        topology: row[solver.slot.TOPOLOGY].to_u64()
+        pooler_mode: row[solver.slot.MODE].to_u64()
+        synchronous: row[solver.slot.SYNC] != 0.0
+        cert_until: row[solver.slot.CERT_UNTIL]
+        rate_limit: row[solver.slot.RATE_LIMIT]
+        burst: row[solver.slot.BURST]
+        max_length: row[solver.slot.MAX_LENGTH]
+        dlq: row[solver.slot.DLQ] != 0.0
+        attempts: row[solver.slot.ATTEMPTS]
+        transactions: row[solver.slot.TRANSACTIONS] != 0.0
+        buggy: row[solver.slot.BUGGY] != 0.0
+        databases_in_group: row[solver.slot.DATABASES_IN_GROUP]
+        sync_stalled: row[solver.slot.SYNC_STALLED] != 0.0
+        mesh: row[solver.slot.MESH] != 0.0
+        down_oom: row[solver.slot.DOWN_OOM] != 0.0
+        sampling_ms: row[solver.slot.SAMPLING_MS]
+        users_in_group: row[solver.slot.USERS_IN_GROUP]
+        r2: row[solver.slot.R2] != 0.0
+        archived_share: row[solver.slot.ARCHIVED]
+        search_variant: row[solver.slot.SEARCH_VARIANT].to_u64()
+        search_shards: row[solver.slot.SEARCH_SHARDS]
+        heap: row[solver.slot.HEAP].to_u64()
+        search_replicas: row[solver.slot.SEARCH_REPLICAS]
+        refresh_seconds: row[solver.slot.REFRESH]
+        second_provider: row[solver.slot.SECOND_PROVIDER] != 0.0
+        gpu: row[solver.slot.GPU].to_u64()
+        gpu_model: row[solver.slot.GPU_MODEL].to_u64()
+        precision: row[solver.slot.PRECISION].to_u64()
+        batch: row[solver.slot.BATCH]
+        quorum_n: row[solver.slot.QUORUM_N]
+        quorum_r: row[solver.slot.QUORUM_R]
+        quorum_w: row[solver.slot.QUORUM_W]
+        lost_replicas: row[solver.slot.LOST]
+        spread: row[solver.slot.SPREAD] != 0.0
+        cache_engine: row[solver.slot.CACHE_ENGINE].to_u64()
+        ttl_seconds: row[solver.slot.TTL]
+        swr: row[solver.slot.SWR] != 0.0
+        early_expiry: row[solver.slot.EARLY_EXPIRY] != 0.0
+        coalesce: row[solver.slot.COALESCE] != 0.0
+        cache_strategy: row[solver.slot.CACHE_STRATEGY].to_u64()
+        split: row[solver.slot.SPLIT] != 0.0
+        paranoia: row[solver.slot.PARANOIA]
+        under_attack: row[solver.slot.UNDER_ATTACK] != 0.0
+        poisoned: row[solver.slot.POISONED] != 0.0
+        ramped: row[solver.slot.RAMPED] != 0.0
+        burn: row[solver.slot.BURN]
+        retrieval: row[solver.slot.RETRIEVAL]
+        store_get: row[solver.slot.STORE_GET]
+        store_put: row[solver.slot.STORE_PUT]
+        sync_wait: row[solver.slot.SYNC_WAIT]
+        iops_factor: row[solver.slot.IOPS_FACTOR]
+        steal: row[solver.slot.STEAL]
+        sample_rate: row[solver.slot.SAMPLE_RATE]
+        cluster: index_or_nothing(row[solver.slot.CLUSTER])
+        index_type: row[solver.slot.INDEX_TYPE].to_u64()
+        stale_until: row[solver.slot.STALE_UNTIL]
+        cache_key: row[solver.slot.CACHE_KEY].to_u64()
+        presence: row[solver.slot.PRESENCE] != 0.0
+        backoff: row[solver.slot.BACKOFF] != 0.0
+        clustering: row[solver.slot.CLUSTERING] != 0.0
+        warming: row[solver.slot.WARMING] != 0.0
+        partitions: row[solver.slot.PARTITIONS]
+        acks: row[solver.slot.ACKS].to_u64()
+        retain: row[solver.slot.RETAIN]
+        keyed: row[solver.slot.KEYED] != 0.0
+        auth_edge: row[solver.slot.AUTH_EDGE] != 0.0
+        merge: row[solver.slot.MERGE] != 0.0
+        shut: row[solver.slot.SHUT] != 0.0
+    }
+}
+
+/// What the host sends for each solve.
+pub struct Inputs {
+    pub scalars: [f64]
+    pub demand: [f64]
+    pub intake: [f64]
+    pub routes: [f64]
+    pub mix: [f64]
+    pub value: [f64]
+    pub payload: [f64]
+    pub query: [f64]
+    pub kind_service: [f64]
+    pub research: [u8]
+}
+
+fn game_of(inputs: Inputs) -> Result<Game, i32> {
+    let game = Game {}
+    for index in 0..RESEARCH_COUNT { if (inputs.research[index / 8] >> (index % 8).to_u8()) & 1 == 1 { game.researched[index / 64] |= 1 << (index % 64) } }
+    for kind in 0..NR {
+        game.mix[kind] = inputs.mix[kind]
+        game.value[kind] = inputs.value[kind]
+        game.payload[kind] = inputs.payload[kind]
+        game.kind_service[kind] = index_or_nothing(inputs.kind_service[kind])
+    }
+    for at in 0..NB { game.query[at] = inputs.query[at] }
+    if inputs.scalars.len() < SCALARS { return .Ok(move game) }
+    let row = inputs.scalars[0..SCALARS]
+    let incident = row[solver.slot.INCIDENT].to_u64()
+    if incident > INCIDENT_IDS.len() { return .Err(solver.status.UNSUPPORTED) }
+    if incident > 0 { game.incident = incident_named(INCIDENT_IDS[incident - 1]) }
+    game.users = row[solver.slot.USERS]
+    game.incident_node = index_or_nothing(row[solver.slot.INCIDENT_NODE])
+    game.incident_region = index_or_nothing(row[solver.slot.INCIDENT_REGION])
+    game.incident_throttled = row[solver.slot.INCIDENT_THROTTLED] != 0.0
+    game.incident_started = row[solver.slot.INCIDENT_STARTED]
+    game.chaos_target = index_or_nothing(row[solver.slot.CHAOS_TARGET])
+    game.sandbox = row[solver.slot.SANDBOX] != 0.0
+    game.scenario_tasks = row[solver.slot.SCENARIO_TASKS] != 0.0
+    game.fixes = row[solver.slot.FIXES].to_u64()
+    game.data_staffed = row[solver.slot.DATA_STAFFED] != 0.0
+    game.data_gb = row[solver.slot.DATA]
+    game.subscriptions = row[solver.slot.SUBSCRIPTIONS]
+    game.insight_perk = row[solver.slot.INSIGHT_PERK]
+    game.time = row[solver.slot.TIME]
+    game.service_count = row[solver.slot.SERVICE_COUNT].to_u64()
+    game.service_indexes = row[solver.slot.SERVICE_INDEXES]
+    game.stage = row[solver.slot.STAGE]
+    game.venture = row[solver.slot.VENTURE].to_u64()
+    game.deploy_share = row[solver.slot.DEPLOY_SHARE]
+    game.deploy_kinds = row[solver.slot.DEPLOY_KINDS].to_u64()
+    game.runtime_failure = row[solver.slot.RUNTIME_FAILURE]
+    game.cost_index = row[solver.slot.COST_INDEX]
+    game.egress_factor = row[solver.slot.EGRESS_FACTOR]
+    game.salaries = row[solver.slot.SALARIES]
+    game.shares = [row[solver.slot.SHARE_COMPUTE], row[solver.slot.SHARE_DATA], row[solver.slot.SHARE_STORAGE], row[solver.slot.SHARE_OBSERVABILITY]]
+    .Ok(move game)
+}
+
+fn flags_of(game: Game, node: Node, row: [f64]) -> ServerFlags {
+    let worker = node.type_code == solver.component.WORKER
+    ServerFlags {
+        sampling: row[solver.slot.SAMPLING]
+        hashing: if game.incident == Incident.Loop && !worker { 4.0 } else { 1.0 }
+        delegated: row[solver.slot.DELEGATED] != 0.0 && !worker
+        local: node.local_db && !worker
+        offloaded: row[solver.slot.OFFLOADED] != 0.0 && !worker
+        worker
+        pod: row[solver.slot.POD] != 0.0
+        mesh: node.mesh
+    }
+}
+
+@inline
+fn takes_queries(type_code: u64) -> bool { accepts(type_code, solver.kind.Q_READ) || accepts(type_code, solver.kind.Q_WRITE) }
+
+@inline
+fn ends_tls(type_code: u64) -> bool {
+    type_code == solver.component.LB || type_code == solver.component.CDN || type_code == solver.component.WAF || type_code == solver.component.GW || type_code == solver.component.WS || type_code == solver.component.EDGE
+}
+
+/// Sets the figures of each Node that come from its Links.
+fn read_links(design: Design, mut nodes: Vec<Node>) {
+    let vector_store: Vec<u64> = Vec.filled(nodes.len(), NOTHING)
+    for policy in design.edges {
+        let from_node = policy.from_node
+        let to_node = policy.to_node
+        let source = nodes[from_node]
+        let target = nodes[to_node]
+        if source.type_code == solver.component.QUEUE && target.type_code == solver.component.WORKER && target.queue_attempts == 0.0 { nodes[to_node].queue_attempts = attempts_allowed(source) }
+        if source.type_code == solver.component.LB && (source.sticky || source.policy == LB_HASH) { nodes[to_node].pinned = true }
+        if target.type_code == solver.component.VEC && !target.down { vector_store[from_node] = at_most(vector_store[from_node], to_node) }
+    }
+    for slot in 0..nodes.len() {
+        for edge in design.outs.of(slot) { if takes_queries(design.target_type(edge)) { nodes[slot].local_db = false } }
+        nodes[slot].cdc_mirrored = design.mirrors.of(slot).len() > 0
+        if vector_store[slot] != NOTHING { nodes[slot].recall = VEC_INDEXES_RECALL[nodes[vector_store[slot]].index_type] }
+    }
+}
+
+/// Sets the figures of the Game that come from the whole board, and where spread stores keep their data.
+fn read_board(mut game: Game, mut nodes: Vec<Node>) {
+    let regions: u64 = 1
+    for node in nodes {
+        let type_code = node.type_code
+        if node.cert_until >= 0.0 && ends_tls(type_code) { game.any_certificate = true }
+        if type_code == solver.component.CDN { game.cdn_on_board = true }
+        if type_code == solver.component.EDGE && !node.down { game.edge_on_board = true }
+        if type_code == solver.component.GW && node.auth_edge && !node.down && !node.shut { game.edge_auth = true }
+        if type_code == solver.component.SERVER && !node.down { game.static_pages = game.static_pages.max(FRAMEWORK_CACHEABLE[node.framework]) }
+        if type_code == solver.component.USERS { regions |= 1 << at_most(node.region_index, 31) }
+    }
+    let count: f64 = 0.0
+    for index in 0..32u64 { if bit_set(regions, index) { count += 1.0 } }
+    game.spread_regions = count.min(SPREAD_REGIONS)
+    for node in mut nodes {
+        if node.spread && (node.type_code == solver.component.WIDE || node.type_code == solver.component.DSQL) {
+            let rtt = REGION_RTT[at_most(node.region_index, REGION_COUNT - 1)]
+            let open: Vec<u64> = []
+            // Nearest first, and the lower index first when two are as near.
+            for each in 0..REGION_COUNT {
+                if bit_set(regions, each) {
+                    open.push(each)
+                    let at = open.len() - 1
+                    while at > 0 {
+                        if rtt[open[at - 1]] <= rtt[each] { break }
+                        open[at] = open[at - 1]
+                        at -= 1
+                    }
+                    open[at] = each
+                }
+            }
+            open.truncate(SPREAD_REGIONS.to_u64())
+            node.local_regions = 0
+            for each in open { node.local_regions |= 1 << each }
+            node.majority_ms = if open.len() > 0 { rtt[open[open.len() / 2]] } else { 0.0 }
+        }
+    }
+}

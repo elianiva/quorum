@@ -1,0 +1,266 @@
+// CVE advisories, the planted backdoor, and the one incident slot they share with every other
+// caller of director.ts `startIncident`.
+//
+// cve.ts `advanceCves` runs each Step. When the clock crosses a multiple of CVE_EVERY it files
+// one `patch` work item for a CVE that is not in `game.cves` and has no patch waiting (`disclose`),
+// and pushes the CVE to `game.cves`, which keeps the last RECENT. A patch leaves the backlog when a
+// Team builds it (work.ts, `build`) or, once it is overdue past its grace and no incident runs,
+// as a breach (`breach`). actions.ts `installBackdoor` plants a backdoor; a Security Team defuses it
+// after half the fuse (`defuse`), and otherwise, after the fuse and with no incident running, it
+// becomes a breach (`backdoor_breach`).
+//
+// Incidents: `start(source)` is every other `startIncident` caller, each of which checks
+// `activeIncident` first: director.ts `directIncidents` and `forceIncident` (Director), work.ts
+// `deployService` (Deploy, the bad deploy), step.ts `advanceCertificate` (Certificate), director.ts
+// `resolve` (Cascade, after it clears the slot), and actions.ts `runDrill` and `phished` (Player).
+// `resolve` is director.ts `resolve`. `incidents` counts the incidents running, so a start over a
+// running one shows as 2; the code keeps only one, and the one it overwrote ends without a
+// postmortem.
+//
+// Left out: the clock, the due dates and the grace (a patch may breach whenever one is waiting),
+// which CVE a roll picks (any open one), the target Node, and the users a breach costs.
+namespace models.cve
+
+/// The rules of the code. A bug model turns one off.
+@derive(Copy)
+pub struct Rules {
+    /// CVEs, numbered in CVE_DEFS order. The code model has the catalog's five that hit an App
+    /// Server or a Database; the played model has all six.
+    pub cves: u8 = 5
+    /// The code's RECENT_CVES.
+    pub recent: u8 = 4
+    /// A CVE with a patch waiting is not filed again (fixed in 1fdba2e5).
+    pub check_backlog: bool = true
+    /// A breach waits for the running incident to end.
+    pub breach_waits: bool = true
+    /// A deploy waits for the running incident to end (fixed in e7fdd046).
+    pub deploy_waits: bool = true
+    /// A run may stop in any state. Only the liveness checks need these steps.
+    pub stutters: bool = false
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Source { Director, Deploy, Certificate, Cascade, Player }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    /// The CVEs `game.cves` remembers, oldest first: the first `recent_len` slots.
+    pub recent: [u8; 4] = [0, 0, 0, 0]
+    pub recent_len: u8 = 0
+    /// The patches waiting for each CVE.
+    pub patches: [u8; 6] = [0, 0, 0, 0, 0, 0]
+    pub incidents: u8 = 0
+    pub backdoor: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Disclose { c: u8 }
+    Build { c: u8 }
+    Breach { c: u8 }
+    InstallBackdoor
+    Defuse
+    BackdoorBreach
+    Start { source: Source }
+    Resolve
+    Stutter
+}
+
+priv fn remembers(s: State, c: u8) -> bool {
+    for i in 0..s.recent_len.to_u64() {
+        if s.recent[i] == c { return true }
+    }
+    false
+}
+
+priv fn with_patches(s: State, c: u8, n: u8) -> State {
+    let patches = s.patches
+    patches[c.to_u64()] = n
+    State { patches, ..s }
+}
+
+impl verify.Model<State, Act> for Rules {
+    fn init(_m: Self, mut out: Vec<State>) { out.push(State {}) }
+
+    fn actions(m: Self, _s: State, mut out: Vec<Act>) {
+        for c in 0..m.cves {
+            out.push(.Disclose { c })
+            out.push(.Build { c })
+            out.push(.Breach { c })
+        }
+        out.push(.InstallBackdoor)
+        out.push(.Defuse)
+        out.push(.BackdoorBreach)
+        for source in [Source.Director, .Deploy, .Certificate, .Cascade, .Player] { out.push(.Start { source }) }
+        out.push(.Resolve)
+        if m.stutters { out.push(.Stutter) }
+    }
+
+    fn step(m: Self, s: State, a: Act) -> Option<State> {
+        match a {
+            // advanceCves: file a patch for an open CVE and remember it.
+            .Disclose { c } => {
+                let n = s.patches[c.to_u64()]
+                if remembers(s, c) || (m.check_backlog && n != 0) || n >= 2 { return .None }
+                let next = with_patches(s, c, n + 1)
+                if next.recent_len < m.recent {
+                    next.recent[next.recent_len.to_u64()] = c
+                    next.recent_len += 1
+                } else {
+                    for i in 1..m.recent.to_u64() { next.recent[i - 1] = next.recent[i] }
+                    next.recent[m.recent.to_u64() - 1] = c
+                }
+                .Some(next)
+            }
+            // work.ts: a Team finishes the patch.
+            .Build { c } => {
+                let n = s.patches[c.to_u64()]
+                if n == 0 { return .None }
+                .Some(with_patches(s, c, n - 1))
+            }
+            // advanceCves: an overdue patch becomes a breach and leaves the backlog.
+            .Breach { c } => {
+                let n = s.patches[c.to_u64()]
+                if n == 0 || (m.breach_waits && s.incidents != 0) || s.incidents >= 2 { return .None }
+                .Some(State { incidents: s.incidents + 1, ..with_patches(s, c, n - 1) })
+            }
+            // actions.ts installBackdoor: refused while one is in.
+            .InstallBackdoor => if s.backdoor { .None } else { .Some(State { backdoor: true, ..s }) }
+            // advanceCves: a Security Team finds it after half the fuse.
+            .Defuse => if s.backdoor { .Some(State { backdoor: false, ..s }) } else { .None }
+            // advanceCves: after the fuse, with no incident running, the backdoor is a breach.
+            .BackdoorBreach => {
+                if !s.backdoor || (m.breach_waits && s.incidents != 0) || s.incidents >= 2 { return .None }
+                .Some(State { backdoor: false, incidents: s.incidents + 1, ..s })
+            }
+            .Start { source } => {
+                let waits = source != .Deploy || m.deploy_waits
+                if (waits && s.incidents != 0) || s.incidents >= 2 { return .None }
+                .Some(State { incidents: s.incidents + 1, ..s })
+            }
+            .Resolve => if s.incidents > 0 { .Some(State { incidents: s.incidents - 1, ..s }) } else { .None }
+            .Stutter => .Some(s)
+        }
+    }
+
+    fn check(m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        // One patch per CVE.
+        let one_patch = true
+        for c in 0..m.cves.to_u64() {
+            if s.patches[c] > 1 { one_patch = false }
+        }
+        models.breaks(mut broken, one_patch, "one_patch_per_cve")
+        // One incident at a time (design 11-incidents, "One at a time").
+        models.breaks(mut broken, s.incidents <= 1, "one_incident")
+    }
+}
+
+@derive(Copy)
+pub enum Pred {
+    PatchWaiting { c: u8 }
+    NoPatch { c: u8 }
+    Backdoor
+    NoBackdoor
+}
+
+@derive(Copy, Eq)
+pub enum Law {
+    Resolve
+    BackdoorBreach
+    Breach { c: u8 }
+}
+
+/// Every waiting patch leaves, built or as a breach (`patches_leave`), and a planted backdoor ends,
+/// defused or as a breach (`backdoor_ends`).
+impl verify.Temporal<State, Act, Pred, Law> for Rules {
+    fn holds(_m: Self, p: Pred, s: State) -> bool {
+        match p {
+            .PatchWaiting { c } => s.patches[c.to_u64()] > 0
+            .NoPatch { c } => s.patches[c.to_u64()] == 0
+            .Backdoor => s.backdoor
+            .NoBackdoor => !s.backdoor
+        }
+    }
+
+    fn law(_m: Self, a: Act) -> Option<Law> {
+        match a {
+            .Resolve => .Some(.Resolve)
+            .BackdoorBreach => .Some(.BackdoorBreach)
+            .Breach { c } => .Some(.Breach { c })
+            _ => .None
+        }
+    }
+
+    fn law_bit(_m: Self, law: Law) -> u8 {
+        match law {
+            .Resolve => 0
+            .BackdoorBreach => 1
+            .Breach { c } => 2 + c
+        }
+    }
+}
+
+/// `patches_leave`, one leads-to for each CVE.
+priv fn patches_leave(m: Rules, mut props: Vec<verify.Property<Pred>>) {
+    for c in 0..m.cves { props.push(.LeadsTo { trigger: .PatchWaiting { c }, response: .NoPatch { c } }) }
+}
+
+/// The CVE ids of the played model, in CVE_DEFS order, as the test names them.
+priv fn atom(c: u8) -> str {
+    match c {
+        0 => "c1337"
+        1 => "c0451"
+        2 => "c2718"
+        3 => "c0042"
+        4 => "c3141"
+        _ => "c1024"
+    }
+}
+
+priv fn source_name(source: Source) -> str {
+    match source {
+        .Director => "Director"
+        .Deploy => "Deploy"
+        .Certificate => "Certificate"
+        .Cascade => "Cascade"
+        .Player => "Player"
+    }
+}
+
+/// Disclosures, breaches, starts and resolutions come from the Step's events; a Team's build and a
+/// defuse leave none, so they are hidden.
+impl models.Traced<State, Act> for Rules {
+    fn label(_m: Self, a: Act) -> models.Label {
+        match a {
+            .Disclose { c } => .{ name: "disclose", args: [models.json_str(atom(c))] }
+            .Build { c } => .{ name: "build", args: [models.json_str(atom(c))], hidden: true }
+            .Breach { c } => .{ name: "breach", args: [models.json_str(atom(c))] }
+            .InstallBackdoor => .{ name: "install_backdoor" }
+            .Defuse => .{ name: "defuse", hidden: true }
+            .BackdoorBreach => .{ name: "backdoor_breach" }
+            .Start { source } => .{ name: "start", args: [models.json_str(source_name(source))] }
+            .Resolve => .{ name: "resolve" }
+            .Stutter => .{ name: "stutter", hidden: true }
+        }
+    }
+
+    fn observe(m: Self, s: State) -> std.json.Value {
+        let recent: buf<std.json.Value> = std.buf.new()
+        for i in 0..s.recent_len.to_u64() { recent.push(models.json_str(atom(s.recent[i]))) }
+        let patches: buf<std.json.Value> = std.buf.new()
+        for c in 0..m.cves {
+            let pair: buf<std.json.Value> = std.buf.new()
+            pair.push(models.json_str(atom(c)))
+            pair.push(models.json_int(s.patches[c.to_u64()]))
+            patches.push(.List { items: pair })
+        }
+        let out = std.json.object()
+        out.push("recent", .List { items: recent })
+        out.push("patches", .List { items: patches })
+        out.push("incidents", models.json_int(s.incidents))
+        out.push("backdoor", models.json_bool(s.backdoor))
+        out.finish()
+    }
+}
+
+impl models.StepRules<State, Act> for Rules {}

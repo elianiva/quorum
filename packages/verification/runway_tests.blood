@@ -1,0 +1,45 @@
+namespace models.runway
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "runway" }).verdict)
+}
+
+// The walk checks the states past the Cash bound and explores none of them, so the test counts
+// the states inside the bound.
+test "runway: the code keeps every rule" {
+    let m = Rules {}
+    let space = verify.spec<Rules, State, Act>(m).explore(.{ name: "runway" })
+    let inside: u64 = 0
+    for index in 0..space.states_len() {
+        if space.get_cloned(index) is .Some(s) && bounded(m, s) { inside += 1 }
+    }
+    assert inside == 26_284
+}
+
+// A bridge already taken is offered again.
+test "runway: without the guard a bridge is offered again" {
+    assert verdict(Rules { re_bridge: true }) == "offered_once"
+}
+
+// The shutdown runs on the Step that makes the offer, before the player can answer it.
+test "runway: a shutdown on the offer's Step leaves no time to answer" {
+    assert verdict(Rules { same_step: true }) == "answer_window"
+}
+
+// Checks the inductive step over every state with Cash and grant within a bounded 20 units either
+// way, for salaries 0 to 2 and days of 1 to 3 Steps, reachable or not. Other salaries, days and
+// amounts of Cash are not checked.
+test "runway: the rules are inductive for a bounded salary, day and Cash" {
+    let checked: u64 = 0
+    for salary in 0i32..=2 {
+        for day in 1i32..=3 {
+            let m = Rules { salary, day, bound: 1_000_000 }
+            for cash in -20i32..=20 {
+                let slice = domain(cash, 20)
+                assert models.broken_induction<Rules, State, Act>(m, slice) == .None
+                checked += models.inductive_count(m, slice)
+            }
+        }
+    }
+    assert checked > 0
+}

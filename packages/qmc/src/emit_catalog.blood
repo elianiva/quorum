@@ -1,0 +1,370 @@
+/// Writes the kinds, Eras, Incidents, and Research as TypeScript, with the type aliases and ids.
+namespace qmc
+
+/// A value of a typed form as TypeScript.
+priv fn ts_value(value: Value) -> str {
+    match value {
+        .Str(s) => ts_string(s)
+        .Num(n) => "${n.base()}"
+        .Const(name) => name.text.clone()
+        .Ref(path) => {
+            let out = path[0].text.clone()
+            for part in path.view_of()[1..] { push_ts_property(mut out, part.text) }
+            out
+        }
+    }
+}
+
+priv fn ts_number(n: Spanned<Number>) -> str { "${n.value.base()}" }
+
+priv fn ts_number_or(n: Option<Spanned<Number>>, default: str) -> str {
+    match n {
+        .Some(given) => ts_number(given)
+        .None => default.clone()
+    }
+}
+
+priv fn ts_name_or_null(name: Option<Name>) -> str {
+    match name {
+        .Some(given) => ts_string(given.text)
+        .None => "null"
+    }
+}
+
+/// Adds the import lines for the names a typed body reads, in name order. Any value in the
+/// catalog scope resolves to its generated module, so content needs no hand-written import.
+pub fn Module.import_reads(mut m: Module, scope: Scope, read: Set<str>) {
+    let names = read.items()
+    names.sort()
+    let first = m.imports.len()
+    for name in names {
+        let .Some(home) = scope.values.get_view_str(name) else { continue }
+        if home == m.name { continue }
+        let line = Import.value("./$home.ts", name)
+        let at = first
+        while at < m.imports.len() && m.imports[at].from != line.from { at += 1 }
+        if at < m.imports.len() { m.imports[at].names.append_move(move line.names) } else { m.imports.push(line) }
+    }
+}
+
+/// `export const LIST = […] as const`, with its Schema and type under `ty`.
+priv fn push_id_list(mut out: str, list: str, ty: str, ids: [str]) {
+    out.push("\nexport const $list = [\n")
+    for id in ids { out.push("  ${ts_string(id)},\n") }
+    out.push("] as const\n")
+    push_schema(mut out, ty, list)
+}
+
+/// The Schema of a list of ids, and its type, under one name.
+priv fn push_schema(mut out: str, ty: str, list: str) {
+    out.push("export const $ty = Schema.Literals($list)\nexport type $ty = typeof $ty.Type\n")
+}
+
+pub fn emit_kinds(catalog: Catalog) -> Module {
+    let m = Module { name: "kinds", imports: [Import.value("effect", "Schema")] }
+    push_id_list(mut m.body, "REQUEST_KINDS", "RequestKind", texts(catalog.request_kinds))
+    push_id_list(mut m.body, "BACKEND_KINDS", "BackendKind", texts(catalog.backend_kinds))
+    push_id_list(mut m.body, "DATA_KINDS", "DataKind", texts(catalog.data_kinds))
+    m
+}
+
+/// The generated type aliases. They live in one module so a `:type` name can be imported wherever
+/// it is used.
+pub fn emit_types(catalog: Catalog, scope: Scope) -> Module {
+    let m = Module { name: "types" }
+    let needs: Vec<Need> = []
+    for ty in catalog.type_defs {
+        for used in type_names(ty.ty) { scope.need_type(used, "types", mut needs) }
+        m.body.push("export type ${ty.name.text} = ${ty.ty}\n")
+    }
+    m.merge_imports(needs)
+    m
+}
+
+/// The Effect Schemas for the catalog's id lists. They live in one generated module so a content
+/// `(id NAME VALUES)` is the only place that decides an id's type.
+pub fn emit_ids(catalog: Catalog, scope: Scope) -> Module {
+    let m = Module { name: "ids" }
+    let needs: Vec<Need> = [Need { from: "effect", name: "Schema", ty: false }]
+    for id in catalog.ids {
+        scope.need_value(id.values.text, "ids", mut needs)
+        push_schema(mut m.body, id.name.text, id.values.text)
+    }
+    m.merge_imports(needs)
+    m
+}
+
+pub fn emit_eras(catalog: Catalog, scope: Scope) -> Module {
+    let m = Module { name: "eras", imports: [Import.ty("./kinds.ts", "RequestKind")] }
+    let read: Set<str> = Set.new()
+    for era in catalog.eras {
+        add_read(mut read, era.name.value)
+        add_read(mut read, era.question.value)
+        add_read(mut read, era.arrivals.value)
+    }
+    m.import_reads(scope, read)
+    m.body.push("""
+
+        export type EraDef = Readonly<{
+          name: string
+          market: number
+          raiseAt: number
+          grant: number
+          dilution: number
+          growth: number
+          apdexTarget: number
+          costIndex: number
+          salaryIndex: number
+          slo: number
+          incidentInterval: number
+          maxSeverity: 1 | 2 | 3
+          mix: Partial<Record<RequestKind, number>>
+          question: string
+          arrivals: string
+        }>
+
+        """)
+    for mix in catalog.mixes {
+        let .Some(name) = mix.name else { continue }
+        m.body.push("\nexport const ${mix_export(name)}: Partial<Record<RequestKind, number>> = {\n")
+        for entry in mix.shares { m.body.push("  ${ts_id_key(entry.kind.text)}: ${ts_number(entry.share)},\n") }
+        m.body.push("}\n")
+    }
+    m.body.push("\nexport const ERAS: ReadonlyArray<EraDef> = [\n")
+    for era in catalog.eras { push_era(mut m.body, era) }
+    m.body.push("]\n")
+    m
+}
+
+priv fn mix_export(name: Name) -> str { "${scream(name.text)}_MIX" }
+
+priv fn push_era(mut out: str, era: Era) {
+    let every = if era.incident_every is .Some(every) { "${every.value.in_unit(.S)}" } else { "0" }
+    let mix = match era.mix {
+        .Named(name) => mix_export(name)
+        .Inline(mix) => {
+            let shares = ["${ts_id_key(entry.kind.text)}: ${ts_number(entry.share)}" for entry in mix.shares]
+            "{ ${std.text.join(shares, ", ")} }"
+        }
+    }
+    out.push("""
+          {
+            name: ${ts_value(era.name.value)},
+            market: ${ts_number(era.market)},
+            raiseAt: ${ts_number_or(era.raise_at, "Number.POSITIVE_INFINITY")},
+            grant: ${ts_number(era.grant)},
+            dilution: ${ts_number(era.dilution)},
+            growth: ${ts_number(era.growth)},
+            apdexTarget: ${ts_number(era.apdex_target)},
+            costIndex: ${ts_number(era.cost_index)},
+            salaryIndex: ${ts_number(era.salary_index)},
+            slo: ${ts_number(era.slo)},
+            incidentInterval: $every,
+            maxSeverity: ${ts_number(era.max_severity)},
+            mix: $mix,
+            question: ${ts_value(era.question.value)},
+            arrivals: ${ts_value(era.arrivals.value)},
+          },
+
+        """)
+}
+
+pub fn emit_incidents(catalog: Catalog, scope: Scope) -> Module {
+    let m = Module {
+        name: "incidents",
+        imports: [
+            Import.value("effect", "Schema"), Import.ty("./kinds.ts", "RequestKind"),
+            Import.ty("./research.ts", "ResearchId"),
+        ],
+    }
+    let read: Set<str> = Set.new()
+    for i in catalog.incidents {
+        add_read(mut read, i.name.value)
+        add_read(mut read, i.cause.value)
+        add_read(mut read, i.prevention.value)
+        if i.surge is .Some(surge) { add_read(mut read, surge.by.value) }
+    }
+    m.import_reads(scope, read)
+    let ids = [i.id.text.clone() for i in catalog.incidents]
+    push_id_list(mut m.body, "INCIDENT_IDS", "IncidentId", ids)
+    push_id_list(mut m.body, "FALLACY_IDS", "FallacyId", texts(catalog.fallacies))
+    m.body.push("\nexport const FALLACY_INCIDENTS: Readonly<Record<FallacyId, IncidentId>> = {\n")
+    for fallacy in catalog.fallacies {
+        for i in catalog.incidents {
+            if i.fallacy is .Some(taught) && taught.text == fallacy.text {
+                m.body.push("  ${ts_id_key(fallacy.text)}: ${ts_string(i.id.text)},\n")
+                break
+            }
+        }
+    }
+    m.body.push("""
+        }
+
+        export type IncidentDef = Readonly<{
+          id: IncidentId
+          name: string
+          era: number
+          severity: 1 | 2 | 3
+          escalatesTo: 1 | 2 | null
+          duration: number
+          cause: string
+          prevention: string
+          actions: ReadonlyArray<ResearchId>
+        }>
+
+        export const KIND_SURGE: Partial<Record<IncidentId, readonly [RequestKind, number]>> = {
+
+        """)
+    for i in catalog.incidents {
+        let .Some(surge) = i.surge else { continue }
+        m.body.push("  ${ts_id_key(i.id.text)}: [${ts_string(surge.kind.text)}, ${ts_value(surge.by.value)}],\n")
+    }
+    m.body.push("}\n\nexport const RUNTIME_INCIDENT_FAILURES: Partial<Record<IncidentId, number>> = {\n")
+    for i in catalog.incidents {
+        if i.failures is .Some(share) { m.body.push("  ${ts_id_key(i.id.text)}: ${ts_number(share)},\n") }
+    }
+    m.body.push("}\n\nexport const CASCADES: Partial<Record<IncidentId, IncidentId>> = {\n")
+    for i in catalog.incidents {
+        if i.cascades is .Some(next) { m.body.push("  ${ts_id_key(i.id.text)}: ${ts_string(next.text)},\n") }
+    }
+    m.body.push("}\n\nexport const INCIDENTS: Record<IncidentId, IncidentDef> = {\n")
+    for i in catalog.incidents { push_incident(mut m.body, i, catalog) }
+    m.body.push("}\n")
+    m
+}
+
+priv fn push_incident(mut out: str, i: Incident, catalog: Catalog) {
+    out.push("""
+          ${ts_id_key(i.id.text)}: {
+            id: ${ts_string(i.id.text)},
+            name: ${ts_value(i.name.value)},
+            era: ${catalog.era_index(i.era.text) ?? 0},
+            severity: ${ts_number(i.severity)},
+            escalatesTo: ${ts_number_or(i.escalates_to, "null")},
+            duration: ${i.duration.value.in_unit(.S)},
+            cause: ${ts_value(i.cause.value)},
+            prevention: ${ts_value(i.prevention.value)},
+            actions: [${ts_list(texts(i.actions))}],
+          },
+
+        """)
+}
+
+pub fn emit_research(catalog: Catalog, scope: Scope) -> Module {
+    let m = Module {
+        name: "research",
+        imports: [
+            Import.value("effect", "Schema"), Import.ty("./types.ts", "InsightPool"),
+            Import.ty("./runtimes.ts", "FrameworkId"),
+        ],
+    }
+    let read: Set<str> = Set.new()
+    for r in catalog.research {
+        add_read(mut read, r.name.value)
+        add_read(mut read, r.blurb.value)
+        if r.advice is .Some(advice) { add_read(mut read, advice.value) }
+        if r.shape is .Some(shape) { for field in shape.fields { add_read(mut read, field.value.value) } }
+    }
+    m.import_reads(scope, read)
+    let ids = [r.id.text.clone() for r in catalog.research]
+    push_id_list(mut m.body, "RESEARCH_IDS", "ResearchId", ids)
+    m.body.push("\nexport type ResearchTrack =\n")
+    for track in catalog.tracks { m.body.push("  | ${ts_string(track.key.text)}\n") }
+    m.body.push("\nexport const RESEARCH_TRACKS: ReadonlyArray<Readonly<{ key: ResearchTrack; label: string }>> = [\n")
+    for track in catalog.tracks {
+        m.body.push("  { key: ${ts_string(track.key.text)}, label: ${ts_string(track.label)} },\n")
+    }
+    m.body.push("""
+        ]
+
+        export type ResearchDef = Readonly<{
+          id: ResearchId
+          name: string
+          track: ResearchTrack
+          cost: number
+          era: number
+          requires: ReadonlyArray<ResearchId>
+          blurb: string
+          advice?: string
+        }>
+
+        export const RESEARCH_LIST: ReadonlyArray<ResearchDef> = [
+
+        """)
+    for r in catalog.research { push_research(mut m.body, r, catalog) }
+    m.body.push("""
+        ]
+
+        /** The Insight pools a study draws on, when they differ from its Era's. */
+        export const RESEARCH_INSIGHT: Partial<Record<ResearchId, ReadonlyArray<InsightPool>>> = {
+
+        """)
+    for r in catalog.research {
+        let .Some(pools) = r.insight else { continue }
+        m.body.push("  ${ts_id_key(r.id.text)}: [${ts_list(texts(pools.items))}],\n")
+    }
+    m.body.push("}\n\nexport type StudyShape =\n")
+    for kind in catalog.shape_kinds {
+        m.body.push("  | Readonly<{ readonly kind: ${ts_string(kind.name.text)}")
+        for field in kind.fields { m.body.push("; readonly ${camel(field.name.text)}: number") }
+        m.body.push(" }>\n")
+    }
+    m.body.push("\nexport const STUDY_SHAPE_KINDS = [\n")
+    for kind in catalog.shape_kinds { m.body.push("  ${ts_string(kind.name.text)},\n") }
+    m.body.push("""
+        ] as const
+        export type StudyShapeKind = (typeof STUDY_SHAPE_KINDS)[number]
+
+        export const SHAPE: Partial<Record<ResearchId, StudyShape>> = {
+
+        """)
+    for r in catalog.research {
+        if r.shape is .Some(shape) { push_shape(mut m.body, r.id, shape, catalog.shape_kinds) }
+    }
+    m.body.push("}\n\nexport const BREADTH: Partial<Record<ResearchId, number>> = {\n")
+    for r in catalog.research { push_breadth(mut m.body, r.id, r.breadth) }
+    m.body.push("}\n\nexport const REGION_BREADTH: Partial<Record<ResearchId, number>> = {\n")
+    for r in catalog.research { push_breadth(mut m.body, r.id, r.region_breadth) }
+    m.body.push("}\n\n/** The research that unlocks each framework. */\nexport const FRAMEWORK_UNLOCKS = {\n")
+    for r in catalog.research {
+        let .Some(framework) = r.unlocks_framework else { continue }
+        m.body.push("  ${ts_id_key(framework.text)}: ${ts_string(r.id.text)},\n")
+    }
+    m.body.push("} as const satisfies Partial<Record<FrameworkId, ResearchId>>\n")
+    m
+}
+
+priv fn push_research(mut out: str, r: Research, catalog: Catalog) {
+    out.push("""
+          {
+            id: ${ts_string(r.id.text)},
+            name: ${ts_value(r.name.value)},
+            track: ${ts_string(r.track.text)},
+            cost: ${r.cost.value.value},
+            era: ${catalog.era_index(r.era.text) ?? 0},
+            requires: [${ts_list(texts(r.prior))}],
+            blurb: ${ts_value(r.blurb.value)},
+
+        """)
+    if r.advice is .Some(advice) { out.push("    advice: ${ts_value(advice.value)},\n") }
+    out.push("  },\n")
+}
+
+/// A study shape, with its fields in the order its kind declares them.
+priv fn push_shape(mut out: str, id: Name, shape: Shape, kinds: [ShapeKind]) {
+    let .Some(at) = kinds.find_index({ kind => kind.name.text == shape.kind.text }) else { return }
+    out.push("  ${ts_id_key(id.text)}: { kind: ${ts_string(shape.kind.text)}")
+    for declared in kinds[at].fields {
+        let .Some(i) = shape.fields.find_index({ f => f.name.text == declared.name.text }) else { continue }
+        let value = match shape.fields[i].value.value {
+            .Num(n) if declared.ty == .Seconds => "${n.in_unit(.S)}"
+            other => ts_value(other)
+        }
+        out.push(", ${camel(declared.name.text)}: $value")
+    }
+    out.push(" },\n")
+}
+
+priv fn push_breadth(mut out: str, id: Name, breadth: Option<Spanned<Number>>) {
+    if breadth is .Some(n) { out.push("  ${ts_id_key(id.text)}: ${n.value.value},\n") }
+}

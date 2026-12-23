@@ -1,0 +1,52 @@
+namespace models.link_fuse
+
+priv fn verdict(m: Rules) -> str { models.step_verdict<Rules, State, Act>(m) }
+
+// Once a breaker opens, it closes (failures or not: the cool-down is time).
+priv fn open_closes(fair: Vec<verify.Fairness<Law>>) -> str {
+    let sp = verify.spec<Rules, State, Act>(Rules { stutters: true })
+    let space = sp.try_explore(.{ name: "link_fuse" }).space
+    let props: Vec<verify.Property<Pred>> = [.LeadsTo { trigger: .Open, response: .Closed }]
+    models.property_verdict(sp.try_liveness_of(space, props, fair, .{ name: "open_closes" }))
+}
+
+test "link_fuse: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "link_fuse" })
+    assert space.states_len() == 312
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+test "link_fuse: an open fuse closes when time runs" {
+    assert open_closes([.Weak { law: .Tick }]) == "proved"
+}
+
+// With nothing forcing a tick, time may stop with the fuse open.
+test "link_fuse: without fair ticks an open fuse may stay open" {
+    assert open_closes([]) == "open_closes"
+}
+
+// The solver ignores `open`: the target keeps getting calls (and retries) while the fuse is open.
+test "link_fuse: an open fuse that sends calls" {
+    assert verdict(Rules { open_guard: false }) == "open_sends_nothing"
+}
+
+// ClosedAt without its `at >= until` guard closes the fuse on the next tick.
+test "link_fuse: closing without the cool-down" {
+    assert verdict(Rules { close_guard: false }) == "closes_after_cooldown"
+}
+
+// `setLinkPolicy` keeps the fuse when the breaker is turned off, so the Link still fails fast.
+test "link_fuse: turning the breaker off keeps the fuse" {
+    assert verdict(Rules { reset_guard: false }) == "off_means_closed"
+}
+
+// A breaker that never trips leaves naive retries at four attempts per call for as long as the
+// target fails.
+test "link_fuse: a breaker that never trips lets storms run" {
+    assert verdict(Rules { trip_guard: false }) == "breaker_ends_storms"
+}
+
+// Backoff without its retry budget retries as much as naive retries.
+test "link_fuse: backoff without a budget" {
+    assert verdict(Rules { budget_guard: false }) == "retries_bounded"
+}

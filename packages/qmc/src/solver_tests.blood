@@ -1,0 +1,115 @@
+/// The Solver catalog, tested through the Blood module it becomes.
+namespace qmc
+
+priv const DATA: str = """
+    (table langs :key id :ids lang-ids [id speed] [php 0.15] [go 1])
+    (records apps :key id :ids app-ids
+      (a :lang "php" :gc (:pause 3) :kinds ["x"])
+      (b :lang "go" :gc null :kinds ["x" "y"]))
+    (def kinds ["x" "y" "z"])
+    (def calls (:a (:y 2)))
+    (def rtt (:p-q 7))
+    (def places ["p" "q"])
+    (def spare 3)
+
+    """
+
+priv fn messages(text: str) -> Vec<str> needs { std.tasks.Tasks } {
+    [d.message.clone() for d in compile_one(text).diagnostics]
+}
+
+/// The errors of one clause beside a `kind` axis and an `app` axis.
+priv fn clause_errors(clause: str) -> Vec<str> needs { std.tasks.Tasks } {
+    messages("$DATA(solver (axis kind :of kinds) (axis app :of app-ids) $clause)\n")
+}
+
+test "declarations write their items and every other scalar" { provide { std.tasks.PoolTasks } {
+    let c = compile_one("""
+        $DATA(solver
+          (axis kind :of kinds :count NK :module kind :test is_kind)
+          (axis lang :of lang-ids :names LANG_IDS :index lang_index)
+          (axis app :of app-ids :count NA)
+          (columns apps :over app (APP_LANG lang :index lang) (APP_GC gc.pause :default -1))
+          (matrix CALLS calls :rows app :cols kind :default 0)
+          (masks apps :over app :bits kind (APP_KINDS kinds))
+          (member HEAVY kinds :over kind :type u8)
+          (axis place :of places)
+          (pairs RTT rtt :over place :default 0))
+        """)
+    assert c.diagnostics.is_empty()
+    let out = c.solver ?? ""
+    let expected = [
+        "namespace solver\n\npub const NK: u64 = 3\n",
+        "namespace solver.kind\npub const X: u64 = 0\npub const Y: u64 = 1\npub const Z: u64 = 2\nnamespace solver\n",
+        "pub fn is_kind(index: u64) -> bool {\n    index < NK\n}\n",
+        "pub const LANG_IDS: [str; 2] = [\"php\", \"go\"]\n",
+        "pub fn lang_index(name: str) -> u64 {\n    match name {\n        \"php\" => 0,\n        \"go\" => 1,\n",
+        "pub const APP_LANG: [u64; 2] = [0, 1]\n",
+        "pub const APP_GC: [f64; 2] = [3.0, -1.0]\n",
+        "pub const CALLS: [[f64; 3]; 2] = [\n    [0.0, 2.0, 0.0],\n    [0.0, 0.0, 0.0],\n]\n",
+        "pub const APP_KINDS: [u64; 2] = [\n    0x1,\n    0x3,\n]\n",
+        "pub const HEAVY: [u8; 3] = [1, 1, 1]\n",
+        "pub const RTT: [[f64; 2]; 2] = [[0.0, 7.0], [7.0, 0.0]]\n",
+        "pub const SPARE: f64 = 3.0\n",
+        "pub const APP_IDS: [str; 2] = [\"a\", \"b\"]\n",
+    ]
+    for text in expected { std.test.assert_eq(text, out.contains(text), true) }
+    // A declaration's name is not written again as a scalar.
+    assert out.count("LANG_IDS") == 1
+} }
+
+test "a declaration that does not match the catalog is an error" { provide { std.tasks.PoolTasks } {
+    assert clause_errors("(columns appz :over app (X lang))") == ["there is no value `APPZ`"]
+    assert clause_errors("(columns apps :over app (X gc.pause))") == [
+        "`X` mixes a number and nothing; a Solver array holds numbers, flags, or strings, so give it a :default",
+    ]
+    assert clause_errors("(columns apps :over app (X lang :index kind))") == [
+        "`X` reads Str(\"php\"), which is not on the axis `kind`",
+    ]
+    assert clause_errors("(member X lang-ids :over kind)") == [
+        "`go` is not on the axis `kind`", "`php` is not on the axis `kind`",
+    ]
+    assert clause_errors("(columns apps :over app (X lang)) (columns apps :over app (X lang))") == [
+        "the Solver catalog already has an item `X`",
+    ]
+    assert clause_errors("(columns apps :over aps (X lang))")[0] == "there is no axis declared before this `aps`"
+    assert clause_errors("(axis place :of (\"p\"))") == [
+        "`:of` names one or more values, like (request-kinds backend-kinds)",
+    ]
+} }
+
+/// The errors of an enum column over two rows with these values.
+priv fn mode_errors(a: str, b: str) -> Vec<str> needs { std.tasks.Tasks } {
+    messages("""
+        (records ms :key id :ids m-ids (p :mode "$a") (q :mode "$b"))
+        (solver (axis m :of m-ids :count NM) (columns ms :over m (MODE mode :enum Mode)))
+        """)
+}
+
+test "a content string that becomes a name must be one" { provide { std.tasks.PoolTasks } {
+    assert clause_errors("(columns apps :over app (X lang :enum \"Lang {}\"))") == [
+        "`Lang {}` cannot be a Blood name in the Solver catalog",
+    ]
+    assert mode_errors("ok", "Thr$${x}eads") == [
+        "`MODE` has the value \"Thr$${x}eads\", which cannot be a Blood enum variant",
+    ]
+    assert mode_errors("write-behind", "writeBehind") == [
+        "`MODE` has the values \"write-behind\" and \"writeBehind\", which both become the variant `WriteBehind`",
+    ]
+} }
+
+/// The errors of a mask over an axis of these ids.
+priv fn wide_errors(ids: str) -> Vec<str> needs { std.tasks.Tasks } {
+    messages("(def wide-ids [$ids])\n(solver (axis wide :of wide-ids) (mask ALL wide-ids :bits wide))\n")
+}
+
+test "a mask axis holds at most 64 ids" { provide { std.tasks.PoolTasks } {
+    let ids = std.text.join(["\"k$i\"" for i in 0..64], " ")
+    assert wide_errors(ids).is_empty()
+    assert wide_errors("$ids \"k64\"") == ["a mask is a u64, but the axis `wide` has 65 ids"]
+} }
+
+test "a dollar in a content string stays plain text" { provide { std.tasks.PoolTasks } {
+    let c = compile_one("(def ids [\"a\"])\n(def price \"$$five\")\n(solver (axis p :of ids))\n")
+    assert (c.solver ?? "").contains("pub const PRICE: str = \"$$$$five\"\n")
+} }

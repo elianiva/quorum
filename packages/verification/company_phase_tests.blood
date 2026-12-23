@@ -1,0 +1,15 @@
+namespace models.company_phase
+
+test "company_phase: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "company_phase" })
+    assert space.states_len() == 209
+    assert models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(Rules {}, space) is .None
+}
+
+// Drops the id guard, so a stale Loaded replaces the Opening id.
+test "company_phase: without the id guard a stale Loaded replaces the Opening id" {
+    let m = Rules { guard_id: false }
+    let found = verify.spec<Rules, State, Act>(m).try_explore(.{ name: "company_phase" })
+    assert models.verdict_name(found.verdict) == "proved"
+    assert models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(m, found.space) == .Some("stale_loaded_keeps")
+}

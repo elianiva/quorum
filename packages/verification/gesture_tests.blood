@@ -1,0 +1,20 @@
+namespace models.gesture
+
+priv fn explored(m: Rules) -> verify.Explored<State, Act, verify.Exact<Rules, State>> {
+    verify.spec<Rules, State, Act>(m).try_explore(.{ name: "gesture" })
+}
+
+test "gesture: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "gesture" })
+    assert space.states_len() == 280
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+test "gesture: without letGo in beginPinch, a drag card stays held under a pinch" {
+    assert models.verdict_name(explored(Rules { let_go: false }).verdict) == "pinch_drops_the_card"
+}
+
+test "gesture: without the press-time guard, a footer that does not hold still starts a hold" {
+    let m = Rules { hold_guard: false }
+    assert models.broken_step(m, explored(m).space) == .Some("hold_needs_press")
+}

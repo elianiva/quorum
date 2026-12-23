@@ -1,0 +1,407 @@
+/// Plain data: the value of a `(def NAME value)`, for tables and numbers that need no form of
+/// their own.
+///
+/// A value is a number, a string, `true`, `false`, `null`, `undefined`, `Infinity`, a name of
+/// another value, a row `[a b c]` (an array), or a list:
+///
+/// - `(:key value …)` or `(record "key" value …)`: a record
+/// - `(... NAME)` inside a row or a record: spread another value
+/// - `(ref NAME key 0)`: a property of another value
+/// - `(+ a b)`, `(- a b)`, `(* a b)`, `(/ a b)`, `(- a)`: arithmetic, emitted as written so the
+///   generated code computes the same floating-point value the hand-written code did
+/// - `(as "Type" value)`: a TypeScript type assertion
+/// - `(era NAME)`, `(mix :kind share …)`, and `(text "prose with {holes}")`
+namespace qmc
+
+pub struct Datum {
+    pub kind: D
+    /// What the value is made of: items, fields, operands, or the one value an assertion wraps.
+    pub parts: Vec<Part> = []
+    pub span: Span
+}
+
+pub enum D {
+    Num(Ratio)
+    Str(str)
+    Bool(bool)
+    Null
+    Undefined
+    Inf
+    Ref(Name)
+    /// `(ref NAME key 0)`.
+    Member(Name, Vec<Key>)
+    /// `(era NAME)`: an Era id, resolved to its index after every Era is known.
+    Era(Name)
+    Array
+    Record
+    /// `(mix :kind share …)`: a record of request kind shares that the mix check sums to 100%.
+    Mix
+    Neg
+    /// `+ - * /` over two or more operands, folded from the left.
+    Op(u8)
+    As(str)
+    /// `(text "… {path} …")`: prose whose holes read catalog values, one part for each hole.
+    /// `render_texts` replaces it with the finished string before any output is written.
+    Text(Vec<Piece>)
+}
+
+/// One value inside another. A field has a key; a spread item or field has none.
+pub struct Part { pub key: Option<Name> = .None, pub spread: bool = false, pub value: Datum }
+
+@derive(Eq)
+pub enum Key { Name(str), Index(u64) }
+
+/// Literal text, then the hole that follows it, if any.
+pub struct Piece { pub text: str, pub hole: Option<Hole> }
+
+/// How to print the value of `{eras.garage.apdexTarget %}`.
+pub struct Hole {
+    pub format: Format
+    /// The hole as written, without the braces.
+    pub source: str
+}
+
+@derive(Copy, Eq)
+pub enum Format {
+    /// A number with thousands separators, such as `1,500` or `0.85`.
+    Number
+    /// A share as a percentage: `0.85` prints `85%`.
+    Percent
+    /// A factor: `2.5` prints `2.5×`.
+    Times
+}
+
+/// Calls `f` on a datum and everything inside it, each value before its parts.
+pub fn Datum.visit(d: Datum, f: Datum -> ()) {
+    f(d)
+    for part in d.parts { part.value.visit(f) }
+}
+
+/// Lets `f` change a datum and everything inside it, each value after its parts.
+pub fn Datum.edit(mut d: Datum, f: (mut Datum) -> ()) {
+    for part in mut d.parts { part.value.edit(f) }
+    f(mut d)
+}
+
+/// The value name a datum reads, not counting what its parts read.
+pub fn Datum.reads(d: Datum) -> Option<view Name> {
+    match d.kind {
+        .Ref(name) | .Member(name, _) => .Some(name)
+        _ => .None
+    }
+}
+
+/// The keys of a record's own fields, without what it spreads.
+pub fn Datum.keys(d: Datum) -> Vec<Name> {
+    let keys: Vec<Name> = []
+    for part in d.parts { if part.key is .Some(key) { keys.push(key.clone()) } }
+    keys
+}
+
+priv fn bad_value(mut sink: Sink, span: Span, move message: str) {
+    sink.error("bad-value", span, move message)
+}
+
+pub fn name_of(form: Sexp) -> Option<Name> {
+    let text = form.symbol()?
+    .Some(Name { text: text.to_owned(), span: form.span })
+}
+
+/// The text of a symbol or a string.
+pub fn word_of(form: Sexp) -> Option<view str> {
+    match form.kind {
+        .Symbol(text) | .Str(text) => .Some(text)
+        _ => .None
+    }
+}
+
+/// Lowers a value. `.None` means the error is in the sink.
+pub fn lower_datum(form: Sexp, mut sink: Sink) -> Option<Datum> {
+    let span = form.span
+    let kind: D = match form.kind {
+        .Num(n) => {
+            if n.unit.dimension() == .Time {
+                bad_value(mut sink, span, "a def value has no time unit; name the unit in the def instead")
+                return .None
+            }
+            .Num(n.base())
+        }
+        .Str(s) => .Str(s.clone())
+        .Symbol(s) => match s {
+            "true" => .Bool(true)
+            "false" => .Bool(false)
+            "null" => .Null
+            "undefined" => .Undefined
+            "Infinity" => .Inf
+            _ => .Ref(Name { text: s.clone(), span })
+        }
+        .Keyword(k) => {
+            bad_value(mut sink, span, "`:$k` is a record key; write (:$k value …)")
+            return .None
+        }
+        .Row(items) => {
+            let parts = Vec.with_capacity<Part>(items.len())
+            for item in items { parts.push(lower_item(item, mut sink)?) }
+            return .Some(Datum { kind: .Array, parts, span })
+        }
+        .List(items) => return lower_list(form, items, mut sink)
+    }
+    .Some(Datum { kind, span })
+}
+
+/// Whether a form is `(... value)`.
+priv fn is_spread(form: Sexp) -> bool { form.has_head("...") }
+
+/// An item of a row, or the value a record spreads.
+priv fn lower_item(form: Sexp, mut sink: Sink) -> Option<Part> {
+    if !is_spread(form) { return .Some(Part { value: lower_datum(form, mut sink)? }) }
+    let items = form.list()?
+    if items.len() != 2 {
+        bad_value(mut sink, form.span, "write (... NAME)")
+        return .None
+    }
+    .Some(Part { spread: true, value: lower_datum(items[1], mut sink)? })
+}
+
+priv fn lower_list(form: Sexp, items: [Sexp], mut sink: Sink) -> Option<Datum> {
+    let span = form.span
+    if items.is_empty() {
+        bad_value(mut sink, span, "an empty list is no value; write [] or (record)")
+        return .None
+    }
+    if items[0].is_key() { return .Some(Datum { kind: .Record, parts: lower_fields(items, mut sink)?, span }) }
+    let args = items[1..]
+    let head = items[0].symbol() ?? ""
+    match head {
+        "record" => .Some(Datum { kind: .Record, parts: lower_fields(args, mut sink)?, span })
+        "era" => {
+            if args.len() != 1 {
+                bad_value(mut sink, span, "write (era NAME)")
+                return .None
+            }
+            .Some(Datum { kind: .Era(name_of(args[0])?), span })
+        }
+        "ref" => .Some(Datum { kind: lower_ref(form, args, mut sink)?, span })
+        "+" | "-" | "*" | "/" => {
+            let negates = head == "-" && args.len() == 1
+            if args.len() < 2 && !negates {
+                bad_value(mut sink, span, "`$head` takes two or more operands")
+                return .None
+            }
+            let parts = Vec.with_capacity<Part>(args.len())
+            for arg in args { parts.push(Part { value: lower_datum(arg, mut sink)? }) }
+            .Some(Datum { kind: if negates { .Neg } else { .Op(head.byte(0)) }, parts, span })
+        }
+        "mix" => .Some(Datum { kind: .Mix, parts: lower_mix_fields(args, mut sink)?, span })
+        "text" => {
+            if args.len() == 1 {
+                if args[0].kind is .Str(template) { return lower_text(template, args[0].span, span, mut sink) }
+            }
+            bad_value(mut sink, span, "write (text \"prose with {holes}\")")
+            .None
+        }
+        "as" => {
+            if args.len() != 2 {
+                bad_value(mut sink, span, "write (as Type value)")
+                return .None
+            }
+            let ty = type_expr(args[0], mut sink)?
+            .Some(Datum { kind: .As(ty), parts: [Part { value: lower_datum(args[1], mut sink)? }], span })
+        }
+        _ => {
+            bad_value(mut sink, items[0].span, "`$head` is not a value form")
+            .None
+        }
+    }
+}
+
+priv fn lower_ref(form: Sexp, args: [Sexp], mut sink: Sink) -> Option<D> {
+    if args.is_empty() || args[0].symbol().is_none() {
+        bad_value(mut sink, form.span, "write (ref NAME key …)")
+        return .None
+    }
+    let path: Vec<Key> = []
+    for part in args[1..] {
+        match part.kind {
+            .Symbol(s) | .Str(s) => path.push(.Name(s.clone()))
+            .Num(n) if n.value.is_int() && !n.value.neg => path.push(.Index(n.value.num.low_u64()))
+            _ => {
+                bad_value(mut sink, part.span, "a path part is a name or an index")
+                return .None
+            }
+        }
+    }
+    if path.is_empty() {
+        bad_value(mut sink, form.span, "(ref NAME) is just NAME")
+        return .None
+    }
+    .Some(.Member(name_of(args[0])?, move path))
+}
+
+/// `:key value` pairs, with `(... NAME)` to spread another record between them.
+priv fn lower_fields(items: [Sexp], mut sink: Sink) -> Option<Vec<Part>> {
+    let parts: Vec<Part> = []
+    let i: u64 = 0
+    while i < items.len() {
+        let item = items[i]
+        if is_spread(item) {
+            parts.push(lower_item(item, mut sink)?)
+            i += 1
+            continue
+        }
+        let text = match item.kind {
+            .Keyword(k) | .Str(k) => k.clone()
+            _ => {
+                bad_value(mut sink, item.span, "expected a record key like :name, found ${item.describe()}")
+                return .None
+            }
+        }
+        if i + 1 >= items.len() {
+            bad_value(mut sink, item.span, "`$text` has no value")
+            return .None
+        }
+        let value = lower_datum(items[i + 1], mut sink)?
+        parts.push(Part { key: .Some(Name { text, span: item.span }), value })
+        i += 2
+    }
+    .Some(move parts)
+}
+
+/// The `:kind share` pairs of a `(mix …)`. The check pass sums them like an Era's mix.
+priv fn lower_mix_fields(args: [Sexp], mut sink: Sink) -> Option<Vec<Part>> {
+    let parts: Vec<Part> = []
+    let at: u64 = 0
+    while at < args.len() {
+        let key = args[at]
+        if at + 1 >= args.len() || !key.is_key() {
+            bad_value(mut sink, key.span, "a mix is :kind share pairs, like :page 60%")
+            return .None
+        }
+        let value = args[at + 1]
+        let n = match value.kind {
+            .Num(n) => n
+            _ => {
+                bad_value(mut sink, value.span, "a mix share is a percentage, like 8%")
+                return .None
+            }
+        }
+        if n.unit.dimension() != .Share {
+            bad_value(mut sink, value.span, "a mix share is a percentage; write ${n.value.mul(Ratio.int(100))}%")
+            return .None
+        }
+        let share = n.base()
+        if share.neg || share > Ratio.int(1) {
+            bad_value(mut sink, value.span, "a mix share is between 0% and 100%")
+            return .None
+        }
+        let kind = Name { text: key.keyword()?.to_owned(), span: key.span }
+        parts.push(Part { key: .Some(move kind), value: Datum { kind: .Num(share), span: value.span } })
+        at += 2
+    }
+    .Some(move parts)
+}
+
+/// The pieces of a `(text …)` template. A hole is `{PATH}` or `{PATH FORMAT}`: PATH is a value
+/// name and then property names or indices joined with `.`, and FORMAT is `%` or `x`. `{{` and
+/// `}}` write a literal brace.
+priv fn lower_text(template: str, at: Span, span: Span, mut sink: Sink) -> Option<Datum> {
+    let bytes: [u8] = template
+    let pieces: Vec<Piece> = []
+    let parts: Vec<Part> = []
+    let literal = ""
+    let ok = true
+    let i: u64 = 0
+    while i < bytes.len() {
+        let run = i
+        while i < bytes.len() && bytes[i] != '{' && bytes[i] != '}' { i += 1 }
+        literal.push(template[run..i])
+        if i >= bytes.len() { break }
+        let brace = bytes[i]
+        if i + 1 < bytes.len() && bytes[i + 1] == brace {
+            literal.push(if brace == '{' { "{" } else { "}" })
+            i += 2
+            continue
+        }
+        if brace == '}' {
+            bad_value(mut sink, at, "a `}` with no `{`; write `}}` for a literal brace")
+            ok = false
+            i += 1
+            continue
+        }
+        let close = std.bytes.find_byte(bytes, i, bytes.len(), '}')
+        let source = template[i + 1..close].clone()
+        if close >= bytes.len() {
+            bad_value(mut sink, at, "the hole `{$source` has no `}`")
+            return .None
+        }
+        i = close + 1
+        try {
+            let (value, format) = read_hole(source, at)?
+            pieces.push(Piece { text: std.mem.replace(mut literal, ""), hole: .Some(Hole { format, source }) })
+            parts.push(Part { value })
+        } catch {
+            BadHole { why } => {
+                bad_value(mut sink, at, move why)
+                ok = false
+            }
+        }
+    }
+    if pieces.is_empty() && ok {
+        bad_value(mut sink, at, "a (text …) without a {hole} is a plain string")
+        return .None
+    }
+    pieces.push(Piece { text: move literal, hole: .None })
+    if ok { .Some(Datum { kind: .Text(move pieces), parts, span }) } else { .None }
+}
+
+/// Why the text between two braces is not a hole.
+priv struct BadHole { why: str }
+
+/// The value a hole reads and how it prints it.
+priv fn read_hole(source: str, span: Span) -> (Datum, Format) fails { BadHole } {
+    let words = split_words(source)
+    if words.is_empty() { fail BadHole { why: "an empty hole; write {name.key}" } }
+    let format: Format = .Number
+    if words.len() > 1 {
+        format = match words[1] {
+            "%" => .Percent
+            "x" => .Times
+            other => fail BadHole { why: "`$other` is not a format; write `%` or `x`" }
+        }
+    }
+    if words.len() > 2 { fail BadHole { why: "`{$source}` is a path and at most one format" } }
+    let path = words[0]
+    let keys: Vec<Key> = []
+    let names = path.split(".")
+    for part in names {
+        if part.is_empty() { fail BadHole { why: "`$path` has an empty part" } }
+        keys.push(read_key(part))
+    }
+    let base = Name { text: names[0].clone(), span }
+    let _ = keys.try_remove(0)
+    let kind: D = if keys.is_empty() { .Ref(move base) } else { .Member(move base, move keys) }
+    (Datum { kind, span }, format)
+}
+
+priv fn split_words(text: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let word = ""
+    for c in text.chars() {
+        if !std.text.is_whitespace(c) {
+            word.push_char(c)
+        } else if !word.is_empty() {
+            words.push(std.mem.replace(mut word, ""))
+        }
+    }
+    if !word.is_empty() { words.push(move word) }
+    words
+}
+
+/// A path part of only digits is an index.
+priv fn read_key(part: str) -> Key {
+    let digits: view str = if part.starts_with("+") { part[1..] } else { part[..] }
+    try { .Index(std.num.parse_u64(digits)?) } catch {
+        std.Malformed { .. } => .Name(part.clone())
+        std.Overflow { .. } => .Name(part.clone())
+    }
+}

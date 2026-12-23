@@ -1,0 +1,9 @@
+namespace qmc
+
+test "a column counts characters after multibyte text" {
+    let file = SourceFile.new("a.qm", "(a)\n\"é\" b\n")
+    let b = file.text.find("b")?
+    assert file.place(b) == Place { line: 2, column: 5 }
+    assert file.line(2) == "\"é\" b"
+    assert file.place(0) == Place { line: 1, column: 1 }
+}

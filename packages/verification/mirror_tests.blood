@@ -1,0 +1,83 @@
+namespace models.mirror
+
+priv fn verdict(m: Rules) -> str { models.step_verdict<Rules, State, Act>(m) }
+
+// An Apply that can land before the clock stops does land.
+priv fn apply_lands(fair: Vec<verify.Fairness<Law>>) -> str {
+    let sp = verify.spec<Rules, State, Act>(Rules { stutters: true })
+    let space = sp.try_explore(.{ name: "mirror" }).space
+    let props: Vec<verify.Property<Pred>> = [.LeadsTo { trigger: .Lands, response: .NotApplying }]
+    models.property_verdict(sp.try_liveness_of(space, props, fair, .{ name: "apply_lands" }))
+}
+
+test "mirror: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "mirror" })
+    assert space.states_len() == 3144
+    assert models.broken_step(Rules {}, space) == .None
+}
+
+// A Node sold while its Mirror applies comes back unbilled when the Apply lands.
+test "mirror: a sell while applying lands unbilled" {
+    assert verdict(Rules { sell_refused: false }) == "land_is_billed"
+}
+
+// The drift scan runs on an Applying Mirror and moves it out of Applying before it lands.
+test "mirror: scanning an Applying Mirror leaves Applying without landing" {
+    assert verdict(Rules { skip_applying: false }) == "applying_only_lands"
+}
+
+// An Apply lands before `readyAt`.
+test "mirror: an Apply without the wait lands early" {
+    assert verdict(Rules { land_wait: false }) == "applying_only_lands"
+}
+
+// `since` restarts on every tick while Drifted.
+test "mirror: since restarts without the guard" {
+    assert verdict(Rules { keep_since: false }) == "since_kept"
+}
+
+// An automatic Apply starts without waiting `syncDelay`.
+test "mirror: an automatic Apply without the wait" {
+    assert verdict(Rules { auto_wait: false }) == "auto_apply_waits"
+}
+
+// The game clock keeps ticking (`advanceMirrors` runs every Step), so an Apply lands.
+test "mirror: an Apply lands" {
+    assert apply_lands([.Weak { law: .Tick }]) == "proved"
+}
+
+// Without the clock, an Apply may stay Applying forever.
+test "mirror: without the clock an Apply may never land" {
+    assert apply_lands([]) == "apply_lands"
+}
+
+// Checks the inductive step over every state of each bounded clock up to 8 ticks and up to 3
+// sells and Applies, reachable or not. Longer clocks and more runs are not checked.
+test "mirror: the rules are inductive for a bounded clock of 8 and 3 runs" {
+    let checked: u64 = 0
+    for max_time in 0u16..=8 {
+        for max_runs in 0u8..=3 {
+            let m = Rules { max_time, max_runs }
+            for time in 0..=max_time {
+                let slice = domain(m, time)
+                assert models.broken_induction<Rules, State, Act>(m, slice) == .None
+                assert models.broken_step_over<Rules, State, Act>(m, slice) == .None
+                checked += models.inductive_count(m, slice)
+            }
+        }
+    }
+    assert checked > 0
+}
+
+// The code's own delays, in half-minutes, for packages/simulation/test/mirror-model.test.ts. The
+// walk explores it only up to `explore_until` (time 24) and checks the states one tick past it,
+// so the test counts the states at time 24 or less.
+test "mirror: the played model reaches 297135 early states" {
+    let m = Rules { max_time: 160, max_runs: 3, poll_delay: 6, stage_delay: 120, refresh_wait: 1, create_wait: 60, explore_until: 24 }
+    let space = verify.spec<Rules, State, Act>(m).explore(.{ name: "mirror" })
+    let early: u64 = 0
+    for index in 0..space.states_len() {
+        if space.get_cloned(index) is .Some(s) && s.time <= 24 { early += 1 }
+    }
+    assert early == 297_135
+}

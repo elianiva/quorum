@@ -1,6 +1,6 @@
 // Drives the real Design actions through random moves and checks each run against
-// verification/design.spock with `spock trace`, and checks that the model's `connect` guard
-// agrees with `linkRefusalOf` for every pair of Nodes in every state the run reaches.
+// packages/verification/design.blood, and checks that the model's `connect` guard agrees with
+// `linkRefusalOf` for every pair of Nodes in every state the run reaches.
 import { Result } from 'effect'
 import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
@@ -10,9 +10,9 @@ import { node, preseedGame } from '../src/company.ts'
 import { RUNNING, down } from '../src/life.ts'
 import { isDown } from '../src/lookups.ts'
 import type { Game } from '../src/state.ts'
-import { traceRefusal, type TraceLine } from './spock.ts'
+import { traceRefusal, type TraceLine } from '@quorum/verification'
 
-// The model's atoms, `model code` in design.spock, with their Component.
+// The model's atoms, `model code` in design.blood, with their Component.
 const ATOMS = {
   u: 'users',
   l1: 'lb',
@@ -34,7 +34,7 @@ type Atom = keyof typeof ATOMS
 const IDS = Object.keys(ATOMS) as ReadonlyArray<Atom>
 const STORES: ReadonlyArray<Atom> = ['d1', 'd2', 'r']
 
-// The model's catalog copy: `outbound`, `accepts`, `sends`, `max_out` in design.spock.
+// The model's catalog copy: `outbound`, `accepts`, `sends`, `max_out` in design.blood.
 type Kind = 'Web' | 'Read' | 'Write' | 'Task' | 'Change' | 'Other'
 type Comp = (typeof ATOMS)[Atom]
 const OUTBOUND: Record<Comp, ReadonlyArray<Comp>> = {
@@ -130,7 +130,7 @@ const observe = (game: Game): Seen => ({
     .map((entry) => entry.id as Atom),
 })
 
-// `State::can_link` in design.spock, over what the code exposes.
+// `State::can_link` in design.blood, over what the code exposes.
 const modelCanLink = (seen: Seen, a: Atom, b: Atom): boolean => {
   const ta = ATOMS[a]
   const tb = ATOMS[b]
@@ -313,7 +313,7 @@ const pickMove = (game: Game, roll: () => number): Move => {
 const RUNS = 40
 const MOVES = 30
 
-describe('the Design graph against design.spock', () => {
+describe('the Design graph against design.blood', () => {
   test("the model's copy of the catalog matches the catalog", () => {
     const comps = Object.keys(OUTBOUND) as ReadonlyArray<Comp>
     for (const comp of comps) {
@@ -365,7 +365,7 @@ describe('the Design graph against design.spock', () => {
         logged.add(move.action)
         compare(at)
       }
-      const refusal = traceRefusal('design.spock', 'code', lines)
+      const refusal = traceRefusal('design', lines)
       expect(refusal, `run ${run}\n${lines.map((l) => JSON.stringify(l)).join('\n')}`).toBeNull()
     }
     expect(disagreements.slice(0, 5)).toEqual([])
@@ -452,6 +452,6 @@ describe('the Design graph against design.spock', () => {
       seen = after
       lines.push({ action, args: action === 'box' ? [args] : args, state: seen })
     }
-    expect(traceRefusal('design.spock', 'code', lines)).toBeNull()
+    expect(traceRefusal('design', lines)).toBeNull()
   })
 })

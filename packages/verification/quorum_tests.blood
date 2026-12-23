@@ -1,0 +1,30 @@
+namespace models.quorum
+
+priv fn verdict(m: Rules) -> str {
+    models.verdict_name(verify.spec<Rules, State, Act>(m).try_explore(.{ name: "quorum" }).verdict)
+}
+
+test "quorum: the code keeps every rule" {
+    let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "quorum" })
+    assert space.states_len() == 42_924
+}
+
+// R + W >= N calls N = 2, R = W = 1 fresh, but the read can ask the replica the write skipped.
+test "quorum: an off-by-one overlap reads stale data as fresh" {
+    assert verdict(Rules { strict_overlap: false }) == "fresh_reads"
+}
+
+// Comparing R and W with N alone serves a W = N write with a replica gone.
+test "quorum: ignoring a lost replica serves a write that cannot form a quorum" {
+    assert verdict(Rules { counts_lost: false }) == "refusals_match_quorum"
+}
+
+test "quorum: without the refusal, R or W can exceed N" {
+    assert verdict(Rules { settings_guard: false }) == "quorum_fits"
+}
+
+// In the Missed Write Sandbox (N 3, R 1, W 1), Read your writes on both App Servers took `buy` stale
+// from 4.7% to 1.98%, the share of R 2, W 2. Only R + W > N prevents a missed write.
+test "quorum: Read your writes does not make a weak quorum fresh" {
+    assert verdict(Rules { ryw_needs_primary: false }) == "fresh_checkouts"
+}

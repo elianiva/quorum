@@ -94,7 +94,7 @@ test "Users send every request kind to their load balancer" {
     for kind in 0..NR {
         let slots = splits.slots(design, 0, kind, weights)
         assert slots.end - slots.first == 1
-        assert splits.pair(slots.first).edge == 0 && splits.pair(slots.first).share == 1.0
+        assert splits.pair(slots.first).edge() == 0 && splits.pair(slots.first).share == 1.0
     }
 }
 

@@ -20,9 +20,9 @@ pub struct Bill {
 }
 
 fn mean_service_of(t: Tree, slot: u64) -> f64 {
-    let rates = t.pass.arriving[slot]
-    let model = t.pass.models[slot]
-    let order = t.pass.order[slot]
+    let rates: view [f64; 33] = t.pass.arriving[slot]
+    let model: view Model = t.pass.models[slot]
+    let order: view Order = t.pass.order[slot]
     let spent: f64 = 0.0
     let rate: f64 = 0.0
     for index in 0..order.len {
@@ -41,8 +41,8 @@ fn egress_of(t: Tree, rows: [NodeRow]) -> f64 {
     let design = t.board.design
     let egress: f64 = 0.0
     for slot in 0..rows.len() {
-        let node = t.board.nodes[slot]
-        let rates = t.pass.arriving[slot]
+        let node: view Node = t.board.nodes[slot]
+        let rates: view [f64; 33] = t.pass.arriving[slot]
         if node.type_code == solver.component.SERVER {
             let bytes: f64 = match t.pass.models[slot].resources.network_kbps {
                 .Some(gauge) => gauge.used
@@ -51,7 +51,7 @@ fn egress_of(t: Tree, rows: [NodeRow]) -> f64 {
             let r2_share: f64 = 0.0
             if game.has(solver.research.EGRESS_OPTIMIZATION) && rows[slot].inbound > 0.0 {
                 for edge in design.outs.of(slot) {
-                    let child = t.board.nodes[design.target(edge)]
+                    let child: view Node = t.board.nodes[design.target(edge)]
                     if child.type_code == solver.component.STORAGE && child.r2 { r2_share = (rates[solver.kind.UPLOAD] + rates[solver.kind.MEDIA]) / rows[slot].inbound }
                 }
             }
@@ -64,7 +64,7 @@ fn egress_of(t: Tree, rows: [NodeRow]) -> f64 {
     for edge in t.pass.link_order {
         let place = design.edges[edge].egress
         if place != 0 {
-            let kinds = t.pass.link_kinds[edge]
+            let kinds: view Order = t.pass.link_kinds[edge]
             for index in 0..kinds.len {
                 let kind = kinds.at(index)
                 let kb: f64 = if kind >= NR { BACKEND_KB } else { PROFILE_PAYLOAD_KB[kind] }
@@ -75,7 +75,7 @@ fn egress_of(t: Tree, rows: [NodeRow]) -> f64 {
     }
     if game.spread_regions > 1.0 {
         for slot in 0..rows.len() {
-            let node = t.board.nodes[slot]
+            let node: view Node = t.board.nodes[slot]
             if node.type_code == solver.component.WIDE && node.spread && !node.down {
                 egress += ((split_work(t.pass.arriving[slot]).writes * (game.spread_regions - 1.0) * SPREAD_REPLICATION_KB) / KB_PER_GB) * EGRESS_CROSS_REGION
             }
@@ -95,9 +95,9 @@ pub fn bill_of(t: Tree, rows: [NodeRow], checkouts: f64) -> Bill {
     let box_burn: f64 = 0.0
     let second_provider = false
     for slot in 0..rows.len() {
-        let node = t.board.nodes[slot]
+        let node: view Node = t.board.nodes[slot]
         let type_code = node.type_code
-        let rates = t.pass.arriving[slot]
+        let rates: view [f64; 33] = t.pass.arriving[slot]
         box_burn += node.burn
         if type_code == solver.component.PSP && node.second_provider { second_provider = true }
         if node.down { continue }
@@ -207,7 +207,7 @@ fn velocity_of(t: Tree, rows: [NodeRow]) -> f64 {
     let verification: f64 = if t.board.game.has(solver.research.FORMAL_VERIFICATION) { FORMAL_VERIFICATION_VELOCITY } else { 1.0 }
     let velocity: f64 = 0.0
     for slot in 0..rows.len() {
-        let node = t.board.nodes[slot]
+        let node: view Node = t.board.nodes[slot]
         if node.type_code == solver.component.SERVER {
             let weight: f64 = if traffic > 0.0 { rows[slot].inbound / traffic } else { 1.0 / servers }
             velocity += weight * LANGUAGE_VELOCITY[RUNTIME_LANGUAGE[node.runtime]] * verification * FRAMEWORK_VELOCITY[node.framework] * RUNTIME_VELOCITY[node.runtime]

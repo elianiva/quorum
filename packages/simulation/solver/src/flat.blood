@@ -5,25 +5,23 @@ const DOC_FIXED_MS: f64 = 3.0
 const WIDE_REPLICA_MS: f64 = 2.0
 
 /// A Component with one capacity for every kind.
-pub fn flat_model(capacity: f64, arriving: [f64; 33], order: Order, fixed_ms: f64, variable_ms: f64, boost: f64) -> Model {
+pub fn flat_model(capacity: f64, arriving: [f64; 33], order: Order, fixed_ms: f64, variable_ms: f64, boost: f64, mut out: Model) {
     let utilization: f64 = if capacity == std.f64.INFINITY { 0.0 } else { order.sum(arriving) / (capacity * boost) }
     let slow = variable_ms + wait_for(variable_ms, utilization, 1.0)
-    let out = Model {
-        utilization
-        share: kept_at(utilization)
-        capacity: capacity * boost
-        limit: if utilization <= 0.0 { solver.limit.NONE } else { solver.limit.THROUGHPUT }
-        service_mask: order.seen
-    }
+    out.clear()
+    out.utilization = utilization
+    out.share = kept_at(utilization)
+    out.capacity = capacity * boost
+    out.limit = if utilization <= 0.0 { solver.limit.NONE } else { solver.limit.THROUGHPUT }
+    out.service_mask = order.seen
     for index in 0..order.len {
         let kind = order.at(index)
         out.service_fixed[kind] = fixed_ms
         out.service_variable[kind] = slow
     }
-    out
 }
 
-pub fn flat_component(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64) -> Model {
+pub fn flat_component(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64, mut out: Model) {
     let scale = flat_scale(node.size)
     let type_code = node.type_code
     let capacity = std.f64.INFINITY
@@ -70,17 +68,21 @@ pub fn flat_component(game: Game, node: Node, rates: [f64; 33], order: Order, bo
         fixed_ms = GPU_FIRST_TOKEN_MS + (if game.has(solver.research.CONTINUOUS_BATCHING) { 0.0 } else { GPU_BATCHES_TTFT[batch] })
         variable_ms = 100.0
     } else if type_code == solver.component.SEARCH {
-        return search_model(game, node, rates, order, boost)
+        search_model(game, node, rates, order, boost, mut out)
+        return
     } else if type_code == solver.component.WIDE {
-        return wide_model(game, node, rates, order, boost)
+        wide_model(game, node, rates, order, boost, mut out)
+        return
     } else if type_code == solver.component.QUEUE {
         capacity = QUEUE_RATE * scale
         fixed_ms = 2.0
         variable_ms = 0.05
     } else if type_code == solver.component.DSQL {
-        return dsql_model(node, rates, order, boost)
+        dsql_model(node, rates, order, boost, mut out)
+        return
     } else if type_code == solver.component.DOC {
-        return doc_model(game, node, rates, order, boost)
+        doc_model(game, node, rates, order, boost, mut out)
+        return
     } else if type_code == solver.component.CDN {
         fixed_ms = 8.0
     } else if type_code == solver.component.EDGE {
@@ -110,9 +112,12 @@ pub fn flat_component(game: Game, node: Node, rates: [f64; 33], order: Order, bo
         fixed_ms = 2.0 + (if node.under_attack { UNDER_ATTACK_LATENCY[0] } else { 0.0 })
         variable_ms = 0.1
     } else {
-        return Model { share: 1.0, capacity }
+        out.clear()
+        out.share = 1.0
+        out.capacity = capacity
+        return
     }
-    flat_model(capacity, rates, order, fixed_ms, variable_ms, boost)
+    flat_model(capacity, rates, order, fixed_ms, variable_ms, boost, mut out)
 }
 
 /// How much busier the hottest shard is while a hot key strikes this Node.
@@ -169,16 +174,15 @@ pub fn cache_hit_ratio(game: Game, node: Node, write_share: f64, warm_share: f64
 @inline
 pub fn refresh_row(node: Node) -> u64 { SEARCH_REFRESH_SECONDS.find_index({ seconds => seconds == node.refresh_seconds }) ?? 0 }
 
-fn search_model(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64) -> Model {
+fn search_model(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64, mut out: Model) {
     let variant = node.search_variant
     let jvm = SEARCH_VARIANTS_JVM[variant]
     let shards: f64 = if jvm { node.search_shards } else { 1.0 }
     let heap: u64 = if jvm { node.heap } else { solver.search_heap.HALF }
     let capacity = (SEARCH_QPS * flat_scale(node.size) * SEARCH_REFRESH_CAPACITY[refresh_row(node)] * SEARCH_VARIANTS_CAPACITY[variant] * (shards / (1.0 + SEARCH_FANOUT * (shards - 1.0))) * (1.0 + (if jvm { node.search_replicas } else { 0.0 })) * SEARCH_HEAPS_CAPACITY[heap] * node.warm_share) / game.query[solver.backend.Q_SEARCH]
-    let out = flat_model(capacity, rates, order, SEARCH_VARIANTS_FIXED_MS[variant], 2.0, boost)
+    flat_model(capacity, rates, order, SEARCH_VARIANTS_FIXED_MS[variant], 2.0, boost, mut out)
     out.tail_p = SEARCH_HEAPS_TAIL_P[heap]
     out.tail_ms = SEARCH_HEAPS_TAIL_MS[heap]
-    out
 }
 
 @inline
@@ -202,16 +206,15 @@ pub fn split_work(rates: [f64; 33]) -> Work2 {
     Work2 { reads: rates[solver.kind.Q_READ], writes: rates[solver.kind.Q_WRITE] + rates[solver.kind.Q_TX] + rates[solver.kind.K_WRITE] }
 }
 
-fn dsql_model(node: Node, rates: [f64; 33], order: Order, boost: f64) -> Model {
+fn dsql_model(node: Node, rates: [f64; 33], order: Order, boost: f64, mut out: Model) {
     let work = split_work(rates)
     let cost = work.reads * DSQL_READ_COST + work.writes
     let capacity = (DSQL_TX * flat_scale(node.size)) / (if cost > 0.0 { cost / (work.reads + work.writes) } else { 1.0 })
-    let out = flat_model(capacity, rates, order, 3.0, 1.0, boost)
+    flat_model(capacity, rates, order, 3.0, 1.0, boost, mut out)
     for index in 0..order.len {
         let kind = order.at(index)
         if kind != solver.kind.Q_READ { out.service_fixed[kind] += node.majority_ms }
     }
-    out
 }
 
 pub fn cdn_hit(game: Game, node: Node, kind: u64) -> f64 {
@@ -245,7 +248,7 @@ fn hub_capacity(game: Game, node: Node) -> f64 {
 @inline
 fn join_cost(kind: u64) -> f64 { if kind == solver.kind.Q_TX || kind == solver.kind.Q_SCAN { DOC_JOIN_COST } else { 1.0 } }
 
-fn doc_model(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64) -> Model {
+fn doc_model(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64, mut out: Model) {
     let rate: f64 = 0.0
     let ops: f64 = 0.0
     for index in 0..order.len {
@@ -255,7 +258,7 @@ fn doc_model(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64)
     }
     let per_op: f64 = if rate > 0.0 { ops / rate } else { 1.0 }
     let capacity = DOC_OPS * flat_scale(node.size) / hot_key_factor(game, node) / per_op
-    let out = flat_model(capacity, rates, order, DOC_FIXED_MS, DOC_OP_MS, boost)
+    flat_model(capacity, rates, order, DOC_FIXED_MS, DOC_OP_MS, boost, mut out)
     let read: f64 = if bit_set(out.service_mask, solver.kind.Q_READ) { out.service_variable[solver.kind.Q_READ] } else { DOC_OP_MS }
     let wait = read - DOC_OP_MS
     for index in 0..order.len {
@@ -263,19 +266,17 @@ fn doc_model(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64)
         let slower: f64 = if node.transactions && (kind == solver.kind.Q_WRITE || kind == solver.kind.Q_TX) { 1.0 + DOC_TXN_LATENCY } else { 1.0 }
         out.service_variable[kind] = DOC_OP_MS * join_cost(kind) * slower + wait
     }
-    out
 }
 
-fn wide_model(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64) -> Model {
+fn wide_model(game: Game, node: Node, rates: [f64; 33], order: Order, boost: f64, mut out: Model) {
     let work = split_work(rates)
     let ops = work.reads * node.replicas_r() + work.writes * node.replicas_n()
     let capacity = (WIDE_OPS * flat_scale(node.size)) / hot_key_factor(game, node) / (if ops > 0.0 { ops / (work.reads + work.writes) } else { 1.0 })
-    let out = flat_model(capacity, rates, order, 1.0, 0.0, boost)
+    flat_model(capacity, rates, order, 1.0, 0.0, boost, mut out)
     let wait: f64 = if bit_set(out.service_mask, solver.kind.Q_READ) { out.service_variable[solver.kind.Q_READ] } else { 0.0 }
     for index in 0..order.len {
         let kind = order.at(index)
         let quorum = if kind == solver.kind.Q_READ { node.replicas_r() } else { node.replicas_w() }
         out.service_variable[kind] = wait + WIDE_REPLICA_MS * kth_fastest(quorum, node.replicas_n())
     }
-    out
 }

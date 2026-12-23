@@ -15,6 +15,10 @@ pub struct Run {
     /// The servers whose database the pass in hand found sick.
     newly_sick: Vec<u64> = []
     seen: Vec<bool> = []
+    /// The backend calls whose latency each Node's model can read, a bit for each.
+    asked: Vec<u64> = []
+    /// Whether the last pass still owes its feedback, which only the Bottleneck search reads.
+    owed: bool = false
     now: Pass = Pass {}
     before: Pass = Pass {}
     work: Work = Work {}
@@ -30,23 +34,21 @@ fn midway_or_first(carried: f64, fresh: f64) -> f64 { if carried.is_nan() { fres
 
 /// The requests per second `slot` could answer if it met only the kind it is for.
 fn probe_capacity(board: Board, carry: Carry, slot: u64, boost: f64) -> f64 {
-    let node = board.nodes[slot]
+    let node: view Node = board.nodes[slot]
     let game = board.game
     let type_code = node.type_code
     let probe: [f64; 33] = [0.0; 33]
     let model = Model {}
     if type_code == solver.component.SERVER || type_code == solver.component.FN {
         for kind in 0..NR { probe[kind] = game.mix[kind] }
-        let code = board.code.rows[slot]
-        let latency = carry.call_latency[slot]
         if type_code == solver.component.SERVER {
-            model = server_model_shed(game, node, probe, code, latency, ServerCtx { boost, inflight: carry.inflight[slot], flags: board.flags[slot] })
+            server_model_shed(game, node, probe, board.code.rows[slot], carry.call_latency[slot], ServerCtx { boost, inflight: carry.inflight[slot], flags: board.flags[slot] }, mut model)
         } else {
-            model = serverless_model(node, probe, code, latency, boost)
+            serverless_model(node, probe, board.code.rows[slot], carry.call_latency[slot], boost, mut model)
         }
     } else if type_code == solver.component.DATABASE || type_code == solver.component.REPLICA {
         probe[solver.kind.Q_READ] = 1.0
-        model = database_model(game, node, probe, boost, if type_code == solver.component.DATABASE { carry.connections[slot] } else { 0.0 })
+        database_model(game, node, probe, boost, if type_code == solver.component.DATABASE { carry.connections[slot] } else { 0.0 }, mut model)
     } else {
         let asked = if type_code == solver.component.WIDE || type_code == solver.component.DOC {
             solver.kind.Q_READ
@@ -64,7 +66,7 @@ fn probe_capacity(board: Board, carry: Carry, slot: u64, boost: f64) -> f64 {
             return if flat == 0.0 { UNPROBED_CAPACITY_PER_SECOND } else { flat * flat_scale(node.size) }
         }
         probe[asked] = 1.0
-        model = flat_component(game, node, probe, every_kind(), boost)
+        flat_component(game, node, probe, every_kind(), boost, mut model)
     }
     if model.utilization > 0.0 { 1.0 / model.utilization } else { UNPROBED_CAPACITY_PER_SECOND }
 }
@@ -84,6 +86,21 @@ fn database_sick(design: Design, pass: Pass, nodes: [Node], node: u64, mut seen:
     false
 }
 
+/// The backend calls that the code at `slot` makes for a kind that can reach it. A function's model
+/// prices every kind. A worker with no known task falls back to the Game's mix, then to uploads.
+fn calls_read(board: Board, slot: u64) -> u64 {
+    let type_code = board.nodes[slot].type_code
+    let worker = type_code == solver.component.WORKER
+    let function = type_code == solver.component.FN
+    if !worker && !function && type_code != solver.component.SERVER { return 0 }
+    let code: view Code = board.code.rows[slot]
+    let read: u64 = 0
+    for kind in 0..NR {
+        if function || board.demand[kind] > 0.0 || board.game.mix[kind] > 0.0 || (worker && kind == solver.kind.UPLOAD) { read |= code.made[kind] }
+    }
+    read
+}
+
 fn Run.start(mut r: Run, board: Board) {
     let design = board.design
     let count = board.nodes.len()
@@ -98,12 +115,14 @@ fn Run.start(mut r: Run, board: Board) {
     refill(mut r.carry.connections, count, 0.0)
     r.newly_sick.clear()
     for edge in 0..design.edges.len() {
-        let policy = design.edges[edge]
+        let policy: view RouteEdge = design.edges[edge]
         if policy.failure > 0.0 && policy.retry != 0 {
             for kind in 0..NK { if accepts(design.target_type(edge), kind) { r.carry.failures[edge][kind] = policy.failure } }
         }
     }
+    refill(mut r.asked, count, 0)
     for slot in 0..count {
+        r.asked[slot] = calls_read(board, slot)
         let capacity = probe_capacity(board, r.carry, slot, 1.0)
         r.carry.nominal[slot] = capacity
         r.carry.weights[slot] = capacity
@@ -122,9 +141,10 @@ fn Run.feed_back(mut r: Run, board: Board, first: bool) {
     let design = board.design
     let count = board.nodes.len()
     refill(mut r.next.weights, count, 0.0)
-    refill(mut r.next.call_latency, count, NO_RATES)
+    fit(mut r.next.call_latency, count, NO_RATES)
     refill(mut r.next.inflight, count, 0.0)
-    refill(mut r.next.failures, design.edges.len(), UNKNOWN_FAILURES)
+    fit(mut r.next.failures, design.edges.len(), UNKNOWN_FAILURES)
+    for edge in 0..design.edges.len() { if design.edges[edge].retry != 0 { r.next.failures[edge] = UNKNOWN_FAILURES } }
     refill(mut r.next.task_failure, count, std.f64.NAN)
     refill(mut r.next.task_capacity, count, std.f64.INFINITY)
     refill(mut r.next.connections, count, 0.0)
@@ -132,25 +152,27 @@ fn Run.feed_back(mut r: Run, board: Board, first: bool) {
     let tree = Tree { board, pass: r.now, weights: r.carry.weights_for(board.game) }
     let call_hop_ms = hop_ms(board.game)
     for slot in 0..count {
-        let node = board.nodes[slot]
+        let node: view Node = board.nodes[slot]
         let type_code = node.type_code
-        let model = r.now.models[slot]
+        let model: view Model = r.now.models[slot]
         if !node.down { r.next.weights[slot] = if r.now.order[slot].sum(r.now.arriving[slot]) > 0.0 { model.capacity } else { r.carry.weights[slot] } }
         r.next.inflight[slot] = midway(r.carry.inflight[slot], model.inflight)
         if r.now.pools[slot] is .Some(pool) { r.next.connections[slot] = pool.used }
-        if COMPONENT_STACK[type_code] {
-            for kind in NR..NK {
-                if bit_set(COMPONENT_SENDS[type_code], kind) {
-                    let fresh: f64 = if kind == solver.kind.CALLOUT { CALLOUT_MS } else { tree.held(mut r.work, slot, kind, call_hop_ms) }
-                    r.next.call_latency[slot][kind] = if first { fresh } else { midway(r.carry.call_latency[slot][kind], fresh) }
-                }
+        let asked = r.asked[slot]
+        if asked != 0 { r.next.call_latency[slot] = NO_RATES }
+        while asked != 0 {
+            let kind = NR + next_bit(mut asked)
+            if bit_set(COMPONENT_SENDS[type_code], kind) {
+                let fresh: f64 = if kind == solver.kind.CALLOUT { CALLOUT_MS } else { tree.held(mut r.work, slot, kind, call_hop_ms) }
+                r.next.call_latency[slot][kind] = if first { fresh } else { midway(r.carry.call_latency[slot][kind], fresh) }
             }
         }
         if type_code == solver.component.WORKER {
             let offered = r.now.arriving[slot][solver.kind.TASK]
             if model.utilization > 0.0 && offered > 0.0 { r.next.task_capacity[slot] = offered / model.utilization }
             if r.now.task_order[slot].sum(r.now.tasks[slot]) > 0.0 {
-                let result = tree.outcome(mut r.work, slot, solver.kind.TASK)
+                let at = tree.outcome(mut r.work, slot, solver.kind.TASK)
+                let result = r.work.pool[at]
                 let fresh = (1.0 - (result.success + result.lost[solver.fault.DROPPED])).max(0.0)
                 r.next.task_failure[slot] = midway_or_first(r.carry.task_failure[slot], fresh)
             }
@@ -183,8 +205,7 @@ fn Run.feed_back(mut r: Run, board: Board, first: bool) {
 /// Solves the board and writes the Ledger to `desk.wire`.
 pub fn Run.solve(mut r: Run, board: Board, routes: [Route]) {
     r.start(board)
-    // Whether `work` still holds the outcomes of the last pass, which the Ledger reads too.
-    let known = false
+    r.owed = false
     for index in 0..PASSES {
         if index > 0 {
             r.apply()
@@ -192,19 +213,26 @@ pub fn Run.solve(mut r: Run, board: Board, routes: [Route]) {
         }
         r.work.splits.reset(board.design)
         forward(board, r.carry, mut r.work.splits, mut r.now, NOTHING)
-        known = false
         if index > 0 { if r.now.repeats(r.before) { break } }
+        if index == PASSES - 1 {
+            r.owed = true
+            break
+        }
         r.feed_back(board, index == 0)
-        known = true
     }
-    if !known { r.work.forget(board.design) }
+    r.work.forget(board.design)
     let tree = Tree { board, pass: r.now, weights: r.carry.weights_for(board.game) }
     r.revenue = write_ledger(tree, mut r.work, routes, mut r.desk)
-    r.apply()
+    if !r.owed { r.apply() }
 }
 
 /// The Node whose double capacity earns the most, or NOTHING. Call it after `solve`.
 pub fn Run.bottleneck(mut r: Run, board: Board, routes: [Route]) -> u64 {
+    if r.owed {
+        r.owed = false
+        r.feed_back(board, false)
+        r.apply()
+    }
     let best: u64 = NOTHING
     let gain = (r.revenue * BOTTLENECK_MIN_GAIN_SHARE).max(BOTTLENECK_MIN_GAIN)
     for slot in busiest_nodes(board.nodes, r.desk.rows) {

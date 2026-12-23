@@ -231,8 +231,20 @@ pub struct Weights {
 
 @derive(Copy)
 pub struct Pair {
-    pub edge: u64
+    pub link: u32
+    pub to_node: u32
     pub share: f64
+    /// Whether a retry, a hedge, or an open breaker changes how many calls the edge carries.
+    pub amplifies: bool
+}
+
+@inline
+pub fn Pair.edge(p: Pair) -> u64 { p.link.to_u64() }
+
+@inline
+fn Design.pair(d: Design, edge: u64, share: f64) -> Pair {
+    let policy = d.edges[edge]
+    Pair { link: edge.to_u32(), to_node: policy.to_node.to_u32(), share, amplifies: policy.open || policy.hedge || policy.retry != 0 }
 }
 
 /// Where a split's pairs start, and how many there are.
@@ -335,13 +347,13 @@ fn Design.leads_on(d: Design, node: u64, kind: u64) -> bool {
 
 /// Fills `s.targets` with the edges `node` may send `kind` on.
 fn Splits.takers(mut s: Splits, design: Design, node: u64, kind: u64) {
-    let source = design.nodes[node]
+    let source: view RouteNode = design.nodes[node]
     let is_data = bit_set(DATA_KINDS_MASK, kind)
     s.targets.clear()
     s.usable.clear()
     for edge in design.outs.of(node) {
-        let policy = design.edges[edge]
-        let target = design.nodes[policy.to_node]
+        let policy: view RouteEdge = design.edges[edge]
+        let target: view RouteNode = design.nodes[policy.to_node]
         let type_code = target.type_code
         let carries = source.type_code != solver.component.GW || bit_set(policy.kinds, kind)
         if accepts(type_code, kind) && carries && listens(source, target, kind) {
@@ -361,7 +373,7 @@ fn Splits.takers(mut s: Splits, design: Design, node: u64, kind: u64) {
         let warehouses: u64 = 0
         for at in 0..s.targets.len() {
             let edge = s.targets[at]
-            let target = design.nodes[design.target(edge)]
+            let target: view RouteNode = design.nodes[design.target(edge)]
             if target.type_code == solver.component.WAREHOUSE && !target.down {
                 s.targets[warehouses] = edge
                 warehouses += 1
@@ -385,7 +397,7 @@ fn Splits.drop_noticed(mut s: Splits, design: Design, after_seconds: f64) {
 }
 
 @inline
-fn Splits.even(mut s: Splits, share: f64) { for edge in s.targets { s.pairs.push(Pair { edge, share }) } }
+fn Splits.even(mut s: Splits, design: Design, share: f64) { for edge in s.targets { s.pairs.push(design.pair(edge, share)) } }
 
 /// Shares by weight: `resting` for a down Node, and `live` for the others.
 fn Splits.weighted(mut s: Splits, design: Design, live: [f64], resting: [f64]) {
@@ -398,24 +410,24 @@ fn Splits.weighted(mut s: Splits, design: Design, live: [f64], resting: [f64]) {
         s.weights.push(clamped)
         sum += clamped
     }
-    for at in 0..s.targets.len() { s.pairs.push(Pair { edge: s.targets[at], share: s.weights[at] / sum }) }
+    for at in 0..s.targets.len() { s.pairs.push(design.pair(s.targets[at], s.weights[at] / sum)) }
 }
 
 /// Appends the split of `kind` at `node` to `s.pairs`, and returns whether the Design alone decided it.
 fn Splits.split(mut s: Splits, design: Design, node: u64, kind: u64, weights: Weights) -> bool {
-    let source = design.nodes[node]
+    let source: view RouteNode = design.nodes[node]
     s.takers(design, node, kind)
     s.targets.retain({ edge => design.nodes[design.target(edge)].in_rotation })
     let count = s.targets.len()
     if count == 0 { return true }
     let balancer = source.type_code == solver.component.LB
     if (count == 1 && !balancer) || (source.type_code == solver.component.LOG && kind == solver.kind.CHANGE) {
-        s.even(1.0)
+        s.even(design, 1.0)
         return true
     }
     if source.type_code == solver.component.DNS {
         if design.health_checked { s.drop_noticed(design, source.ttl) }
-        s.even(1.0 / s.targets.len().to_f64())
+        s.even(design, 1.0 / s.targets.len().to_f64())
         return true
     }
     if !balancer {
@@ -430,7 +442,7 @@ fn Splits.split(mut s: Splits, design: Design, node: u64, kind: u64, weights: We
     let even_share = 1.0 / s.targets.len().to_f64()
     let policy: u64 = if weights.lb_algorithms || source.policy == LB_ROUND_ROBIN { source.policy } else { LB_WEIGHTED }
     if policy == LB_ROUND_ROBIN || policy == LB_HASH {
-        s.even(even_share)
+        s.even(design, even_share)
     } else if policy == LB_LEAST_CONNECTIONS {
         s.weighted(design, weights.live, weights.nominal)
     } else if policy == LB_POWER_OF_TWO_CHOICES {

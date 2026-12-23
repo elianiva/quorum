@@ -13,6 +13,8 @@ const F64_EPSILON: f64 = 2.220446049250313e-16
 pub struct Code {
     pub calls: [[f64; 16]; 17] = [[0.0; 16]; 17]
     pub cpu: [f64; 17] = [0.0; 17]
+    /// The backend calls of each kind that are not zero, a bit for each.
+    pub made: [u64; 17] = [0; 17]
 }
 
 @derive(Copy)
@@ -174,15 +176,57 @@ fn collector_of(node: Node) -> Collector {
 }
 
 @inline
-fn wait_of(calls: [f64; 16], latency: [f64; 33]) -> f64 {
+fn wait_of(calls: [f64; 16], made: u64, latency: [f64; 33]) -> f64 {
     let sum: f64 = 0.0
-    for at in 0..NB {
-        if calls[at] != 0.0 { sum += calls[at] * latency[NR + at] }
+    let left = made
+    while left != 0 {
+        let at = next_bit(mut left)
+        sum += calls[at] * latency[NR + at]
     }
     sum
 }
 
-pub fn server_model(game: Game, node: Node, arriving: [f64; 33], code: Code, call_latency: [f64; 33], ctx: ServerCtx) -> Model {
+/// What a server's resources carry at some rates, before any figure of its `Model`.
+struct Load {
+    utilization: f64
+    cpu_utilization: f64
+    slot_utilization: f64
+    network_utilization: f64
+    rate: f64
+    cpu_work: f64
+    slot_work: f64
+    bytes: f64
+    cores: f64
+    per_request: f64
+    slots: f64
+    network: f64
+    vcpu: f64
+    ram: f64
+    ram_used: f64
+    resident: f64
+    efficiency: f64
+    collecting: f64
+    pressure: f64
+    storm: bool
+    pause_ms: f64
+    throttled: bool
+    swapping: bool
+    pm: u64
+    cpu_wait: f64
+    slot_wait: f64
+    pool_wait: f64
+    count: u64
+    pooled: u64
+}
+
+/// The figures of each request kind that `server_load` finds.
+struct KindLoad {
+    kinds: [u64; 17] = [0; 17]
+    cpu: [f64; 17] = [0.0; 17]
+    residence: [f64; 17] = [0.0; 17]
+}
+
+fn server_load(game: Game, node: Node, arriving: [f64; 33], code: Code, call_latency: [f64; 33], ctx: ServerCtx, mut each: KindLoad) -> Load {
     let flags = ctx.flags
     let runtime = node.runtime
     let framework = node.framework
@@ -268,20 +312,19 @@ pub fn server_model(game: Game, node: Node, arriving: [f64; 33], code: Code, cal
     let collecting: f64 = if pressure > 0.0 { 1.0 + collector.cpu * pressure } else { 1.0 }
 
     let per_request = cores.min(1.0)
-    let kinds: [u64; 17] = [0; 17]
     let count: u64 = 0
     let rate: f64 = 0.0
-    let cpu: [f64; 17] = [0.0; 17]
     let cpu_work: f64 = 0.0
     let slower: f64 = if collecting > 1.0 { collecting } else { 1.0 }
     for kind in 0..NR {
         let arrives = arriving[kind]
         if arrives > 0.0 {
-            kinds[count] = kind
+            let cpu = ((code.cpu[kind] / efficiency) * collector.tuning) * slower
+            each.kinds[count] = kind
+            each.cpu[kind] = cpu
             count += 1
             rate += arrives
-            cpu[kind] = ((code.cpu[kind] / efficiency) * collector.tuning) * slower
-            cpu_work += arrives * cpu[kind]
+            cpu_work += arrives * cpu
         }
     }
     let cpu_utilization: f64 = if cores > 0.0 { cpu_work / (cores * 1000.0) } else if rate > 0.0 { NO_CAPACITY_UTILIZATION } else { 0.0 }
@@ -289,29 +332,29 @@ pub fn server_model(game: Game, node: Node, arriving: [f64; 33], code: Code, cal
     let cpu_wait = wait_for(mean_service, cpu_utilization, cores)
 
     let fetching: f64 = if flags.worker { FETCH_MS / PREFETCH_TASKS } else { 0.0 }
-    let residence: [f64; 17] = [0.0; 17]
     let slot_work: f64 = 0.0
     let bytes: f64 = 0.0
     let pooled: u64 = 0
     let pool_rate: f64 = 0.0
     let pool_work: f64 = 0.0
     for index in 0..count {
-        let kind = kinds[index]
+        let kind = each.kinds[index]
+        let cpu = each.cpu[kind]
         let profile = game.profile_of(kind)
         let receiving: f64 = if flags.worker || PROFILE_IN_KB[profile] <= 0.0 {
             0.0
         } else {
             ((PROFILE_IN_KB[profile] * 8.0) / USER_UP_MBPS) * (if flags.offloaded { 1.0 - PROFILE_OFFLOAD[profile] } else { 1.0 })
         }
-        let waiting: f64 = if flags.local { 0.0 } else { wait_of(code.calls[kind], call_latency) + fetching }
-        let each = cpu[kind] / per_request + cpu_wait + waiting + receiving
-        residence[kind] = each
-        slot_work += arriving[kind] * each
+        let waiting: f64 = if flags.local { 0.0 } else { wait_of(code.calls[kind], code.made[kind], call_latency) + fetching }
+        let held = cpu / per_request + cpu_wait + waiting + receiving
+        each.residence[kind] = held
+        slot_work += arriving[kind] * held
         if !flags.worker { bytes += arriving[kind] * payload_of(node, kind, flags.offloaded) * game.payload[kind] }
         if hashes_on_pool(game, node, kind, flags) {
             pooled |= 1 << kind
             pool_rate += arriving[kind]
-            pool_work += (arriving[kind] * cpu[kind]) / per_request
+            pool_work += (arriving[kind] * cpu) / per_request
         }
     }
     let endless = slots == std.f64.INFINITY
@@ -326,12 +369,28 @@ pub fn server_model(game: Game, node: Node, arriving: [f64; 33], code: Code, cal
     let pool_wait: f64 = if pool_rate > 0.0 { wait_for(pool_work / pool_rate, pool_utilization, pool_threads) } else { 0.0 }
 
     let utilization = cpu_utilization.max(slot_utilization).max(network_utilization).max(thread_utilization).max(pool_utilization)
+    Load { utilization, cpu_utilization, slot_utilization, network_utilization, rate, cpu_work, slot_work, bytes, cores, per_request, slots, network, vcpu, ram, ram_used, resident, efficiency, collecting, pressure, storm, pause_ms: collector.pause_ms, throttled, swapping, pm, cpu_wait, slot_wait, pool_wait, count, pooled }
+}
+
+pub fn server_model(game: Game, node: Node, arriving: [f64; 33], code: Code, call_latency: [f64; 33], ctx: ServerCtx, mut out: Model) {
+    let each = KindLoad {}
+    let l = server_load(game, node, arriving, code, call_latency, ctx, mut each)
+    let flags = ctx.flags
+    let runtime = node.runtime
+    let language = RUNTIME_LANGUAGE[runtime]
+    let model = RUNTIME_MODEL[runtime]
+    let utilization = l.utilization
+    let cpu_utilization = l.cpu_utilization
+    let slot_utilization = l.slot_utilization
+    let network_utilization = l.network_utilization
+    let cores = l.cores
+    let per_request = l.per_request
     let share = kept_at(utilization)
     let limit: u64 = if utilization <= 0.0 {
         solver.limit.NONE
-    } else if throttled {
+    } else if l.throttled {
         solver.limit.CREDITS
-    } else if swapping {
+    } else if l.swapping {
         solver.limit.MEMORY
     } else if network_utilization >= utilization {
         solver.limit.NETWORK
@@ -343,31 +402,32 @@ pub fn server_model(game: Game, node: Node, arriving: [f64; 33], code: Code, cal
 
     let spawns = RUNTIME_BLOCKING[runtime] == Blocking.Worker && language == solver.language.RUST && game.has(solver.research.SPAWN_BLOCKING)
     let blocking: Blocking = if spawns { .None } else { RUNTIME_BLOCKING[runtime] }
+    let one: f64 = 1.0
     let loop_work: f64 = 0.0
     let loop_squares: f64 = 0.0
     if blocking != Blocking.None {
         let moves_heavy_work = game.has(solver.research.WORKER_THREADS) && game.fixed(solver.fix.OFF_LOOP) && (language == solver.language.NODE || (language == solver.language.PYTHON && model == Concurrency.Loop))
-        for index in 0..count {
-            let kind = kinds[index]
-            let off_loop = (kind == solver.kind.LOGIN && (bit_set(pooled, kind) || flags.delegated)) || (moves_heavy_work && CPU_HEAVY_MASK[kind] == 1)
+        for index in 0..l.count {
+            let kind = each.kinds[index]
+            let off_loop = (kind == solver.kind.LOGIN && (bit_set(l.pooled, kind) || flags.delegated)) || (moves_heavy_work && CPU_HEAVY_MASK[kind] == 1)
             if !off_loop {
-                let callback = cpu[kind] / per_request
+                let callback = each.cpu[kind] / per_request
                 loop_work += arriving[kind] * callback
                 loop_squares += arriving[kind] * callback * callback
             }
         }
     }
     let loop_block: f64 = if loop_work > 0.0 { loop_squares / loop_work } else { 0.0 }
-    let tail = Tail { p: PM_SPAWN_SHARE[pm], ms: PM_SPAWN_MS[pm] }
+    let tail = Tail { p: PM_SPAWN_SHARE[l.pm], ms: PM_SPAWN_MS[l.pm] }
     if loop_block > 0.0 {
         tail.p = if blocking == Blocking.Worker { LOOP_TAIL_SHARE / cores.max(1.0) } else { LOOP_TAIL_SHARE }
         tail.ms = loop_block * one.min(2.0 * cpu_utilization.min(1.0))
     }
-    let gc_p: f64 = if pressure > 0.0 { pressure * GC_TAIL_SHARE * (if storm { GC_STORM } else { 1.0 }) } else { 0.0 }
-    if gc_p > 0.0 { tail = tail.with(gc_p, collector.pause_ms) }
+    let gc_p: f64 = if l.pressure > 0.0 { l.pressure * GC_TAIL_SHARE * (if l.storm { GC_STORM } else { 1.0 }) } else { 0.0 }
+    if gc_p > 0.0 { tail = tail.with(gc_p, l.pause_ms) }
     if flags.pod { tail = tail.with(NOISY_SHARE * (0.5 + 1.5 * cpu_utilization.min(1.0)), NOISY_MS) }
 
-    let used_cores = (cpu_work * share).min(cores * 1000.0) / 1000.0
+    let used_cores = (l.cpu_work * share).min(cores * 1000.0) / 1000.0
     let unit: u64 = if network_utilization >= utilization {
         solver.unit.NETWORK
     } else if slot_utilization > cpu_utilization {
@@ -375,45 +435,41 @@ pub fn server_model(game: Game, node: Node, arriving: [f64; 33], code: Code, cal
     } else {
         solver.unit.CPU
     }
-    let out = Model {
-        utilization
-        share
-        capacity: if rate > 0.0 { rate / utilization.max(MIN_UTILIZATION) } else { 0.0 }
-        limit
-        tail_p: tail.p
-        tail_ms: tail.ms
-        processes: resident
-        inflight: (slot_work * share) / 1000.0
-        efficiency
-        collecting
-        work_unit: unit
-        work: [1.0; 33]
-        resources: Resources {
-            cpu_cores: .Some(Gauge { used: used_cores, total: cores })
-            ram_gb: .Some(Gauge { used: ram_used, total: ram })
-            slots: if endless { .None } else { .Some(Gauge { used: (slot_work * share) / 1000.0, total: slots }) }
-            network_kbps: .Some(Gauge { used: bytes * share, total: network })
-            credits: if node.family == BURSTABLE_FAMILY { .Some(Gauge { used: node.credits, total: BURST_BASELINE * vcpu - used_cores }) } else { .None }
-        }
-        throttled
-        swapping
-    }
-    for index in 0..count {
-        let kind = kinds[index]
+    out.clear()
+    out.utilization = utilization
+    out.share = share
+    out.capacity = if l.rate > 0.0 { l.rate / utilization.max(MIN_UTILIZATION) } else { 0.0 }
+    out.limit = limit
+    out.tail_p = tail.p
+    out.tail_ms = tail.ms
+    out.processes = l.resident
+    out.inflight = (l.slot_work * share) / 1000.0
+    out.efficiency = l.efficiency
+    out.collecting = l.collecting
+    out.work_unit = unit
+    out.resources.cpu_cores = .Some(Gauge { used: used_cores, total: cores })
+    out.resources.ram_gb = .Some(Gauge { used: l.ram_used, total: l.ram })
+    if l.slots != std.f64.INFINITY { out.resources.slots = .Some(Gauge { used: (l.slot_work * share) / 1000.0, total: l.slots }) }
+    out.resources.network_kbps = .Some(Gauge { used: l.bytes * share, total: l.network })
+    if node.family == BURSTABLE_FAMILY { out.resources.credits = .Some(Gauge { used: node.credits, total: BURST_BASELINE * l.vcpu - used_cores }) }
+    out.throttled = l.throttled
+    out.swapping = l.swapping
+    for index in 0..l.count {
+        let kind = each.kinds[index]
         out.service_mask |= 1 << kind
         out.service_fixed[kind] = 2.0
-        out.service_variable[kind] = cpu[kind] / per_request + cpu_wait + slot_wait + (if bit_set(pooled, kind) { pool_wait } else { 0.0 })
+        out.service_variable[kind] = each.cpu[kind] / per_request + l.cpu_wait + l.slot_wait + (if bit_set(l.pooled, kind) { l.pool_wait } else { 0.0 })
     }
     for kind in 0..NR {
         out.work[kind] = if unit == solver.unit.NETWORK {
             payload_of(node, kind, flags.offloaded) * game.payload[kind]
         } else if unit == solver.unit.WORKERS {
-            residence[kind]
+            each.residence[kind]
         } else {
-            cpu[kind]
+            each.cpu[kind]
         }
     }
-    out
+    for kind in NR..NK { out.work[kind] = 1.0 }
 }
 
 /// The rates left when the first `dropped` kinds go and the next one keeps `fraction`.
@@ -426,12 +482,18 @@ fn keep(arriving: [f64; 33], kinds: [u64; 17], count: u64, dropped: u64, fractio
     kept
 }
 
+fn utilization_at(game: Game, node: Node, arriving: [f64; 33], code: Code, call_latency: [f64; 33], ctx: ServerCtx) -> f64 {
+    let each = KindLoad {}
+    server_load(game, node, arriving, code, call_latency, ctx, mut each).utilization
+}
+
 /// A server that sheds load drops its least wanted kinds until the rest fit.
-pub fn server_model_shed(game: Game, node: Node, arriving: [f64; 33], code: Code, call_latency: [f64; 33], ctx: ServerCtx) -> Model {
-    let full = server_model(game, node, arriving, code, call_latency, ctx)
-    if full.utilization <= SHED_FROM || ctx.flags.worker { return full }
+pub fn server_model_shed(game: Game, node: Node, arriving: [f64; 33], code: Code, call_latency: [f64; 33], ctx: ServerCtx, mut out: Model) {
+    server_model(game, node, arriving, code, call_latency, ctx, mut out)
+    if out.utilization <= SHED_FROM || ctx.flags.worker { return }
     let degrade = node.degrade && game.has(solver.research.GRACEFUL_DEGRADATION)
-    if !degrade && !(node.shed && game.has(solver.research.LOAD_SHEDDING)) { return full }
+    if !degrade && !(node.shed && game.has(solver.research.LOAD_SHEDDING)) { return }
+    let full_capacity = out.capacity
 
     // Kinds in the order they go: the costliest first to degrade, the least valuable first to shed.
     let kinds: [u64; 17] = [0; 17]
@@ -453,17 +515,17 @@ pub fn server_model_shed(game: Game, node: Node, arriving: [f64; 33], code: Code
         }
     }
     let dropped: u64 = 0
-    while dropped < count && server_model(game, node, keep(arriving, kinds, count, dropped + 1, 1.0), code, call_latency, ctx).utilization > SHED_TO {
+    while dropped < count && utilization_at(game, node, keep(arriving, kinds, count, dropped + 1, 1.0), code, call_latency, ctx) > SHED_TO {
         dropped += 1
     }
     let low: f64 = 0.0
     let high: f64 = 1.0
     for _ in 0..SHED_BISECTION_STEPS {
         let middle = (low + high) / 2.0
-        if server_model(game, node, keep(arriving, kinds, count, dropped, middle), code, call_latency, ctx).utilization > SHED_TO { high = middle } else { low = middle }
+        if utilization_at(game, node, keep(arriving, kinds, count, dropped, middle), code, call_latency, ctx) > SHED_TO { high = middle } else { low = middle }
     }
     let kept = keep(arriving, kinds, count, dropped, low)
-    let out = server_model(game, node, kept, code, call_latency, ctx)
+    server_model(game, node, kept, code, call_latency, ctx, mut out)
     let total: f64 = 0.0
     let left: f64 = 0.0
     for index in 0..count {
@@ -474,16 +536,16 @@ pub fn server_model_shed(game: Game, node: Node, arriving: [f64; 33], code: Code
         left += kept[kind]
     }
     out.share = if total > 0.0 { left / total } else { 1.0 }
-    out.capacity = full.capacity
-    out
+    out.capacity = full_capacity
 }
 
-pub fn serverless_model(node: Node, arriving: [f64; 33], code: Code, latency: [f64; 33], boost: f64) -> Model {
-    let out = Model { service_mask: (1 << NR) - 1 }
+pub fn serverless_model(node: Node, arriving: [f64; 33], code: Code, latency: [f64; 33], boost: f64, mut out: Model) {
+    out.clear()
+    out.service_mask = (1 << NR) - 1
     let rate: f64 = 0.0
     let inflight: f64 = 0.0
     for kind in 0..NR {
-        let busy = code.cpu[kind] + wait_of(code.calls[kind], latency)
+        let busy = code.cpu[kind] + wait_of(code.calls[kind], code.made[kind], latency)
         out.service_fixed[kind] = SERVERLESS_MS
         out.service_variable[kind] = busy
         if arriving[kind] > 0.0 {
@@ -503,7 +565,6 @@ pub fn serverless_model(node: Node, arriving: [f64; 33], code: Code, latency: [f
     out.processes = used
     out.inflight = used
     out.resources.slots = .Some(Gauge { used, total: concurrency })
-    out
 }
 
 /// The Receipt of one request kind on a server. Its lines go to `lines`.

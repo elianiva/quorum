@@ -78,6 +78,7 @@ pub struct Desk {
     pub rows: Vec<NodeRow> = []
     origins: Vec<Keyed> = []
     sampled: Vec<Keyed> = []
+    sent: Keyed = Keyed {}
     totals: Vec<RegionTotal> = []
     region_rows: Vec<RegionRow> = []
     mixture: Vec<Weighed> = []
@@ -152,8 +153,8 @@ fn state_of(down: bool, inbound: f64, utilization: f64, trouble: bool) -> u64 {
 }
 
 fn node_row(t: Tree, slot: u64) -> NodeRow {
-    let node = t.board.nodes[slot]
-    let model = t.pass.models[slot]
+    let node: view Node = t.board.nodes[slot]
+    let model: view Model = t.pass.models[slot]
     let inbound = t.pass.order[slot].sum(t.pass.arriving[slot])
     let share: f64 = if node.down { 0.0 } else { model.share }
     let refused_share: f64 = 0.0
@@ -175,28 +176,33 @@ fn node_row(t: Tree, slot: u64) -> NodeRow {
 /// The share of each request kind in what reaches every Node, followed from the Users down.
 fn trace_origins(t: Tree, mut origins: Vec<Keyed>) {
     let design = t.board.design
-    refill(mut origins, design.nodes.len(), Keyed {})
+    fit(mut origins, design.nodes.len(), Keyed {})
+    for each in mut origins { each.clear() }
     for slot in design.order {
-        let mix = Keyed {}
-        for kind in 0..NR { if t.pass.arriving[slot][kind] > 0.0 { mix.add(kind, t.pass.arriving[slot][kind]) } }
+        for kind in 0..NR {
+            let rate = t.pass.arriving[slot][kind]
+            if rate > 0.0 { origins[slot].add(kind, rate) }
+        }
         for edge in design.ins.of(slot) {
             let calls: f64 = 0.0
             for kind in NR..NK { calls += t.pass.links[edge][kind] }
-            if calls > 0.0 {
-                let caller = design.edges[edge].from_node
+            let caller = design.edges[edge].from_node
+            if calls > 0.0 && caller != slot {
                 for index in 0..origins[caller].keys.len {
                     let kind = origins[caller].keys.at(index)
-                    mix.add(kind, calls * origins[caller].values[kind])
+                    let share = origins[caller].values[kind]
+                    origins[slot].add(kind, calls * share)
                 }
             }
         }
-        let total = mix.total()
+        let total = origins[slot].total()
         if total > 0.0 {
-            for index in 0..mix.keys.len {
-                let kind = mix.keys.at(index)
-                mix.values[kind] = mix.values[kind] / total
+            for index in 0..origins[slot].keys.len {
+                let kind = origins[slot].keys.at(index)
+                origins[slot].values[kind] = origins[slot].values[kind] / total
             }
-            origins[slot] = mix
+        } else {
+            origins[slot].clear()
         }
     }
 }
@@ -224,17 +230,10 @@ struct Insight {
 /// The samples of one kind from one Component.
 @derive(Copy)
 struct Sampled {
-    type_code: u64
     kind: u64
     samples: f64 = 0.0
     meshed: f64 = 0.0
     profiled: f64 = 0.0
-}
-
-@derive(Copy)
-struct Loss {
-    type_code: u64
-    lost: f64
 }
 
 /// What the analytics taps learn. It also fills the taps' own rows, which no request reaches.
@@ -242,13 +241,17 @@ fn insight_of(t: Tree, kinds: [KindRow; 17], origins: [Keyed], mut rows: Vec<Nod
     let game = t.board.game
     let drawn = t.board.design.drawn
     let out = Insight {}
+    if drawn.find_index({ link => COMPONENT_TAP[t.board.nodes[link.to_node].type_code] }) is .None { return out }
     let entries: Vec<Sampled> = []
-    let losses: Vec<Loss> = []
+    let losses: Vec<f64> = []
+    // The place in `entries` of each Component and kind, and in `losses` of each Component, plus 1.
+    let entry_at: [[u16; 17]; 38] = [[0; 17]; 38]
+    let loss_at: [u16; 38] = [0; 38]
     let seen_regions: [u64; 17] = [0; 17]
     sampled.clear()
     for at in 0..drawn.len() {
         let slot = drawn[at].to_node
-        let tap = t.board.nodes[slot]
+        let tap: view Node = t.board.nodes[slot]
         if !COMPONENT_TAP[tap.type_code] || rows[slot].tap != NOTHING { continue }
         let volume: f64 = 0.0
         for link in drawn[at..] { if link.to_node == slot { volume += rows[link.from_node].inbound - rows[link.from_node].dropped } }
@@ -264,15 +267,18 @@ fn insight_of(t: Tree, kinds: [KindRow; 17], origins: [Keyed], mut rows: Vec<Nod
         let kept: f64 = if tap.down || inbound <= 0.0 { 0.0 } else { (capacity / inbound).min(1.0) }
         for link in drawn[at..] {
             if link.to_node != slot || kept <= 0.0 { continue }
-            let source = t.board.nodes[link.from_node]
+            let source: view Node = t.board.nodes[link.from_node]
             let done = (rows[link.from_node].inbound - rows[link.from_node].dropped) * tap.sample_rate * kept
-            let origin = origins[link.from_node]
+            let origin: view Keyed = origins[link.from_node]
             for index in 0..origin.keys.len {
                 let kind = origin.keys.at(index)
                 let samples = done * origin.values[kind]
                 if samples <= 0.0 { continue }
-                let entry = entries.find_index({ each => each.type_code == source.type_code && each.kind == kind }) ?? entries.len()
-                if entry == entries.len() { entries.push(Sampled { type_code: source.type_code, kind }) }
+                if entry_at[source.type_code][kind] == 0 {
+                    entries.push(Sampled { kind })
+                    entry_at[source.type_code][kind] = entries.len().to_u16()
+                }
+                let entry = entry_at[source.type_code][kind].to_u64() - 1
                 if !bit_set(seen_regions[kind], source.region_index) {
                     seen_regions[kind] |= 1 << source.region_index
                     out.regions.add(kind, 1.0)
@@ -282,9 +288,11 @@ fn insight_of(t: Tree, kinds: [KindRow; 17], origins: [Keyed], mut rows: Vec<Nod
                 if source.type_code == solver.component.SERVER && RUNTIME_LANGUAGE[source.runtime] == solver.language.JAVA { entries[entry].profiled += samples }
                 if kinds[kind].rate > 0.0 && PROFILE_SCORED[kind] {
                     let lost = samples * (1.0 - kinds[kind].success * kinds[kind].apdex)
-                    let loss = losses.find_index({ each => each.type_code == source.type_code }) ?? losses.len()
-                    if loss == losses.len() { losses.push(Loss { type_code: source.type_code, lost: 0.0 }) }
-                    losses[loss].lost += lost
+                    if loss_at[source.type_code] == 0 {
+                        losses.push(0.0)
+                        loss_at[source.type_code] = losses.len().to_u16()
+                    }
+                    losses[loss_at[source.type_code].to_u64() - 1] += lost
                 }
             }
         }
@@ -302,16 +310,16 @@ fn insight_of(t: Tree, kinds: [KindRow; 17], origins: [Keyed], mut rows: Vec<Nod
         out.breadth.add(entry.kind, 1.0)
     }
     let tail: f64 = if game.has(solver.research.TAIL_SAMPLING) { 2.0 } else { 1.0 }
-    for loss in losses { out.pools[NR] += INSIGHT_YIELD * FAILURE_YIELD * loss.lost.max(0.0).sqrt() * game.insight_perk * tail }
+    for loss in losses { out.pools[NR] += INSIGHT_YIELD * FAILURE_YIELD * loss.max(0.0).sqrt() * game.insight_perk * tail }
     out
 }
 
 /// Writes the Receipt of each kind that reaches a server or a database.
 fn put_receipts(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64) {
-    let node = t.board.nodes[slot]
-    let model = t.pass.models[slot]
-    let rates = t.pass.arriving[slot]
-    let order = t.pass.order[slot]
+    let node: view Node = t.board.nodes[slot]
+    let model: view Model = t.pass.models[slot]
+    let rates: view [f64; 33] = t.pass.arriving[slot]
+    let order: view Order = t.pass.order[slot]
     let head = w.len()
     let count: u64 = 0
     put_index(mut w, 0)
@@ -343,26 +351,30 @@ fn put_receipts(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64) {
     w[head] = count.to_f64()
 }
 
-fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow, origin: Keyed, sampled: [Keyed], waits: [f64]) {
-    let node = t.board.nodes[slot]
+fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow, origin: Keyed, sampled: [Keyed], waits: [f64], mut sent: Keyed) {
+    let node: view Node = t.board.nodes[slot]
     let type_code = node.type_code
-    let model = t.pass.models[slot]
-    let rates = t.pass.arriving[slot]
-    let order = t.pass.order[slot]
+    let model: view Model = t.pass.models[slot]
+    let rates: view [f64; 33] = t.pass.arriving[slot]
+    let order: view Order = t.pass.order[slot]
     let inbound = order.sum(rates)
 
-    let hops = Keyed {}
+    let priced = model.work_unit != NOTHING
+    let served: u64 = 0
     let spent: f64 = 0.0
-    let work = Keyed {}
     let work_total: f64 = 0.0
     let busiest: u64 = NOTHING
     for index in 0..order.len {
         let kind = order.at(index)
-        if bit_set(model.service_mask, kind) { hops.add(kind, model.service_fixed[kind] + model.service_variable[kind]) }
-        spent += rates[kind] * hops.values[kind]
-        work.add(kind, rates[kind] * (if model.work_unit == NOTHING { 1.0 } else { model.work[kind] }))
-        work_total += work.values[kind]
-        if busiest == NOTHING { busiest = kind } else if rates[kind] > rates[busiest] { busiest = kind }
+        let rate = rates[kind]
+        if bit_set(model.service_mask, kind) {
+            served += 1
+            spent += rate * (0.0 + (model.service_fixed[kind] + model.service_variable[kind]))
+        } else {
+            spent += rate * 0.0
+        }
+        work_total += 0.0 + rate * (if priced { model.work[kind] } else { 1.0 })
+        if busiest == NOTHING { busiest = kind } else if rate > rates[busiest] { busiest = kind }
     }
     let p99: f64 = 0.0
     if inbound > 0.0 && busiest != NOTHING {
@@ -378,21 +390,35 @@ fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow,
     put_index(mut w, row.limit)
     put(mut w, if inbound > 0.0 { spent / inbound } else { 0.0 })
     put(mut w, p99)
-    put_keyed(mut w, hops.keys, hops.values)
-    let waiting = Keyed {}
-    if type_code == solver.component.QUEUE {
-        for index in 0..t.pass.task_order[slot].len {
-            let kind = t.pass.task_order[slot].at(index)
-            if t.pass.tasks[slot][kind] > 0.0 { waiting.add(kind, waits[slot]) }
+    put_index(mut w, served)
+    for index in 0..order.len {
+        let kind = order.at(index)
+        if bit_set(model.service_mask, kind) {
+            put_index(mut w, kind)
+            put(mut w, 0.0 + (model.service_fixed[kind] + model.service_variable[kind]))
         }
     }
-    put_keyed(mut w, waiting.keys, waiting.values)
+    let queued = w.len()
+    put_index(mut w, 0)
+    if type_code == solver.component.QUEUE {
+        let count: u64 = 0
+        for index in 0..t.pass.task_order[slot].len {
+            let kind = t.pass.task_order[slot].at(index)
+            if t.pass.tasks[slot][kind] > 0.0 {
+                count += 1
+                put_index(mut w, kind)
+                put(mut w, 0.0 + waits[slot])
+            }
+        }
+        w[queued] = count.to_f64()
+    }
     if work_total > 0.0 {
+        put_index(mut w, order.len)
         for index in 0..order.len {
             let kind = order.at(index)
-            work.values[kind] = work.values[kind] / work_total
+            put_index(mut w, kind)
+            put(mut w, (0.0 + rates[kind] * (if priced { model.work[kind] } else { 1.0 })) / work_total)
         }
-        put_keyed(mut w, work.keys, work.values)
     } else {
         put_index(mut w, 0)
     }
@@ -408,7 +434,7 @@ fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow,
     put(mut w, row.dropped)
     put(mut w, row.refused)
     put(mut w, t.pass.stranded[slot])
-    let stranded = t.pass.stranded_kinds[slot]
+    let stranded: view Order = t.pass.stranded_kinds[slot]
     put_index(mut w, stranded.len)
     for index in 0..stranded.len { put_index(mut w, stranded.at(index)) }
     put_gauge(mut w, t.pass.pools[slot])
@@ -419,7 +445,7 @@ fn put_node(mut w: Vec<f64>, mut lines: Lines, t: Tree, slot: u64, row: NodeRow,
     put_option(mut w, if type_code == solver.component.QUEUE || type_code == solver.component.LOG { .Some(waits[slot]) } else { .None })
     put_option(mut w, if type_code == solver.component.REPLICA { .Some(t.pass.lag_ms) } else { .None })
     put_flag(mut w, model.disk)
-    let sent = Keyed {}
+    sent.clear()
     for edge in t.board.design.outs.of(slot) {
         for index in 0..t.pass.link_kinds[edge].len {
             let kind = t.pass.link_kinds[edge].at(index)
@@ -460,9 +486,9 @@ fn put_link(mut w: Vec<f64>, t: Tree, mut k: Work, link: Drawn, rows: [NodeRow],
         for _ in 0..4u64 { put(mut w, 0.0) }
         return
     }
-    let policy = t.board.design.edges[link.edge]
-    let carried = t.pass.links[link.edge]
-    let keys = t.pass.link_kinds[link.edge]
+    let policy: view RouteEdge = t.board.design.edges[link.edge]
+    let carried: view [f64; 33] = t.pass.links[link.edge]
+    let keys: view Order = t.pass.link_kinds[link.edge]
     let rate = keys.sum(carried)
     let watched = policy.retry != 0 || (link.breaker && t.board.game.has(solver.research.CIRCUIT_BREAKERS))
     let watches = watched && !policy.open
@@ -483,8 +509,8 @@ fn put_link(mut w: Vec<f64>, t: Tree, mut k: Work, link: Drawn, rows: [NodeRow],
             let late = t.over_budget_on(mut k, link.edge, kind)
             let answer = t.latency(mut k, link.edge, kind)
             timeout += weight * late
-            mean += weight * answer.mean()
-            p99 = p99.max(answer.percentile(0.99))
+            mean += weight * k.pool[answer].mean()
+            p99 = k.pool[answer].percentile_over(0.99, p99)
             if watches { failure += weight * t.failure_on(mut k, link.edge, kind) }
         }
     }
@@ -589,7 +615,7 @@ pub fn write_ledger(t: Tree, mut k: Work, routes: [Route], mut desk: Desk) -> f6
 
     desk.wire.clear()
     put_index(mut desk.wire, count)
-    for slot in 0..count { put_node(mut desk.wire, mut desk.lines, t, slot, desk.rows[slot], desk.origins[slot], desk.sampled, desk.done.waits) }
+    for slot in 0..count { put_node(mut desk.wire, mut desk.lines, t, slot, desk.rows[slot], desk.origins[slot], desk.sampled, desk.done.waits, mut desk.sent) }
     for link in board.design.drawn { put_link(mut desk.wire, t, mut k, link, desk.rows, desk.sampled) }
 
     let asked: u64 = 0
@@ -701,7 +727,7 @@ fn put_busiest_by_kind(mut w: Vec<f64>, t: Tree, rows: [NodeRow]) {
         let best: u64 = NOTHING
         let most = BUSY_UTILIZATION
         for slot in 0..rows.len() {
-            let node = t.board.nodes[slot]
+            let node: view Node = t.board.nodes[slot]
             if rows[slot].utilization > most && COMPONENT_LIMITING[node.type_code] && !node.down && t.pass.arriving[slot][kind] > 0.0 {
                 most = rows[slot].utilization
                 best = slot

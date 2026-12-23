@@ -26,6 +26,13 @@ const DECAY_UNDERFLOW_X: f64 = 60.0
 const PERCENTILE_BISECTIONS: u64 = 25
 const PERCENTILE_VARIABLE_SPAN: f64 = 12.0
 const APDEX_FRUSTRATED_MULTIPLE: f64 = 4.0
+/// Past this many means, `decay` is under NEGLIGIBLE_SHARE.
+const DECAY_NEGLIGIBLE_X: f64 = 28.0
+/// The part of the search range around a percentile where only `slower_than` can decide. The
+/// rounding errors in `decay` and in the search are a hundred times smaller.
+const PERCENTILE_DOUBT: f64 = 1e-11
+/// The width of the last interval of a percentile search, as a share of the first: 2^-25.
+const PERCENTILE_LAST_STEP: f64 = 0.000000029802322387695312
 const HEDGED_COPIES: f64 = 2.0
 pub const RETRY_BUDGET: f64 = 0.1
 const BACKOFF_MS: f64 = 200.0
@@ -149,14 +156,47 @@ pub fn Calls.finish(c: Calls, own: Hop, stale_counts: bool) -> Outcome {
     out
 }
 
+/// `finish` with no call: only the hop's own failures are left.
 @inline
-pub fn Hop.alone(own: Hop) -> Outcome { own.calls().finish(own, false) }
+pub fn Hop.alone(own: Hop) -> Outcome {
+    let out = Outcome { success: own.share, fixed_ms: own.fixed_ms, variable_ms: own.variable_ms, tail_p: own.tail_p, tail_ms: own.tail_ms, value: own.value }
+    out.lost[own.cause] = 0.0 + (1.0 - own.share)
+    out
+}
 
+/// `add` and `finish` for one call. Each step keeps the bits those two give: with one call, the
+/// failed share divided by itself is 1. A call that never fails leaves no cause behind.
 @inline
 pub fn Hop.through(own: Hop, call: Outcome) -> Outcome {
-    let calls = own.calls()
-    calls.add(call, 1.0)
-    calls.finish(own, false)
+    let tail = Tail { p: own.tail_p, ms: own.tail_ms }.with(call.tail_p, call.tail_ms)
+    let out = Outcome {
+        success: own.share * call.success
+        fixed_ms: own.fixed_ms + call.fixed_ms
+        variable_ms: own.variable_ms + call.variable_ms
+        tail_p: tail.p
+        tail_ms: tail.ms
+        stale: if call.stale > 0.0 { call.stale } else { 0.0 }
+        value: own.value * call.value
+    }
+    if 1.0 - call.success > 0.0 { for cause in 0..FAULTS { out.lost[cause] = call.lost[cause] * own.share + 0.0 } }
+    out.lost[own.cause] += 1.0 - own.share
+    out
+}
+
+/// A `Blend` of this outcome only, whose weight is then exactly 1.
+@inline
+fn Outcome.alone_in_blend(o: Outcome) -> Outcome {
+    let out = Outcome {
+        success: 0.0 + o.success
+        fixed_ms: 0.0 + o.fixed_ms
+        variable_ms: 0.0 + o.variable_ms
+        tail_p: 0.0 + o.tail_p
+        tail_ms: if o.tail_p > 0.0 { (0.0 + o.tail_p * o.tail_ms) / o.tail_p } else { 0.0 }
+        stale: 0.0 + o.stale
+        value: 0.0 + o.value
+    }
+    for cause in 0..FAULTS { out.lost[cause] = 0.0 + o.lost[cause] }
+    out
 }
 
 /// The answer with `ms` more of fixed latency in front of it.
@@ -223,7 +263,17 @@ pub fn Outcome.slower_than(o: Outcome, ms: f64) -> f64 {
 @inline
 pub fn Outcome.mean(o: Outcome) -> f64 { o.fixed_ms + o.variable_ms + o.tail_p * o.tail_ms }
 
+/// Whether `slower_than(ms)` is sure to be negligible.
+@inline
+fn Outcome.surely_within(o: Outcome, ms: f64) -> bool {
+    let left = ms - o.fixed_ms
+    let after_tail = if o.tail_p <= 0.0 || o.tail_ms <= 0.0 { left } else { ms - o.tail_ms - o.fixed_ms }
+    let needed = DECAY_NEGLIGIBLE_X * o.variable_ms
+    left > needed && left >= 0.0 && after_tail > needed && after_tail >= 0.0
+}
+
 pub fn Outcome.timed_out(o: Outcome, ms: f64) -> Outcome {
+    if o.surely_within(ms) { return o }
     let late_share = o.slower_than(ms)
     if late_share <= NEGLIGIBLE_SHARE || o.success <= 0.0 { return o }
     let room = ms - o.fixed_ms
@@ -282,6 +332,10 @@ fn Outcome.with_failure(o: Outcome, before: f64, now: f64) -> Outcome {
     next
 }
 
+/// Whether a retry changes nothing.
+@inline
+fn Outcome.never_fails(o: Outcome) -> bool { 1.0 - o.success <= NEGLIGIBLE_SHARE }
+
 pub fn Outcome.retried(o: Outcome, ms: f64) -> Outcome {
     let failure = 1.0 - o.success
     if failure <= NEGLIGIBLE_SHARE { return o }
@@ -317,14 +371,57 @@ pub fn Outcome.apdex(o: Outcome, target: f64) -> f64 {
     1.0 - slow_share + (slow_share - frustrated_share) / 2.0
 }
 
-pub fn Outcome.percentile(o: Outcome, q: f64) -> f64 {
-    let low = o.fixed_ms
-    let high = o.fixed_ms + o.tail_ms + o.variable_ms * PERCENTILE_VARIABLE_SPAN + 1.0
+/// Where `decay` falls to `1 - q`, for the percentiles the Ledger shows. NaN for any other.
+@inline
+fn decay_reaches(q: f64) -> f64 {
+    if q == 0.99 { 4.605169052797279 } else if q == 0.95 { 2.995732071648930 } else if q == 0.5 { 0.6931471799854164 } else { std.f64.NAN }
+}
+
+/// Where a percentile search starts and what it looks for. `slower_than` falls through `share` at
+/// `cut`, and only within `doubt` of there does a step need it. A figure that is not finite makes
+/// `doubt` not finite, and then `slower_than` decides every step.
+@derive(Copy)
+struct Search {
+    share: f64
+    low: f64
+    high: f64
+    cut: f64
+    doubt: f64
+}
+
+@inline
+fn Outcome.search(o: Outcome, q: f64) -> Search {
+    let share = 1.0 - q
+    let spread: f64 = if o.variable_ms > 0.0 { o.variable_ms * decay_reaches(q) } else { 0.0 }
+    Search {
+        share
+        low: o.fixed_ms
+        high: o.fixed_ms + o.tail_ms + o.variable_ms * PERCENTILE_VARIABLE_SPAN + 1.0
+        cut: o.fixed_ms + spread + (if o.tail_p > share && o.tail_ms > 0.0 { o.tail_ms } else { 0.0 })
+        doubt: (o.fixed_ms.abs() + o.tail_ms.abs() + o.variable_ms.abs() * PERCENTILE_VARIABLE_SPAN + o.tail_p.abs() + 1.0) * PERCENTILE_DOUBT
+    }
+}
+
+/// Bisects for the latency that `1 - q` of the answers exceed.
+pub fn Outcome.percentile(o: Outcome, q: f64) -> f64 { o.found(o.search(q)) }
+
+fn Outcome.found(o: Outcome, search: Search) -> f64 {
+    let low = search.low
+    let high = search.high
     for _ in 0..PERCENTILE_BISECTIONS {
         let middle = (low + high) / 2.0
-        if o.slower_than(middle) > 1.0 - q { low = middle } else { high = middle }
+        let slower = if (middle - search.cut).abs() > search.doubt { middle < search.cut } else { o.slower_than(middle) > search.share }
+        if slower { low = middle } else { high = middle }
     }
     high
+}
+
+/// The larger of `known` and the percentile. The search ends at most one step and `doubt` past
+/// `cut`, so an outcome that cannot beat `known` needs none.
+pub fn Outcome.percentile_over(o: Outcome, q: f64, known: f64) -> f64 {
+    let search = o.search(q)
+    let ends_by = search.cut + (search.high - search.low) * PERCENTILE_LAST_STEP + 4.0 * search.doubt
+    if ends_by < known { known } else { known.max(o.found(search)) }
 }
 
 pub fn kth_fastest(k: f64, n: f64) -> f64 {

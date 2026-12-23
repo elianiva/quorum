@@ -79,6 +79,14 @@ pub const MIN_UTILIZATION: f64 = 1e-9
 @inline
 pub fn bit_set(mask: u64, bit: u64) -> bool { (mask >> bit) & 1 == 1 }
 
+/// Takes the lowest bit out of `mask` and returns its place. `mask` must not be 0.
+@inline(always)
+pub fn next_bit(mut mask: u64) -> u64 {
+    let bit = mask.trailing_zeros()
+    mask &= mask - 1
+    bit
+}
+
 /// Request kinds in the order they were first seen. JavaScript objects keep that order, and
 /// floating-point sums depend on it.
 @derive(Copy)
@@ -101,6 +109,18 @@ pub fn Order.push(mut o: Order, kind: u64) {
 @inline
 pub fn Order.at(o: Order, index: u64) -> u64 { o.kinds[index].to_u64() }
 
+/// Sets the figures of these kinds to zero.
+@inline
+pub fn Order.zero(o: Order, mut rates: [f64; 33]) { for index in 0..o.len { rates[o.at(index)] = 0.0 } }
+
+/// Sets the figures of these kinds to zero, and forgets the kinds.
+@inline
+pub fn Order.drain(mut o: Order, mut rates: [f64; 33]) {
+    o.zero(mut rates)
+    o.len = 0
+    o.seen = 0
+}
+
 pub fn every_kind() -> Order {
     let order = Order {}
     for kind in 0..NK { order.push(kind) }
@@ -114,7 +134,7 @@ pub fn Order.sum(o: Order, rates: [f64; 33]) -> f64 {
     total
 }
 
-/// A figure per kind, in first-seen order.
+/// A figure per kind, in first-seen order. `values` counts only where `keys` has the kind.
 @derive(Copy)
 pub struct Keyed {
     pub values: [f64; 33] = [0.0; 33]
@@ -123,8 +143,18 @@ pub struct Keyed {
 
 @inline
 pub fn Keyed.add(mut k: Keyed, kind: u64, value: f64) {
-    k.values[kind] += value
-    k.keys.push(kind)
+    if bit_set(k.keys.seen, kind) {
+        k.values[kind] += value
+    } else {
+        k.values[kind] = 0.0 + value
+        k.keys.push(kind)
+    }
+}
+
+@inline
+pub fn Keyed.clear(mut k: Keyed) {
+    k.keys.len = 0
+    k.keys.seen = 0
 }
 
 @inline
@@ -413,6 +443,7 @@ pub struct Model {
     pub limit: u64 = 0
     pub service_fixed: [f64; 33] = [0.0; 33]
     pub service_variable: [f64; 33] = [0.0; 33]
+    /// The kinds that have a service time.
     pub service_mask: u64 = 0
     pub tail_p: f64 = 0.0
     pub tail_ms: f64 = 0.0
@@ -424,11 +455,35 @@ pub struct Model {
     pub efficiency: f64 = 1.0
     pub collecting: f64 = 1.0
     pub work_unit: u64 = NOTHING
+    /// What one request of each kind costs in `work_unit`. It says nothing when that is NOTHING.
     pub work: [f64; 33] = [0.0; 33]
     pub resources: Resources = Resources {}
     pub throttled: bool = false
     pub swapping: bool = false
     pub disk: bool = false
+}
+
+/// Makes `m` the model of a Node that does nothing, ready to write. A figure for each kind counts
+/// only where its mask has the kind, so those arrays keep what they hold.
+@inline
+pub fn Model.clear(mut m: Model) {
+    m.utilization = 0.0
+    m.share = 0.0
+    m.capacity = 0.0
+    m.limit = solver.limit.NONE
+    m.service_mask = 0
+    m.tail_p = 0.0
+    m.tail_ms = 0.0
+    m.processes = 0.0
+    m.inflight = 0.0
+    m.shares_mask = 0
+    m.efficiency = 1.0
+    m.collecting = 1.0
+    m.work_unit = NOTHING
+    m.resources = Resources {}
+    m.throttled = false
+    m.swapping = false
+    m.disk = false
 }
 
 @inline
@@ -512,6 +567,15 @@ pub fn refill<T: std.Copy>(mut v: Vec<T>, n: u64, x: T) {
     for each in mut v { each = x }
     v.reserve(n - v.len())
     while v.len() < n { v.push(x.clone()) }
+}
+
+/// Makes `v` `n` long and keeps what it holds. Each new place gets `x`.
+pub fn fit<T: std.Copy>(mut v: Vec<T>, n: u64, x: T) {
+    v.truncate(n)
+    if v.len() < n {
+        v.reserve(n - v.len())
+        while v.len() < n { v.push(x.clone()) }
+    }
 }
 
 @inline

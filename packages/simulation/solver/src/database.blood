@@ -184,7 +184,7 @@ fn Model.serve(mut m: Model, kind: u64, fixed_ms: f64, variable_ms: f64, work: f
     m.work[kind] = work
 }
 
-pub fn database_model(game: Game, node: Node, arriving: [f64; 33], boost: f64, connections: f64) -> Model {
+pub fn database_model(game: Game, node: Node, arriving: [f64; 33], boost: f64, connections: f64, mut out: Model) {
     let engine = at_most(node.db_engine, 1)
     let vcpu = vcpu_of(node.size) * boost
     let ram = ram_of(node.size, node.family) * boost
@@ -237,28 +237,26 @@ pub fn database_model(game: Game, node: Node, arriving: [f64; 33], boost: f64, c
     let distributed = 1.0 + 2.0 * sharding.cross
     let sync_ms = node.sync_wait
 
-    let out = Model {
-        utilization
-        share
-        capacity
-        limit: if utilization <= 0.0 {
-            solver.limit.NONE
-        } else if throttled {
-            solver.limit.CREDITS
-        } else if disk || io_utilization >= cpu_utilization {
-            solver.limit.DISK
-        } else {
-            solver.limit.CPU
-        }
-        work_unit: if on_disk { solver.unit.DISK } else { solver.unit.CPU }
-        resources: Resources {
-            cpu_cores: .Some(Gauge { used, total: cores })
-            ram_gb: .Some(Gauge { used: (footprint + OS_RAM).min(ram), total: ram })
-            credits: if node.family == BURSTABLE_FAMILY { .Some(Gauge { used: node.credits, total: BURST_BASELINE * vcpu - used }) } else { .None }
-        }
-        throttled
-        disk
+    out.clear()
+    out.utilization = utilization
+    out.share = share
+    out.capacity = capacity
+    out.limit = if utilization <= 0.0 {
+        solver.limit.NONE
+    } else if throttled {
+        solver.limit.CREDITS
+    } else if disk || io_utilization >= cpu_utilization {
+        solver.limit.DISK
+    } else {
+        solver.limit.CPU
     }
+    out.work_unit = if on_disk { solver.unit.DISK } else { solver.unit.CPU }
+    out.work = [0.0; 33]
+    out.resources.cpu_cores = .Some(Gauge { used, total: cores })
+    out.resources.ram_gb = .Some(Gauge { used: (footprint + OS_RAM).min(ram), total: ram })
+    if node.family == BURSTABLE_FAMILY { out.resources.credits = .Some(Gauge { used: node.credits, total: BURST_BASELINE * vcpu - used }) }
+    out.throttled = throttled
+    out.disk = disk
     let spill_ms: f64 = if disk { 8.0 } else if cost.evicted > 0.0 { 8.0 * cost.evicted } else { 0.0 }
     out.serve(solver.kind.Q_READ, 2.5 + far_ms + spill_ms, cost.read_cpu / per_request + wait + (if disk { io_wait } else { 0.0 }), cost.read_cpu)
     out.serve(solver.kind.Q_WRITE, 2.5 + sync_ms + far_ms, cost.write_cpu / per_request + wait + io_wait, cost.write_cpu * hot)
@@ -272,5 +270,4 @@ pub fn database_model(game: Game, node: Node, arriving: [f64; 33], boost: f64, c
         out.work[solver.kind.Q_SEARCH] = 0.0
         if !disk { out.work[solver.kind.Q_READ] = 0.0 }
     }
-    out
 }

@@ -44,14 +44,15 @@ pub fn Completions.count(mut c: Completions, t: Tree, mut k: Work) {
     c.scored = [0.0; 17]
     refill(mut c.waits, t.board.nodes.len(), 0.0)
     for slot in 0..t.board.nodes.len() {
-        let node = t.board.nodes[slot]
+        let node: view Node = t.board.nodes[slot]
         if node.type_code == solver.component.QUEUE {
             let drained = t.pass.drained[slot]
             let wait: f64 = if node.depth <= 0.0 { 0.0 } else if drained > 0.0 { node.depth / drained } else { std.f64.INFINITY }
             c.waits[slot] = wait
             if !node.down && t.pass.task_order[slot].sum(t.pass.tasks[slot]) > 0.0 {
-                let tasks = t.pass.tasks[slot]
-                let done = finished_task(t.downstream(mut k, slot, solver.kind.TASK, 0.0), wait, attempts_allowed(node))
+                let tasks: view [f64; 33] = t.pass.tasks[slot]
+                let worker = t.downstream(mut k, slot, solver.kind.TASK, 0.0)
+                let done = finished_task(k.pool[worker], wait, attempts_allowed(node))
                 for kind in 0..NR {
                     if PROFILE_COMPLETION[kind] > 0.0 && tasks[kind] > 0.0 {
                         c.enqueued[kind] += tasks[kind]
@@ -90,7 +91,11 @@ pub fn score_kind(t: Tree, mut k: Work, routes: [Route], done: Completions, kind
     let extra_ms: f64 = 0.0
     for route in routes {
         extra_ms = user_hop_ms(game, route.extra_ms, kind) + regressed_ms
-        let raw = if route.source == NOTHING { failed(solver.fault.STRANDED) } else { t.outcome(mut k, route.source, kind) }
+        let raw = failed(solver.fault.STRANDED)
+        if route.source != NOTHING {
+            let at = t.outcome(mut k, route.source, kind)
+            raw = k.pool[at]
+        }
         answers.push(Answer { route, outcome: raw.after(extra_ms), raw })
         total += route.share
     }

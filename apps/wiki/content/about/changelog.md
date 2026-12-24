@@ -9,6 +9,18 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Wednesday, 23 December 2026
+
+### Changed
+
+- Open a prepared board from the URL in development ([85d2ab1](https://github.com/elianiva/quorum/commit/85d2ab1377ea31e34af428f25e77c21c56e09488))
+- Tick a Study without a machine event ([8030204](https://github.com/elianiva/quorum/commit/80302044dc185921a32966e0e1640e90aea69885))
+- Advance adoption without a machine event ([f9e34d9](https://github.com/elianiva/quorum/commit/f9e34d933dd4dfbb27246a80356852577e9b8649))
+- Write a solve's inputs straight into the Solver's memory ([431282d](https://github.com/elianiva/quorum/commit/431282d209606a74cbc2964e4ffd5f988cc074bf))
+- Work out each live Feature's exposure once per Game ([7c5eb57](https://github.com/elianiva/quorum/commit/7c5eb57aaa3dfec5252c3a0fa64da6eff3bb9dc0))
+- Build the Solver, qmc, and the models with Blood ([6101206](https://github.com/elianiva/quorum/commit/6101206deaa0a76dd0ce34b0847d0289f58b7ab6))
+- Add the changelog entry for 2026-12-22 ([4a4716c](https://github.com/elianiva/quorum/commit/4a4716c761b07a76dcc5dda942bd845f72784c97))
+
 ## Tuesday, 22 December 2026
 
 ### Changed
@@ -50,9 +62,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 ### Changed
 
 - Add the changelog entry for 2026-12-16 ([64db772](https://github.com/elianiva/quorum/commit/64db772333fc2d2edd544156c114c48e33aed9b2))
-
-## Wednesday, 16 December 2026
-
-### Changed
-
-- Add the changelog entry for 2026-12-15 ([964e8fe](https://github.com/elianiva/quorum/commit/964e8fee8de942b105c682ab7441f926687b6f50))

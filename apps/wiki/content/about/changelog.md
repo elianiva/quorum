@@ -9,6 +9,12 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Thursday, 24 December 2026
+
+### Changed
+
+- Add the changelog entry for 2026-12-23 ([d29b518](https://github.com/elianiva/quorum/commit/d29b51837c346ed01894db74abcf579796da9721))
+
 ## Wednesday, 23 December 2026
 
 ### Changed
@@ -56,9 +62,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 ### Changed
 
 - Add the changelog entry for 2026-12-17 ([6e4debf](https://github.com/elianiva/quorum/commit/6e4debf720a9420eb303c0f54c18290f48d3f64c))
-
-## Thursday, 17 December 2026
-
-### Changed
-
-- Add the changelog entry for 2026-12-16 ([64db772](https://github.com/elianiva/quorum/commit/64db772333fc2d2edd544156c114c48e33aed9b2))

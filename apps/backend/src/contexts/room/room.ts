@@ -59,11 +59,7 @@ export type SeatFault = 'closed' | 'full' | 'stale' | 'missing' | 'not-owner' | 
 
 export type Joining = Readonly<{ id: string; name: string; token?: string }>
 
-const live: RoomLifecycle = RoomLifecycle.cases.Live.make({})
-
 const idle = (since: number): RoomLifecycle => RoomLifecycle.cases.Idle.make({ since })
-
-const ended: RoomLifecycle = RoomLifecycle.cases.Ended.make({ reason: 'handover' })
 
 const noVote: RoomVote = RoomVote.cases.Idle.make({})
 
@@ -116,8 +112,7 @@ export const restoreRoom = (state: RoomState, version: string): RoomState | null
 export const GAME_KEY = 'game'
 export const SAMPLES_KEY = 'samples'
 export const REST_KEY = 'rest'
-export const WHOLE_KEY = 'room'
-export const ROOM_KEYS = [REST_KEY, GAME_KEY, SAMPLES_KEY, WHOLE_KEY] as const
+export const ROOM_KEYS = [REST_KEY, GAME_KEY, SAMPLES_KEY] as const
 
 export const writesOf = (
   next: RoomState,
@@ -132,72 +127,12 @@ export const writesOf = (
   }
 }
 
-type StoredRoom = Readonly<{
-  lifecycle?: RoomLifecycle
-  open?: boolean
-  ended?: 'handover' | null
-  idleAt?: number | null
-  vote?: RoomVote | Vote | null
-}>
-
-const lifecycleOfStored = (held: StoredRoom): RoomLifecycle => {
-  if (held.lifecycle !== undefined) return held.lifecycle
-  if (held.ended === 'handover') return ended
-  return typeof held.idleAt === 'number' ? idle(held.idleAt) : live
-}
-
-const voteOfStored = (held: StoredRoom): RoomVote => {
-  const vote = held.vote
-  if (vote === undefined || vote === null) return noVote
-  if ('_tag' in vote && (vote._tag === 'Idle' || vote._tag === 'Open')) return vote
-  return RoomVote.cases.Open.make({ vote })
-}
-
-const withoutStoredFlags = <T extends StoredRoom>(
-  held: T,
-): Omit<T, 'lifecycle' | 'open' | 'ended' | 'idleAt' | 'vote'> => {
-  const {
-    lifecycle: _lifecycle,
-    open: _open,
-    ended: _ended,
-    idleAt: _idleAt,
-    vote: _vote,
-    ...rest
-  } = held
-  return rest
-}
-
-export const storedRoom = (
-  read: ReadonlyMap<string, unknown>,
-): Readonly<{ state: RoomState; whole: boolean }> | null => {
-  const rest = read.get(REST_KEY) as
-    | (Omit<RoomState, 'game' | 'samples' | 'vote'> & StoredRoom)
-    | undefined
+export const storedRoom = (read: ReadonlyMap<string, unknown>): RoomState | null => {
+  const rest = read.get(REST_KEY) as Omit<RoomState, 'game' | 'samples'> | undefined
   const game = read.get(GAME_KEY) as Game | undefined
-  if (rest !== undefined && game !== undefined) {
-    const samples = (read.get(SAMPLES_KEY) as ReadonlyArray<Sample> | undefined) ?? []
-    return {
-      state: {
-        ...withoutStoredFlags(rest),
-        lifecycle: lifecycleOfStored(rest),
-        vote: voteOfStored(rest),
-        game,
-        samples,
-      },
-      whole: false,
-    }
-  }
-  const whole = read.get(WHOLE_KEY) as (Omit<RoomState, 'vote'> & StoredRoom) | undefined
-  return whole === undefined
-    ? null
-    : {
-        state: {
-          ...withoutStoredFlags(whole),
-          lifecycle: lifecycleOfStored(whole),
-          vote: voteOfStored(whole),
-        },
-        whole: true,
-      }
+  if (rest === undefined || game === undefined) return null
+  const samples = (read.get(SAMPLES_KEY) as ReadonlyArray<Sample> | undefined) ?? []
+  return { ...rest, game, samples }
 }
 
 export const expired = (state: RoomState, now: number): boolean =>

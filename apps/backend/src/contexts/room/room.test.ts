@@ -32,7 +32,6 @@ import {
   REST_KEY,
   ROOM_KEYS,
   SAMPLES_KEY,
-  WHOLE_KEY,
   type RoomState,
 } from './room.ts'
 import type { Game } from '@quorum/simulation/state'
@@ -162,52 +161,12 @@ describe('storage', () => {
     const { state } = withSeats()
     store.save(state, null)
     expect(store.puts).toEqual([[REST_KEY, GAME_KEY, SAMPLES_KEY]])
-    expect(store.load()).toEqual({ state, whole: false })
-    expect(restoreRoom(store.load()!.state, 'test')).toEqual(state)
-  })
-
-  test('a Room saved before the lifecycle loads with the lifecycle it had', () => {
-    const split = storage()
-    const room = open()
-    const { lifecycle: _lifecycle, ...parts } = room
-    split.held.set(REST_KEY, { ...parts, open: true, ended: null, idleAt: 42 })
-    split.held.set(GAME_KEY, structuredClone(room.game))
-    split.held.set(SAMPLES_KEY, [])
-    expect(split.load()).toEqual({
-      state: { ...room, lifecycle: { _tag: 'Idle', since: 42 } },
-      whole: false,
-    })
-
-    const whole = storage()
-    whole.held.set(WHOLE_KEY, { ...parts, open: true, ended: 'handover', idleAt: null })
-    expect(whole.load()).toEqual({
-      state: { ...room, lifecycle: { _tag: 'Ended', reason: 'handover' } },
-      whole: true,
-    })
+    expect(store.load()).toEqual(state)
+    expect(restoreRoom(store.load()!, 'test')).toEqual(state)
   })
 
   test('empty storage holds no Room', () => {
     expect(storage().load()).toBeNull()
-  })
-
-  test('a Room saved before the vote was a machine loads its vote', () => {
-    const room = open()
-    const { vote: _vote, ...parts } = room
-    const vote = {
-      id: 4,
-      kind: 'fund' as const,
-      by: 'tab-1',
-      yes: ['tab-1'],
-      no: [],
-      closesAt: 90,
-    }
-    const split = storage()
-    split.held.set(GAME_KEY, structuredClone(room.game))
-    split.held.set(SAMPLES_KEY, [])
-    split.held.set(REST_KEY, { ...parts, vote: null })
-    expect(split.load()?.state.vote).toEqual({ _tag: 'Idle' })
-    split.held.set(REST_KEY, { ...parts, vote })
-    expect(split.load()?.state.vote).toEqual({ _tag: 'Open', vote })
   })
 
   test('a vote and a Seat do not rewrite the Game or the samples', () => {
@@ -221,7 +180,7 @@ describe('storage', () => {
     store.save(left, voting.success)
     store.save(left, left)
     expect(store.puts.slice(1)).toEqual([[REST_KEY], [REST_KEY], []])
-    expect(store.load()?.state).toEqual(left)
+    expect(store.load()).toEqual(left)
   })
 
   test('an accepted Intent rewrites the Game, and a Step the samples it added', () => {
@@ -236,27 +195,7 @@ describe('storage', () => {
     store.save(stepped, moved.success)
     expect(store.puts[2]).toContain(GAME_KEY)
     expect(store.puts[2]!.includes(SAMPLES_KEY)).toBe(stepped.samples !== moved.success.samples)
-    expect(store.load()?.state).toEqual(stepped)
-  })
-
-  test('a Room stored as one value is read, and its first save writes every part', () => {
-    const store = storage()
-    const { state } = withSeats()
-    store.held.set(WHOLE_KEY, structuredClone(state))
-    const loaded = store.load()
-    expect(loaded).toEqual({ state, whole: true })
-    store.save(loaded!.state, null)
-    store.held.delete(WHOLE_KEY)
-    expect(store.puts).toEqual([[REST_KEY, GAME_KEY, SAMPLES_KEY]])
-    expect(store.load()).toEqual({ state, whole: false })
-  })
-
-  test('the three values win over a one-value Room left beside them', () => {
-    const store = storage()
-    const { state } = withSeats()
-    store.held.set(WHOLE_KEY, structuredClone(open()))
-    store.save(state, null)
-    expect(store.load()).toEqual({ state, whole: false })
+    expect(store.load()).toEqual(stepped)
   })
 })
 

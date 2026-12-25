@@ -32,7 +32,6 @@ import {
   ALARM_MS,
   ROOM_IDLE_MS,
   ROOM_KEYS,
-  WHOLE_KEY,
   type RoomState,
 } from '../contexts/room/room.ts'
 import { SIM_VERSION } from '@quorum/simulation/version'
@@ -83,18 +82,13 @@ class RoomObjectBase extends DurableObject<RoomEnv> implements RoomStub {
     void ctx.blockConcurrencyWhile(async () => {
       const stored = storedRoom(await ctx.storage.get<unknown>([...ROOM_KEYS]))
       if (stored === null) return
-      const restored = restoreRoom(stored.state, SIM_VERSION)
+      const restored = restoreRoom(stored, SIM_VERSION)
       if (restored === null) {
         await ctx.storage.deleteAll()
         return
       }
       this.state = restored
-      if (!stored.whole) {
-        this.saved = restored
-        return
-      }
-      await this.save()
-      await ctx.storage.delete(WHOLE_KEY)
+      this.saved = restored
     })
   }
 

@@ -14,7 +14,7 @@ import { adoptionOf, rolloutOf, targetRolloutOf } from '../src/feature-machine.t
 import { solveFlow } from '../src/solve.ts'
 import { activeIncident, type Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
-import { queueFeature, removeFeature, rollback, setAutopilot } from '../src/work.ts'
+import { iterateFeature, queueFeature, removeFeature, rollback } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
 import { accepted, roller } from './sandbox-kit.ts'
 
@@ -26,13 +26,21 @@ const TOP = ROLLOUT_STEPS.length - 1
 
 const atom = (id: string): string => `f_${id.replaceAll('-', '_')}`
 
-type Seen = Readonly<{ phase: string; target: number; rollout: number | null; adopted: boolean }>
+type Seen = Readonly<{
+  phase: string
+  target: number
+  rollout: number | null
+  adopted: boolean
+  waiting: boolean
+  undo: boolean
+}>
+
+const DARK = { target: TOP, rollout: TOP, adopted: false, waiting: false, undo: false }
 
 const featureOf = (game: Game, id: FeatureId): Seen => {
   const phase = game.features[id]
-  if (phase === undefined) return { phase: 'Absent', target: TOP, rollout: TOP, adopted: false }
-  if (phase._tag === 'Awaiting')
-    return { phase: 'Awaiting', target: TOP, rollout: TOP, adopted: false }
+  if (phase === undefined) return { phase: 'Absent', ...DARK }
+  if (phase._tag === 'Awaiting') return { phase: 'Awaiting', ...DARK }
   const steps = ROLLOUT_STEPS as ReadonlyArray<number>
   const at = steps.indexOf(rolloutOf(phase))
   return {
@@ -40,6 +48,8 @@ const featureOf = (game: Game, id: FeatureId): Seen => {
     target: steps.indexOf(targetRolloutOf(phase)),
     rollout: at < 0 ? null : at,
     adopted: adoptionOf(phase) > 0,
+    waiting: phase.waiting !== undefined,
+    undo: phase.undo !== undefined,
   }
 }
 
@@ -51,7 +61,10 @@ const observe = (game: Game): Record<string, unknown> => {
     target: seen.map(([f, s]) => [f, s.target]),
     rollout: seen.map(([f, s]) => [f, s.rollout]),
     adopted: seen.map(([f, s]) => [f, s.adopted]),
-    last: game.services[0]!.lastDeploy.map(atom),
+    waiting: seen.map(([f, s]) => [f, s.waiting]),
+    undo: seen.map(([f, s]) => [f, s.undo]),
+    // The model holds the batch as a set.
+    last: PLAYED.filter((id) => game.services[0]!.lastDeploy.includes(id)).map(atom),
     incident:
       incident === null
         ? 'Quiet'
@@ -63,14 +76,30 @@ const observe = (game: Game): Record<string, unknown> => {
   }
 }
 
-const actionsOf = (events: ReadonlyArray<StepEvent>): Array<TraceLine> =>
+// Whether the Feature is Live when the Step finishes its work, after a rollback in the same Step.
+const liveAt = (before: Game, events: ReadonlyArray<StepEvent>, ref: string): boolean => {
+  const phase = before.features[ref]
+  if (phase?._tag !== 'Live') return false
+  const incident = activeIncident(before)
+  const takenBack =
+    incident?.kind === 'bad-deploy' &&
+    incident.rollingBack === true &&
+    events.some((event) => event._tag === 'IncidentResolved') &&
+    before.services[0]!.lastDeploy.some((id) => id === ref) &&
+    phase.undo === undefined
+  return !takenBack
+}
+
+const actionsOf = (before: Game, events: ReadonlyArray<StepEvent>): Array<TraceLine> =>
   events.flatMap((event): Array<TraceLine> => {
     switch (event._tag) {
       case 'IncidentResolved':
         return [{ action: 'resolve', args: [] }]
       case 'WorkFinished':
-        return event.item.kind === 'feature'
-          ? [{ action: 'build', args: [atom(event.item.ref)] }]
+        if (event.item.kind === 'feature')
+          return [{ action: 'build', args: [atom(event.item.ref)] }]
+        return event.item.kind === 'iterate' && liveAt(before, events, event.item.ref)
+          ? [{ action: 'iterate', args: [atom(event.item.ref)] }]
           : []
       case 'Deployed':
         return [{ action: 'deploy', args: [event.bad] }]
@@ -89,7 +118,8 @@ const moved = (before: Game, after: Game, deployed: ReadonlySet<FeatureId>): Arr
     const was = featureOf(before, id)
     const now = featureOf(after, id)
     if (now.phase !== 'Live') return []
-    const fresh = was.phase !== 'Live' || deployed.has(id)
+    // An iteration ships to a Feature that keeps its adoption and rollout.
+    const fresh = was.phase !== 'Live' || (deployed.has(id) && !now.undo)
     return [
       ...((fresh || !was.adopted) && now.adopted ? [{ action: 'adopt', args: [atom(id)] }] : []),
       ...(!fresh && was.rollout !== was.target && now.rollout === now.target
@@ -99,7 +129,7 @@ const moved = (before: Game, after: Game, deployed: ReadonlySet<FeatureId>): Arr
   })
 
 const setup = (seed: number): Game => {
-  const base = setAutopilot(preseedGame(seed), false)
+  const base = preseedGame(seed)
   const game: Game = {
     ...base,
     cash: 10_000_000,
@@ -127,6 +157,8 @@ const play = (seed: number, seen: Set<string>): Array<TraceLine> => {
     if (pick < 3) {
       const queued = accepted(queueFeature(game, id))
       if (queued) game = queued
+      const iterated = accepted(iterateFeature(game, id))
+      if (iterated) game = iterated
     } else if (pick < 5) {
       const level = roll(ROLLOUT_STEPS.length)
       log(accepted(setRollout(game, flags, id, ROLLOUT_STEPS[level]!)), 'set_rollout', [
@@ -143,7 +175,7 @@ const play = (seed: number, seen: Set<string>): Array<TraceLine> => {
       const deployed = new Set(
         result.events.flatMap((event) => (event._tag === 'Deployed' ? event.features : [])),
       )
-      const actions = [...actionsOf(result.events), ...moved(before, game, deployed)]
+      const actions = [...actionsOf(before, result.events), ...moved(before, game, deployed)]
       for (const line of actions) seen.add(line.action!)
       if (actions.length === 0) lines.push({ state: observe(game) })
       else {
@@ -164,6 +196,7 @@ test('Features ship, roll out and roll back as the feature model says', () => {
       'adopt',
       'build',
       'deploy',
+      'iterate',
       'propagate',
       'remove',
       'resolve',

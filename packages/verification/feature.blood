@@ -20,6 +20,13 @@
 // left out, as are lift samples, dependents (which only refuse a remove) and the bad-deploy roll's
 // odds. A Feature that is not Live has the top level, sits on it and is not adopted, as
 // `rolloutOf` and `adoptionOf` read 0 for it.
+//
+// `iterate` is work.ts finishing an `iterate` item on a Live Feature (Iterated): the new version
+// waits, and `deploy` ships it with the batch (IterationDeployed), which leaves the Feature Live with
+// its rollout and adoption and records what it replaced in `undo`. A rollback of that batch keeps the
+// Feature Live and makes the version wait again (IterationRolledBack). An iteration that finishes on
+// an Awaiting Feature changes only its outcome, so the model has no step for it. Outcomes are left
+// out. `remove` is refused while a version waits.
 namespace models.feature
 
 /// The rules of the code. A bug model turns one off.
@@ -34,6 +41,8 @@ pub struct Rules {
     pub deploy_guard: u8 = 2
     /// removeFeature also takes the Feature out of lastDeploy.
     pub remove_clears_last: bool = true
+    /// A rollback puts an iterated Feature back to its old version and keeps it Live.
+    pub rollback_keeps_iterated: bool = true
     /// A run may stop in any state. Only the liveness checks need these steps.
     pub stutters: bool = false
 }
@@ -53,6 +62,10 @@ pub struct State {
     /// The level the rollout sits on, or BETWEEN.
     pub rollout: [u8; 2]
     pub adopted: [bool; 2] = [false, false]
+    /// A finished iteration waits for a deploy.
+    pub waiting: [bool; 2] = [false, false]
+    /// The last ship of the Feature was an iteration, which a rollback can undo.
+    pub undo: [bool; 2] = [false, false]
     /// The Features of `lastDeploy`, one bit each.
     pub last: u8 = 0
     /// The batch whose deploy started the running bad deploy.
@@ -63,6 +76,7 @@ pub struct State {
 @derive(Copy, Eq, Show)
 pub enum Act {
     Build { f: u8 }
+    Iterate { f: u8 }
     Propagate { f: u8 }
     Drift { f: u8 }
     Adopt { f: u8 }
@@ -86,6 +100,8 @@ priv fn dark(m: Rules, s: State, f: u64, phase: Phase) -> State {
     next.target[f] = top(m)
     next.rollout[f] = top(m)
     next.adopted[f] = false
+    next.waiting[f] = false
+    next.undo[f] = false
     next
 }
 
@@ -103,6 +119,7 @@ impl verify.Model<State, Act> for Rules {
     fn actions(m: Self, _s: State, mut out: Vec<Act>) {
         for f in 0..m.features {
             out.push(.Build { f })
+            out.push(.Iterate { f })
             out.push(.Propagate { f })
             out.push(.Drift { f })
             out.push(.Adopt { f })
@@ -124,7 +141,15 @@ impl verify.Model<State, Act> for Rules {
                 if s.phase[f.to_u64()] != .Absent { return .None }
                 .Some(dark(m, s, f.to_u64(), .Awaiting))
             }
-            // work.ts deployService: ship every Awaiting Feature; a bad roll starts a bad deploy.
+            // work.ts iterated: the new version waits beside the Live one.
+            .Iterate { f } => {
+                if s.phase[f.to_u64()] != .Live { return .None }
+                let next = s
+                next.waiting[f.to_u64()] = true
+                .Some(next)
+            }
+            // work.ts deployService: ship every Awaiting Feature and every waiting iteration; a bad
+            // roll starts a bad deploy.
             .Deploy { bad } => {
                 if deploy_waits(m, s) { return .None }
                 let batch: u8 = 0
@@ -133,6 +158,10 @@ impl verify.Model<State, Act> for Rules {
                     if s.phase[f.to_u64()] == .Awaiting {
                         batch |= bit(f)
                         next = dark(m, next, f.to_u64(), .Live)
+                    } else if s.waiting[f.to_u64()] {
+                        batch |= bit(f)
+                        next.waiting[f.to_u64()] = false
+                        next.undo[f.to_u64()] = true
                     }
                 }
                 if batch == 0 { return .None }
@@ -170,9 +199,9 @@ impl verify.Model<State, Act> for Rules {
                 next.adopted[i] = true
                 .Some(next)
             }
-            // work.ts removeFeature: only a Live Feature is removed.
+            // work.ts removeFeature: only a Live Feature with no version waiting is removed.
             .Remove { f } => {
-                if s.phase[f.to_u64()] != .Live { return .None }
+                if s.phase[f.to_u64()] != .Live || s.waiting[f.to_u64()] { return .None }
                 let gone = dark(m, s, f.to_u64(), .Absent)
                 .Some(State { last: if m.remove_clears_last { s.last & ~bit(f) } else { s.last }, ..gone })
             }
@@ -184,7 +213,13 @@ impl verify.Model<State, Act> for Rules {
                 if s.incident != .RollingBack { return .Some(State { broke: 0, incident: .Quiet, ..s }) }
                 let next = s
                 for f in 0..m.features {
-                    if s.last & bit(f) != 0 { next = dark(m, next, f.to_u64(), .Awaiting) }
+                    if s.last & bit(f) == 0 { continue }
+                    if m.rollback_keeps_iterated && s.undo[f.to_u64()] {
+                        next.waiting[f.to_u64()] = true
+                        next.undo[f.to_u64()] = false
+                    } else {
+                        next = dark(m, next, f.to_u64(), .Awaiting)
+                    }
                 }
                 .Some(State { last: 0, broke: 0, incident: .Quiet, ..next })
             }
@@ -201,7 +236,7 @@ impl verify.Model<State, Act> for Rules {
         for f in 0..m.features {
             let i = f.to_u64()
             if s.last & bit(f) != 0 && s.phase[i] == .Absent { last_built = false }
-            if s.phase[i] != .Live && (s.target[i] != top(m) || s.rollout[i] != top(m) || s.adopted[i]) { dark_until_live = false }
+            if s.phase[i] != .Live && (s.target[i] != top(m) || s.rollout[i] != top(m) || s.adopted[i] || s.waiting[i] || s.undo[i]) { dark_until_live = false }
         }
         models.breaks(mut broken, last_built, "last_built")
         models.breaks(mut broken, dark_until_live, "dark_until_live")
@@ -217,11 +252,15 @@ impl models.StepRules<State, Act> for Rules {
             // Adoption never drops while a Feature stays Live.
             if s.phase[f] == .Live && next.phase[f] == .Live && s.adopted[f] && !next.adopted[f] { broken.push("adoption_kept") }
         }
-        // A rollback takes back the batch that broke: none of it is Live after.
+        // A rollback takes back the batch that broke: a new Feature is not Live after, and an
+        // iterated one stays Live with its new version waiting.
         if s.incident == .RollingBack && next.incident == .Quiet {
             let taken = next.last == 0
             for f in 0..m.features {
-                if s.broke & bit(f) != 0 && next.phase[f.to_u64()] == .Live { taken = false }
+                let i = f.to_u64()
+                if s.broke & bit(f) == 0 { continue }
+                if s.undo[i] && next.phase[i] != .Live { broken.push("iterated_stays_live") }
+                if next.phase[i] == .Live && !(s.undo[i] && next.waiting[i] && !next.undo[i]) { taken = false }
             }
             if !taken { broken.push("rollback_takes_batch") }
         }
@@ -275,6 +314,7 @@ impl models.Traced<State, Act> for Rules {
     fn label(_m: Self, a: Act) -> models.Label {
         match a {
             .Build { f } => .{ name: "build", args: [models.json_str(atom(f))] }
+            .Iterate { f } => .{ name: "iterate", args: [models.json_str(atom(f))] }
             .Propagate { f } => .{ name: "propagate", args: [models.json_str(atom(f))] }
             .Drift { f } => .{ name: "drift", args: [models.json_str(atom(f))], hidden: true }
             .Adopt { f } => .{ name: "adopt", args: [models.json_str(atom(f))] }
@@ -301,6 +341,8 @@ impl models.Traced<State, Act> for Rules {
             if at == BETWEEN { models.json_null() } else { models.json_int(at) }
         })
         out.push("adopted", per_feature(m) { f => models.json_bool(s.adopted[f.to_u64()]) })
+        out.push("waiting", per_feature(m) { f => models.json_bool(s.waiting[f.to_u64()]) })
+        out.push("undo", per_feature(m) { f => models.json_bool(s.undo[f.to_u64()]) })
         out.push("last", .List { items: last })
         out.push("incident", models.json_variant("${s.incident}"))
         out.finish()

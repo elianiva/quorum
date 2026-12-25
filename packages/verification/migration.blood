@@ -1,12 +1,12 @@
 // A Stack migration of a Service (packages/simulation/src/migration.ts: `Service.migration` is
-// `Idle | Building | Ready | Finishing`), moved by work.ts (`completed`, `autopilot`) and the
-// player's `cancelMigration`. Two Services, the primary one (`serviceOf`) and another, can each
+// `Idle | Building | Ready | Finishing`), moved by work.ts `completed` and the
+// player's `shiftMigration` and `cancelMigration`. Two Services, the primary one (`serviceOf`) and another, can each
 // migrate, so the model has one migration per Service. Design scope only; a Worker migration
 // never reaches `Finishing` and refuses to start while any Service migrates.
 //
 // `start` = `startMigration` (queues the `step-1` migration item). `built` = `completed` on a
 // `migration` item, which calls `trancheBuilt` (Building to Ready only). `shift` =
-// `shiftMigration`, called by `autopilot` every tick and by the player: it needs Ready, converts
+// `shiftMigration`, called by the player: it needs Ready, converts
 // App Servers up to `nodesAt`, queues one `fix-bugs` task when something moved, queues the next
 // step, and on the last step sets `Service.stack` and goes to Idle or `Finishing` (`shifted`).
 // `fix_done` = `completed` on a `fix-bugs` item, which calls `bugsFixed` (`fixed`: Finishing to

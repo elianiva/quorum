@@ -16,14 +16,10 @@ pub struct Rules {
 pub enum Round { Waiting, Offered, Raised, Declined }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Last { Start, UsersGrow, UsersLeave, RoundOffered, AnswerOffer, AnswerNoOffer }
-
-@derive(Copy, Eq, Hash, Show)
 pub struct State {
     pub stage: u8 = 0
     pub round: Round = .Waiting
     pub users: u8 = 0
-    pub last: Last = .Start
 }
 
 @derive(Copy, Eq, Show)
@@ -36,11 +32,10 @@ pub enum Act {
 
 priv fn can_raise(m: Rules, s: State) -> bool { s.stage < m.eras && s.users >= s.stage + 1 }
 
-/// Strengthens the induction: the Era and the user level stay in range, the start is the first state
-/// only, and a round once answered is never Waiting again.
+/// Strengthens the induction: the Era and the user level stay in range, and a round once answered is
+/// never Waiting again.
 priv fn in_range(m: Rules, s: State) -> bool {
     s.stage <= m.eras && s.users <= m.eras
-        && (s.last != .Start || (s.stage == 0 && s.users == 0 && s.round == .Waiting))
         && (s.stage == 0 || s.round != .Waiting)
 }
 
@@ -59,22 +54,21 @@ impl verify.Model<State, Act> for Rules {
         match a {
             .Grow => {
                 if s.users >= m.eras { return .None }
-                .Some(State { users: s.users + 1, last: .UsersGrow, ..s })
+                .Some(State { users: s.users + 1, ..s })
             }
             .Leave => {
                 if s.users == 0 { return .None }
-                .Some(State { users: s.users - 1, last: .UsersLeave, ..s })
+                .Some(State { users: s.users - 1, ..s })
             }
             // step.ts: the Era's Milestone puts its round on the table.
             .Offer => {
                 if !can_raise(m, s) || s.round == .Offered { return .None }
-                .Some(State { round: .Offered, last: .RoundOffered, ..s })
+                .Some(State { round: .Offered, ..s })
             }
             // actions.ts advanceEra: checks canRaise only.
             .Answer { r } => {
                 if !can_raise(m, s) || (m.check && s.round != .Offered) { return .None }
-                let last: Last = if s.round == .Offered { .AnswerOffer } else { .AnswerNoOffer }
-                .Some(State { stage: s.stage + 1, round: r, last, ..s })
+                .Some(State { stage: s.stage + 1, round: r, ..s })
             }
         }
     }

@@ -7,7 +7,7 @@ priv fn broken_step_of(m: Rules) -> Option<str> {
 
 test "era_round: the code keeps every rule" {
     let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "era_round" })
-    assert space.states_len() == 79
+    assert space.states_len() == 40
     assert models.broken_step(Rules {}, space) == .None
 }
 
@@ -15,9 +15,9 @@ test "era_round: without the check, the player answers a round that was never of
     assert broken_step_of(Rules { check: false }) == .Some("answer_needs_offer")
 }
 
-test "era_round: the played model has 206 states" {
+test "era_round: the played model has 96 states" {
     let space = verify.spec<Rules, State, Act>(Rules { eras: 5 }).explore(.{ name: "era_round" })
-    assert space.states_len() == 206
+    assert space.states_len() == 96
 }
 
 // Checks each step over every state up to 30 Eras, reachable or not. More Eras are not checked.
@@ -28,9 +28,7 @@ test "era_round: each step keeps the rules, for every state up to 30 Eras (bound
         for stage in 0..=eras {
             for users in 0..=eras {
                 for round in [Round.Waiting, .Offered, .Raised, .Declined] {
-                    for last in [Last.Start, .UsersGrow, .UsersLeave, .RoundOffered, .AnswerOffer, .AnswerNoOffer] {
-                        domain.push(State { stage, round, users, last })
-                    }
+                    domain.push(State { stage, round, users })
                 }
             }
         }

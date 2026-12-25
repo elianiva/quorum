@@ -4,7 +4,7 @@ summary: De dónde salen las Horas de desarrollo, por qué un equipo más grande
 section: explanation
 order: 8
 era: 1
-aliases: team, dev hours, dh, velocity, engineers, hiring, layoff, training, learn a language, rewrite, coordination, team size, brooks's law, tech debt, policy, deploys, backlog, migration, platform team, autopilot, equipo, horas de desarrollo, velocidad, ingenieros, contratación, despido, formación, aprender un lenguaje, reescritura, coordinación, tamaño del equipo, ley de Brooks, deuda técnica, política, despliegues, migración, equipo de plataforma, piloto automático
+aliases: team, dev hours, dh, velocity, engineers, hiring, layoff, training, learn a language, rewrite, coordination, team size, brooks's law, tech debt, policy, deploys, backlog, migration, platform team, iterate, equipo, horas de desarrollo, velocidad, ingenieros, contratación, despido, formación, aprender un lenguaje, reescritura, coordinación, tamaño del equipo, ley de Brooks, deuda técnica, política, despliegues, migración, equipo de plataforma, iterar
 gdd: /design/08-team-and-velocity
 ---
 
@@ -119,8 +119,8 @@ El trabajo espera en un backlog por orden de prioridad, y cada equipo construye 
 tomado ningún equipo anterior. Un equipo sin ingenieros no toma nada. Las Horas de desarrollo que sobran van
 a un pool, que puede acelerar cualquier elemento. Un elemento acelerado termina ya, pero la prisa añade deuda
 técnica a su Servicio, y desde Pre-semilla una Funcionalidad acelerada hace más probable que su despliegue
-publique un bug. Con el piloto automático activado, un equipo ocioso toma la siguiente Funcionalidad que
-puede construir, y encola una Refactorización cuando la deuda sube.
+publique un bug. Nadie llena el backlog por ti, así que un equipo que se queda sin elementos
+espera hasta que eliges el siguiente.
 
 Una Funcionalidad terminada no llega a los usuarios de inmediato. Espera al siguiente despliegue:
 

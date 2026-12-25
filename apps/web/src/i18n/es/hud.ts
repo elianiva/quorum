@@ -12,6 +12,7 @@ export const hud: Messages['hud'] = {
   left: (p0: string | number | null) => `${p0}% restante`,
   availabilityThisWeekAgainstTheError: (p0: string | number | null, p1: string | number | null) =>
     `Disponibilidad de esta semana frente a ${p0}. El presupuesto de error: ${p1}.`,
+  marketOf: (p0: string | number | null) => `Mercado: ${p0} usuarios`,
   roundAtUsers: (p0: string | number | null, p1: string | number | null) =>
     `Ronda ${p0} con ${p1} usuarios`,
   menuEsc: 'Menú (Esc)',

@@ -7,7 +7,7 @@ import { closed } from '../inbox.ts'
 import { ResearchMessage, ResearchOutMessage, updateResearch } from '../research.ts'
 import { TeamOutMessage, updateTeam, type TeamMessage } from '../team.ts'
 import { foldChild } from '../step.ts'
-import { copyIn, insightName } from '../../i18n/messages.ts'
+import { insightName } from '../../i18n/messages.ts'
 import { isOne } from '../../i18n/plural.ts'
 import { ledgerOf, Model } from '../model.ts'
 import { recipeOf } from '@quorum/ui/game/pools'
@@ -81,6 +81,8 @@ export const teamAction = (model: Model, out: TeamOutMessage): UpdateResult => {
       ),
     QueueFeature: ({ id, service }) =>
       act(model, `Queued ${FEATURES[id].name}`, Work.queueFeature(game, id, service ?? undefined)),
+    IterateFeature: ({ id }) =>
+      act(model, `Queued an iteration of ${FEATURES[id].name}`, Work.iterateFeature(game, id)),
     RemoveFeature: ({ id }) =>
       act(model, `Removed ${FEATURES[id].name}`, Work.removeFeature(game, id), {
         note: () => [say(model).toasts.featureGone(say(model).catalog.features[id].name), 'warn'],
@@ -297,7 +299,6 @@ type TeamTag =
   | 'TaskQueued'
   | 'AuthMoveQueued'
   | 'RunbookQueued'
-  | 'PolicyToggled'
   | 'WorkMoved'
   | 'WorkCancelled'
   | 'WorkResumed'
@@ -310,7 +311,6 @@ type TeamTag =
   | 'EngineerResigned'
   | 'WorkPrioritized'
   | 'WorkRushed'
-  | 'AutopilotToggled'
   | 'MigrationShifted'
   | 'MigrationCancelled'
   | 'RolledBack'
@@ -331,15 +331,6 @@ export const teamHandlers = (model: Model): MessageCases<UpdateResult, TeamTag> 
       model,
       `Queued a runbook for ${INCIDENTS[kind].name}`,
       Work.queueRunbook(model.board.game, kind),
-    ),
-
-  PolicyToggled: ({ policy, on }) =>
-    act(
-      model,
-      (on ? copyIn('en').changes.policySet : copyIn('en').changes.policyCleared)(
-        copyIn('en').changes.policies[policy],
-      ),
-      Actions.setPolicyOn(model.board.game, policy, on),
     ),
 
   WorkMoved: ({ id, direction }) =>
@@ -384,11 +375,6 @@ export const teamHandlers = (model: Model): MessageCases<UpdateResult, TeamTag> 
         'warn',
       ],
     })
-  },
-
-  AutopilotToggled: () => {
-    const game = Work.setAutopilot(model.board.game, !model.board.game.autopilot)
-    return { model: { ...model, board: { ...model.board, game } } }
   },
 
   MigrationShifted: ({ serviceId }) =>

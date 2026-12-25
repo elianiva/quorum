@@ -257,6 +257,8 @@ export const Team = Schema.Struct({
   /* The one area the Features list shows. Without one, it shows every area. */
   area: Schema.NullOr(FeatureArea),
   pane: TeamPane,
+  /* Whether the Live column lists every Feature. */
+  liveOpen: Schema.Boolean,
 })
 export type Team = typeof Team.Type
 

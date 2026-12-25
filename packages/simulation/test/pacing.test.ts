@@ -78,16 +78,20 @@ describe.skipIf(!SLOW)(
 
 describe.skipIf(!SLOW)('the Balanced bot for each founding language', { timeout: 360_000 }, () => {
   const SLOW_SHIPPING: ReadonlyArray<LanguageId> = ['rust', 'zig', 'java']
-  const seedAt = (language: LanguageId) =>
-    [1, 2].reduce((total, seed) => {
-      const run = runBot(seed, NINETY_MINUTES, CHALLENGE_TUNING, 'balanced', 2, {
-        venture: 'b2b-saas',
-        mutators: [],
-        perks: {},
-        language,
-      })
-      return total + (run.milestones.seed ?? Infinity) / 2
-    }, 0)
+  /* Outcomes roll, so two seeds can differ by 15 minutes. The median ignores a Company that fails. */
+  const LANGUAGE_SEEDS = Array.from({ length: 16 }, (_, index) => index + 1)
+  const seedAt = (language: LanguageId) => {
+    const times = LANGUAGE_SEEDS.map(
+      (seed) =>
+        runBot(seed, NINETY_MINUTES, CHALLENGE_TUNING, 'balanced', 2, {
+          venture: 'b2b-saas',
+          mutators: [],
+          perks: {},
+          language,
+        }).milestones.seed ?? Infinity,
+    ).toSorted((x, y) => x - y)
+    return times[times.length / 2] ?? Infinity
+  }
 
   test('reaches Seed within 1.3× of PHP, and a slow-shipping language reaches it later', async ({
     annotate,

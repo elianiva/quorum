@@ -95,6 +95,7 @@ export const mailWords = {
   },
   closings: {
     exploited: 'Exploited. The ticket expired, and so did the Users who trusted you.',
+    marketCovers: 'The market now covers the raise.',
     patched: 'Patched before the deadline. Nothing happened, which is the point.',
     growing: (region: string) => `${region} is growing again.`,
     unstalled: (study: string) => `${study} no longer holds the queue.`,

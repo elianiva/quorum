@@ -1723,11 +1723,6 @@ export const catalog: Catalog = {
       name: "Une longueur d'avance",
       effect: 'Commencer en pré-amorçage, puis en amorçage, puis en série A',
     },
-    autopilot: {
-      name: 'Pilote automatique',
-      effect:
-        'Politiques : mettre en file l’étude la moins chère, recruter, garder les serveurs d’application au frais',
-    },
   },
   pmModes: {
     static: { label: 'Statique' },
@@ -2797,7 +2792,7 @@ export const catalog: Catalog = {
         'Prenez-la quand les Studies avancent lentement pendant que la Team est inactive, ou que les correctifs attendent derrière les Features.',
       name: 'Feuille de route R&D',
       blurb:
-        'L’Autopilot planifie au-delà des Features : une équipe produit inactive accélère le Study en cours, et un nouveau correctif de sécurité passe en tête du backlog.',
+        'Une équipe produit inactive accélère d’elle-même le Study en cours, et un nouveau correctif de sécurité passe en tête du backlog.',
     },
     'service-mesh': {
       advice:

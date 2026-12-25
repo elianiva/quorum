@@ -4,7 +4,6 @@ import {
   ERAS,
   FALLACY_IDS,
   LET_IT_CRASH,
-  MIGRATION_STEPS,
   REGIONS,
   RUNTIMES,
   SPREAD_REGIONS,
@@ -195,13 +194,17 @@ const CHECKS: Partial<Record<AchievementId, (moment: Moment) => boolean>> = {
     const apps = servers(after)
     return apps.length > 0 && apps.every((node) => RUNTIMES[node.runtime].language === target)
   },
-  strangler: ({ events, ledger }) =>
-    events.some(
-      (event) =>
-        event._tag === 'MigrationShifted' &&
-        event.scope === 'design' &&
-        event.step === MIGRATION_STEPS.length - 1,
-    ) && ledger.errorShare < 0.01,
+  /* Only a design migration ends in Finishing, after its last traffic step. */
+  strangler: ({ before, after, ledger }) =>
+    ledger.errorShare < 0.01 &&
+    after.services.some((service) => {
+      const was = before.services.find((entry) => entry.id === service.id)
+      return (
+        was !== undefined &&
+        Migration.guards.Finishing(was.migration) &&
+        Migration.guards.Idle(service.migration)
+      )
+    }),
   polyglot: ({ after }) => languages(after).size >= 5,
   'zero-gc': ({ after, ledger }) =>
     after.nodes.some(

@@ -63,7 +63,7 @@ every full item's cost the pool paid. A half-rushed item adds 1. Cancelling the 
 finishes keeps none of that debt, because its code never lands. From Pre-seed, a rushed Feature also
 carries a bad-deploy risk into its deploy: 10 points for every full item's cost the pool paid, so a
 half-rushed Feature adds 5. The deploy rolls that risk with its usual chance.
-The autopilot rushes the item at the top of the backlog, and Add index rushes itself.
+Add index rushes itself.
 
 ## Hiring
 
@@ -438,7 +438,9 @@ The "Win effect" column is what a Feature does when it works. Most product chang
 work as planned. When Microsoft ran controlled experiments, about a third of ideas improved the
 metric they targeted, a third did nothing, and a third made it worse.
 
-When a Feature is queued, the Simulation rolls its outcome from the Company's seeded random stream.
+A Garage Feature always works as expected, because a new player has no second Feature to fall back on.
+From Pre-seed on, the Simulation rolls an outcome from the Company's seeded random stream when a
+Feature is queued.
 The roll changes only the effects on users and money: market, growth, churn, and value. The effect
 on load is certain, because users call the new code whether it helps them or not. A Feature that
 fails still costs capacity.
@@ -452,8 +454,27 @@ fails still costs capacity.
 A Feature that only unlocks a kind or meets a requirement, such as Password login or Checkout, always
 does that. Its roll applies only to the other effects it has.
 
-The player does not see the roll. The Feature card shows the win effect as "Expected". The player
-learns the realized effect only by measuring it ([Measured lift](#measured-lift)).
+The Feature card shows the win effect as "Expected", and the player never sees the rolled number. Five
+calendar days after the Feature ships, its Live card shows a **reading**: Wins, Flat, or Loses, one
+per row of the table. Until then, and while its rollout is Off, the card reads Too early. The size of
+the effect takes a measurement ([Measured lift](#measured-lift)).
+
+### Iterate
+
+**Iterate** gives a live Feature a second roll. It joins the backlog at half the Feature's Dev Hours,
+and when it finishes, the Simulation rolls a new outcome that waits for the next deploy. The deploy
+keeps the better of the two outcomes, so an iteration costs Dev Hours but never users. Without it, a
+few bad rolls in Pre-seed could hold the market below the Seed raise with nothing left to build.
+
+The live version keeps its adoption, its rollout, and the Features that require it while the Team
+works. An iteration adds half the tech debt and half the code of the first build, and no new query
+shape. A rushed iteration carries the same bad-deploy risk as a rushed Feature. A rollback puts the old
+outcome back, and the iteration waits for the next deploy again. Its five days of Too early start over
+when it ships.
+
+A Feature whose outcome changes nothing the Company still counts cannot be iterated. Pagination has no
+outcome at all, and from Seed on a Garage or Pre-seed Feature no longer adds to the market. A Feature
+with an iteration on the backlog or in Shipping cannot be removed.
 
 ### Levers
 
@@ -531,8 +552,8 @@ requests.
 
 The lift it measures is the Feature's realized outcome ([Outcomes](#outcomes)), not its win effect.
 The interval narrows toward the rolled market, growth, and churn effects, so the verdict becomes
-Wins for a Win or a strong Flat, and Loses for a Loss. Reading a Feature before A/B testing still
-means comparing the metrics before and after its launch.
+Wins for a Win or a strong Flat, and Loses for a Loss. Before A/B testing, the card's reading names
+the outcome but not its size.
 
 The 5% to 50% band leaves a holdout group of users who do not have the Feature. The card shows the
 lift with a 95% confidence interval, which narrows as Analytics samples more requests from both
@@ -550,7 +571,7 @@ current step. The verdict is **Wins** when the interval is above zero, **Loses**
 zero, and **Too early** while it contains zero. A higher sample rate gives a verdict sooner, which is
 one more reason to pay for sampling ([Observability](/design/12-observability#the-cost-of-seeing)).
 
-Before A/B testing, the player can compare the metrics before and after a launch. Growth, the Era,
+To judge the size before A/B testing, the player can compare the metrics before and after a launch. Growth, the Era,
 and incidents also move those metrics at the same time. That is the real reason teams use
 controlled experiments.
 
@@ -705,10 +726,10 @@ warehouse discount on hold, the Platform team stops running clusters, and the Se
 its desk. The boost follows the queue while the next Study is on a track the Team can boost. It clears
 when the track changes, the Team gets backlog work, the Team's kind changes, or the queue is empty.
 
-[R&D roadmap](/research/rnd-roadmap) hands the choice to the autopilot. With the autopilot on and
-no Feature or refactor for an idle Product team, it puts the team with the strongest boost on the
-running Study, and it takes the team off while the Study is stalled, so those Dev Hours reach the
-pool instead of a Study that cannot move. Specialist teams stay on their domain unless the player
+[R&D roadmap](/research/rnd-roadmap) makes the choice for the player. When a Product team has
+nothing to build, it puts the team with the strongest boost on the running Study, and it takes the
+team off while the Study is stalled, so those Dev Hours reach the pool instead of a Study that cannot
+move. Specialist teams stay on their domain unless the player
 moves them, because their boost puts a domain effect on hold.
 
 An hour a Team would have spent on its domain can go into a Study instead. The trade is visible: the

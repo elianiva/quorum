@@ -11,6 +11,7 @@ export const hud: Messages['hud'] = {
   idle: '空闲',
   left: (p0) => `剩余 ${p0}%`,
   availabilityThisWeekAgainstTheError: (p0, p1) => `本周可用性，目标为 ${p0}。错误预算：${p1}。`,
+  marketOf: (p0) => `市场规模：${p0} 位用户`,
   roundAtUsers: (p0, p1) => `达到 ${p1} 位用户后开启${p0}`,
   menuEsc: '菜单（Esc）',
   calendarOneSecondIsOneMinute: '日历：现实一秒对应游戏一分钟',

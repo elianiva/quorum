@@ -60,11 +60,10 @@ glossary entries the player has discovered.
 | Better terms            | 5      | 7, 14, 27, 54, 108 | Dilution per round −2 points                                                                                                                                                                                               |
 | Night shift             | 3      | 6, 17, 51          | Dev Hours +10% per level: the team runs a second shift                                                                                                                                                                     |
 | Time dilation           | 2      | 23, 90             | Unlocks 20× and then 40× speed                                                                                                                                                                                             |
-| Autopilot               | 3      | 11, 34, 101        | Policies, each a switch in the Team panel: queue the cheapest Study; hire while payroll is under a quarter of revenue; buy the next size for App Servers above 70% load                                                    |
 | War stories             | 3      | 9, 27, 81          | Open action items raise incident odds by half as much                                                                                                                                                                      |
 | Head start              | 3      | 28, 84, 253        | Start the next company in the Pre-seed Era, then in Seed, then in Series A, with that Era's Cash, Equity, Users and research, and a Design that has a Cache (and a Load Balancer behind a second App Server from Series A) |
 
-The eleven perks cost 1,540 ★ in all. Costs grow so that a full shop takes several Exits, which is
+The ten perks cost 1,394 ★ in all. Costs grow so that a full shop takes several Exits, which is
 the target for 80 to 150 hours.
 
 ## Ventures

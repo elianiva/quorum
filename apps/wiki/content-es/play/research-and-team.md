@@ -3,7 +3,7 @@ title: Paneles de Investigación y Equipo
 summary: Lee el árbol de Investigación, inicia un Estudio y usa el panel de Equipo para contratar ingenieros, fijar políticas, gestionar el backlog y desplegar.
 section: play
 order: 9
-aliases: research panel, team panel, start a study, hire, hire engineer, dev hours, backlog, autopilot, deploys, locked item, study queue, panel de investigación, panel de equipo, iniciar un estudio, contratar, contratar ingeniero, horas de desarrollo, piloto automático, despliegues, elemento bloqueado, cola de estudios
+aliases: research panel, team panel, start a study, hire, hire engineer, dev hours, backlog, iterate, deploys, locked item, study queue, panel de investigación, panel de equipo, iniciar un estudio, contratar, contratar ingeniero, horas de desarrollo, iterar, despliegues, elemento bloqueado, cola de estudios
 gdd: /design/15-ui-ux
 ---
 
@@ -62,7 +62,7 @@ Un paso que ya está en el backlog, el tope de un Emprendimiento y una mezcla bl
 
 ## El panel de Equipo
 
-El botón Equipo aparece después de que se despliegue tu primera Funcionalidad. Un punto ámbar sobre él significa que el backlog está vacío. Para las reglas que hay detrás de los números, lee [Equipo y velocidad](/explanation/team-and-velocity).
+La barra de herramientas muestra el botón Equipo desde el principio. Un punto ámbar sobre él significa que un equipo de Producto no tiene nada que construir. Para las reglas que hay detrás de los números, lee [Equipo y velocidad](/explanation/team-and-velocity).
 
 ![El panel de Equipo: Servicios y Equipos a la izquierda, el Tablero y las Funcionalidades a la derecha](/play/team-panel.png)
 
@@ -95,12 +95,12 @@ Bajo **Ingeniería**, selecciona **Encolar** en una ficha para pagar deuda técn
 
 La tarjeta de despliegue también muestra una línea de **% de despliegues defectuosos**. Una cifra alta significa que un despliegue puede romper los Servidores de aplicaciones. El banner de despliegue defectuoso de la página siguiente muestra cómo revertir uno.
 
-### Piloto automático
+### Itera sobre una Funcionalidad en producción
 
-El interruptor **Piloto automático** de la cabecera del Tablero activa el modo automático del backlog. Se muestra cuando el backlog contiene dos elementos. Otros tres interruptores aparecen solo cuando tu ventaja de Piloto automático tiene el nivel para ellos:
+Desde la Pre-semilla, una Funcionalidad puede fallar. Cinco días de calendario después de publicarse, su tarjeta en **En producción** muestra cómo va: **Gana**, **Sin cambio** o **Pierde**, y **Aún es pronto** hasta entonces. Las que muestran Sin cambio o Pierde pasan al principio de la columna.
 
-- **Encolar el Estudio más barato**
-- **Contratar mientras la nómina esté por debajo de un cuarto de los ingresos**
-- **Comprar el siguiente tamaño para los Servidores de aplicaciones con más del 70% de carga**
+1. Selecciona **Iterar** en la tarjeta. El botón muestra el precio, la mitad de las Horas de desarrollo que cuesta construir la Funcionalidad. En las demás, pasa el cursor por la tarjeta para ver el botón.
+2. Espera a que la iteración pase por **En curso** y **En despliegue**. La Funcionalidad sigue en producción y conserva a sus usuarios todo el tiempo.
+3. El siguiente despliegue la publica. La Funcionalidad se queda con el mejor de los dos resultados, así que una iteración nunca la empeora.
 
-Como la ventaja es una compra de [Legado](/explanation/legacy), una Empresa nueva no muestra ninguno.
+Una iteración puede no mejorar el resultado, y cada una añade deuda técnica.

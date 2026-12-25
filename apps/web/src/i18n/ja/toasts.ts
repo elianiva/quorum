@@ -246,6 +246,5 @@ export const toasts: Messages['toasts'] = {
       `${features}をバグ付きでデプロイしました。アプリサーバーがクラッシュしています。`,
     deployed: (features) => `${features}をデプロイしました。`,
     researched: (name) => `${name}のリサーチが完了しました。`,
-    migrationShifted: (share) => `${share}が新しいスタックへ移りました。`,
   },
 }

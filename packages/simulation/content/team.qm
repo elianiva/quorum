@@ -81,6 +81,12 @@
 
 (def adoption-days 7)
 
+; An iteration costs this share of its Feature's Dev Hours, debt, and code. A Feature's reading opens
+; this many calendar days after it ships.
+(def iterate-share 0.5)
+
+(def reading-days 5)
+
 (constants lift
   (spread 1)
   (z-score 1.96)

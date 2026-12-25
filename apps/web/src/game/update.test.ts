@@ -499,7 +499,7 @@ describe('the clock', () => {
 
   test('component history captures traffic at its timestamp and stays pinned while live traffic changes', () => {
     const lab = inLab()
-    const game = { ...preseedGame(), time: 9.9, autopilot: false }
+    const game = { ...preseedGame(), time: 9.9 }
     const first = tick({ ...lab, board: { ...lab.board, game, selected: 'database' } })
     const sample = first.board.nodeHistory.database![0]!
     const own = solveFlow(first.board.game).nodes.database!
@@ -535,7 +535,7 @@ describe('the clock', () => {
     const lab = inLab()
     const first = tick({
       ...lab,
-      board: { ...lab.board, game: { ...preseedGame(), time: 9.9, autopilot: false } },
+      board: { ...lab.board, game: { ...preseedGame(), time: 9.9 } },
     })
     const sample = first.board.nodeHistory.database![0]!
     const aged: Model = {
@@ -1394,7 +1394,7 @@ describe('progressive disclosure', () => {
     expect(used.board.disclosure).toMatchObject({ _tag: 'Cueing', key: 'research' })
   })
 
-  test('a save from before disclosure shows everything; a save with it keeps its set', () => {
+  test('a save from before disclosure shows everything; a save with it keeps its set and shows Team', () => {
     const game = preseedGame()
     const { index, id } = storedWith(game)
     const opened = (json: string) =>
@@ -1406,9 +1406,11 @@ describe('progressive disclosure', () => {
     const old = opened(saveOf(game))
     expect(old.board.disclosure.revealed).toContain('team')
     expect(old.board.disclosure.revealed).toContain('glossary')
-    const kept = opened(saveOf(game, { disclosure: { revealed: ['undo'], pending: ['team'] } }))
-    expect(kept.board.disclosure.revealed).toEqual(['undo'])
-    expect(kept.board.disclosure).toMatchObject({ _tag: 'Queued', pending: ['team'] })
+    const kept = opened(
+      saveOf(game, { disclosure: { revealed: ['undo'], pending: ['research', 'team'] } }),
+    )
+    expect(kept.board.disclosure.revealed).toEqual(['undo', 'team'])
+    expect(kept.board.disclosure).toMatchObject({ _tag: 'Queued', pending: ['research'] })
   })
 })
 
@@ -2162,6 +2164,60 @@ test('opening the Inbox drops the board selection so the Inspector cannot overla
   expect(opened.panel).toBe('inbox')
   expect(opened.board.selected).toBe(null)
   expect(opened.board.selection).toEqual([])
+})
+
+test('a market that weak Features hold below the raise sends one Mail, which closes when the market covers it', () => {
+  const live = { _tag: 'Live', rollout: 1, target: 1, adoption: 1, lift: null, since: 0 } as const
+  const lost = { 'password-login': -0.4, 'invite-teammates': 0, 'password-reset': -0.4 }
+  const held = (users: number, outcomes: Readonly<Record<string, number>> = lost): Model => ({
+    ...inLab(),
+    board: {
+      ...inLab().board,
+      game: {
+        ...preseedGame(),
+        time: 1_199.5,
+        users,
+        nextIncidentAt: Number.MAX_SAFE_INTEGER,
+        features: {
+          'landing-page': live,
+          'signup-flow': live,
+          'password-login': live,
+          'password-reset': live,
+          'invite-teammates': live,
+        },
+        outcomes,
+      },
+    },
+  })
+  const letters = (model: Model) =>
+    model.board.inbox.mail.filter((mail) => mail.key.startsWith('team:market:'))
+  const hourLater = (model: Model): Model => {
+    const { game } = model.board
+    const time = Math.ceil(game.time / 60) * 60 + 59.5
+    return tick({ ...model, board: { ...model.board, game: { ...game, time } } }, 8)
+  }
+
+  expect(letters(tick(held(2_000), 8))).toEqual([])
+  expect(letters(tick(held(4_600, {}), 8))).toEqual([])
+
+  const told = tick(held(4_600), 8)
+  expect(letters(told)).toHaveLength(1)
+  const mail = letters(told)[0]!
+  expect(mail.entries[0]?.text).toContain('Password login, Invite teammates.')
+  expect(mail.entries[0]?.text).not.toContain('Password reset')
+  expect(letters(hourLater(told))[0]?.entries).toHaveLength(1)
+
+  const opened = update(
+    told,
+    Message.InboxChanged({ message: InboxMessage.Acted({ id: mail.id, action: 'team' }) }),
+  ).model
+  expect(opened.panel).toBe('team')
+
+  const grown = hourLater({
+    ...told,
+    board: { ...told.board, game: { ...told.board.game, outcomes: {} } },
+  })
+  expect(letters(grown)[0]?.phase._tag).toBe('Resolved')
 })
 
 test('a stalled running Study raises a teammate alert that opens Research and closes when it moves', () => {

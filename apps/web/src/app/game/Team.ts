@@ -8,7 +8,6 @@ import {
   ArrowLeftRight,
   ArrowRight,
   ArrowUp,
-  Bot,
   Bug,
   ChartColumn,
   Check,
@@ -37,6 +36,7 @@ import {
   Siren,
   Smartphone,
   FlaskConical,
+  RefreshCw,
   Trash2,
   TrendingUp,
   UserMinus,
@@ -80,10 +80,8 @@ import {
   type RuntimeId,
   type TaskId,
   PATCH_GRACE,
-  POLICY_LEVEL,
 } from '@quorum/simulation/catalog'
 import { MAX_NAME_CHARS, leverRefusal } from '@quorum/simulation/work'
-import { perkLevel } from '@quorum/simulation/founding'
 import { frameworkReady, has, ramOf, runtimeReady } from '@quorum/simulation/lookups'
 import {
   activeIncident,
@@ -142,11 +140,13 @@ import {
 import { ResearchMessage, speedFactorOf } from '../../game/research.ts'
 import {
   adoptionShareOf,
-  awaitingFeatures,
   isBuilt,
   isFeatureLive,
   liftReading,
   liveFeatures,
+  readingOf,
+  shippingFeatures,
+  type Reading,
   mixOf,
 } from '@quorum/simulation/features'
 import { isReady, stepsOf, stepOf } from '@quorum/simulation/migration'
@@ -161,11 +161,12 @@ import {
   worksOn,
 } from '@quorum/simulation/work'
 import {
-  AUTO_REFACTOR,
   featureHoursOf,
   featureRefusal,
   linkPolicyOf,
   MAX_TEAMS,
+  iterateHoursOf,
+  iterateRefusal,
   removeRefusal,
   runbookKinds,
   runbookRefusal,
@@ -187,7 +188,7 @@ import { glowing, shown } from '../../game/reveal.ts'
 import { copy, localized, nodeTitle, type Messages } from '../../i18n/messages.ts'
 import { QUEUE, TeamMessage } from '../../game/team.ts'
 import { packetColor } from '@quorum/ui/game/packets'
-import { badge } from '../ui/badge.ts'
+import { badge, type BadgeVariant } from '../ui/badge.ts'
 import {
   DRAG_BUTTON_LEFT,
   dragDropTarget,
@@ -482,6 +483,7 @@ const POLICY_ICONS: Record<PolicyId, IconNode> = {
 
 const kindOf = (t: Messages): Record<WorkKind, Readonly<{ label: string; fill: string }>> => ({
   feature: { label: t.team.feature, fill: css({ backgroundColor: 'groupEdge' }) },
+  iterate: { label: t.team.iteration, fill: css({ backgroundColor: 'groupEdge' }) },
   lever: { label: t.levers.label, fill: css({ backgroundColor: 'groupEdge' }) },
   task: { label: t.team.engineering, fill: css({ backgroundColor: 'groupData' }) },
   migration: { label: t.team.migration, fill: css({ backgroundColor: 'groupCompute' }) },
@@ -3850,7 +3852,8 @@ const statusMark = (status: Status, share: number, h: H<Message>): Content => {
 }
 
 const codeOf = (kind: WorkKind, ref: string): string => {
-  if (kind === 'feature') return `FEAT-${FEATURE_IDS.indexOf(ref as FeatureId) + 1}`
+  if (kind === 'feature' || kind === 'iterate')
+    return `FEAT-${FEATURE_IDS.indexOf(ref as FeatureId) + 1}`
   if (kind === 'task') return `ENG-${TASK_IDS.indexOf(ref as TaskId) + 1}`
   if (kind === 'patch') return `SEC-${ref.slice(-4)}`
   if (kind === 'move') return ref === 'auth' ? 'MOV-1' : 'MOV-2'
@@ -3934,11 +3937,34 @@ const waitChip = (item: WorkItem, h: H<Message>): Content | null => {
 const waitingFor = (game: Game, team: Team): number =>
   game.backlog.filter((item) => item.block._tag === 'Blocked' && worksOn(game, team, item)).length
 
+const readingCopy = (t: Messages): Readonly<Record<Reading, string>> => ({
+  early: t.team.tooEarly,
+  wins: t.team.wins,
+  flat: t.team.flat,
+  loses: t.team.loses,
+})
+
+const READING_BADGE: Readonly<Record<Reading, BadgeVariant>> = {
+  early: 'secondary',
+  wins: 'ok',
+  flat: 'warn',
+  loses: 'destructive',
+}
+
+/* Features that need work lead the Live column, the worst first. */
+const READING_ORDER: Readonly<Record<Reading, number>> = { loses: 0, flat: 1, early: 2, wins: 2 }
+
+const liveInOrder = (game: Game): ReadonlyArray<FeatureId> => {
+  const order = (id: FeatureId) => READING_ORDER[readingOf(game, id) ?? 'early']
+  return [...liveFeatures(game)].reverse().toSorted((a, b) => order(a) - order(b))
+}
+
 const featureReadout = (game: Game, id: FeatureId, h: H<Message>): Content => {
   const t = copy(h)
 
   const adopted = Math.round(adoptionShareOf(game, id) * 100)
   const reading = liftReading(game, id)
+  const readingNow = readingOf(game, id)
   const lift = reading
     ? t.team.lift(
         `${reading.lift >= 0 ? '+' : ''}${Math.round(reading.lift * 100)}%`,
@@ -3961,9 +3987,32 @@ const featureReadout = (game: Game, id: FeatureId, h: H<Message>): Content => {
     )
     .children(
       badge(h, { variant: 'secondary' }, [t.team.adopted(adopted)]),
-      ...(lift ? [badge(h, { variant: 'secondary' }, [lift])] : []),
+      ...(lift
+        ? [badge(h, { variant: READING_BADGE[readingNow ?? 'early'] }, [lift])]
+        : readingNow
+          ? [badge(h, { variant: READING_BADGE[readingNow] }, [readingCopy(t)[readingNow]])]
+          : []),
     )
 }
+
+const needsWork = (game: Game, id: FeatureId): boolean => {
+  const reading = readingOf(game, id)
+  return (reading === 'flat' || reading === 'loses') && iterateRefusal(game, id) === null
+}
+
+/* A weak Feature keeps its Iterate button in view; the others show it with Remove. */
+const weakIterate = (game: Game, id: FeatureId, h: H<Message>): Child =>
+  needsWork(game, id)
+    ? button(
+        h,
+        {
+          onClick: Message.TeamChanged({ message: TeamMessage.FeatureIterated({ id }) }),
+          variant: 'outline',
+          size: 'xs',
+        },
+        copy(h).team.iterate(dh(copy(h), iterateHoursOf(game, id))),
+      )
+    : undefined
 
 const upkeepPill = (game: Game, h: H<Message>): Child => {
   const t = copy(h)
@@ -4520,7 +4569,7 @@ const column = (
 const deployPill = (game: Game, h: H<Message>): Content => {
   const t = copy(h)
 
-  const built = awaitingFeatures(game).length
+  const built = shippingFeatures(game).length
   const left = serviceOf(game).nextDeployAt - game.time
   const chance = nextBadDeployChance(game)
   const stalled = activeIncident(game)?.kind === 'bad-deploy'
@@ -4667,7 +4716,8 @@ const board = (model: Model, h: H<Message>): Content => {
   const building = new Set([...assigned.values()].map((item) => item.id))
   const queue = game.backlog.filter((item) => !building.has(item.id))
   const builders = game.teams.filter((team) => team.kind === 'product')
-  const live = [...liveFeatures(game)].reverse()
+  const live = liveInOrder(game)
+  const open = model.board.team.liveOpen
   return h.div
     .class(
       css({
@@ -4730,9 +4780,9 @@ const board = (model: Model, h: H<Message>): Content => {
         'shipping',
         'shipping',
         t.team.shipping,
-        awaitingFeatures(game).length,
+        shippingFeatures(game).length,
         deployPill(game, h),
-        awaitingFeatures(game).map((id) =>
+        shippingFeatures(game).map((id) =>
           card(
             `built-${id}`,
             codeOf('feature', id),
@@ -4740,7 +4790,7 @@ const board = (model: Model, h: H<Message>): Content => {
             'shipping',
             1,
             undefined,
-            [label('feature', h)],
+            [label(isFeatureLive(game, id) ? 'iterate' : 'feature', h)],
             [],
             false,
             h,
@@ -4756,7 +4806,7 @@ const board = (model: Model, h: H<Message>): Content => {
         upkeepPill(game, h),
         [
           ...live
-            .slice(0, LIVE_SHOWN)
+            .slice(0, open ? live.length : LIVE_SHOWN)
             .map((id) =>
               card(
                 `live-${id}`,
@@ -4765,8 +4815,19 @@ const board = (model: Model, h: H<Message>): Content => {
                 'live',
                 1,
                 undefined,
-                [featureReadout(game, id, h)],
+                [featureReadout(game, id, h), weakIterate(game, id, h)],
                 [
+                  ...(needsWork(game, id)
+                    ? []
+                    : [
+                        iconButton(
+                          t.team.iterate(dh(t, iterateHoursOf(game, id))),
+                          RefreshCw,
+                          Message.TeamChanged({ message: TeamMessage.FeatureIterated({ id }) }),
+                          iterateRefusal(game, id) === null,
+                          h,
+                        ),
+                      ]),
                   iconButton(
                     t.team.removeFeature,
                     Trash2,
@@ -4781,20 +4842,17 @@ const board = (model: Model, h: H<Message>): Content => {
               ),
             ),
           live.length > LIVE_SHOWN
-            ? h.span
-                .key('more')
-                .class(
-                  cx(
-                    FIGURE,
-                    css({
-                      paddingInline: '2',
-                      paddingBlock: '1',
-                      fontSize: 'type.11',
-                      color: 'mutedForeground',
-                    }),
-                  ),
-                )
-                .children(t.team.more(live.length - LIVE_SHOWN))
+            ? button(
+                h,
+                {
+                  onClick: Message.TeamChanged({ message: TeamMessage.LiveToggled() }),
+                  variant: 'ghost',
+                  size: 'xs',
+                  key: 'more',
+                  attributes: { 'aria-expanded': open ? 'true' : 'false' },
+                },
+                open ? t.team.showFewer : t.team.more(live.length - LIVE_SHOWN),
+              )
             : undefined,
         ],
         h,
@@ -4881,53 +4939,6 @@ const switchLabel = (
   ]
 }
 
-const autopilot = (model: Model, h: H<Message>): Content => {
-  const t = copy(h)
-
-  const game = model.board.game
-  return h.button
-    .attr('type', 'button')
-    .attr('role', 'switch')
-    .attr('aria-checked', game.autopilot ? 'true' : 'false')
-    .on('click', () => Message.AutopilotToggled())
-    .class(
-      switchPill(
-        game.autopilot,
-        cx(
-          SWITCH_PADDING,
-          'enter-pop',
-          glowing(model, 'autopilot') && 'cue-glow',
-          !shown(model, 'autopilot') && css({ display: 'none' }),
-        ),
-      ),
-    )
-    .children(...switchLabel(Bot, t.team.autopilot, game.autopilot, h))
-}
-
-const policyCopy = (t: Messages): Readonly<Record<'research' | 'hire' | 'upgrade', string>> => ({
-  research: t.team.policyResearch,
-  hire: t.team.policyHire,
-  upgrade: t.team.policyUpgrade,
-})
-
-const policies = (model: Model, h: H<Message>): ReadonlyArray<Child> => {
-  const t = copy(h)
-  const game = model.board.game
-  const level = perkLevel(game, 'autopilot')
-  return (['research', 'hire', 'upgrade'] as const)
-    .filter((policy) => level >= POLICY_LEVEL[policy])
-    .map((policy) =>
-      h.button
-        .key(`policy-${policy}`)
-        .attr('type', 'button')
-        .attr('role', 'switch')
-        .attr('aria-checked', game.policies[policy] ? 'true' : 'false')
-        .on('click', () => Message.PolicyToggled({ policy, on: !game.policies[policy] }))
-        .class(switchPill(game.policies[policy], css({ paddingInline: '2.5' })))
-        .children(policyCopy(t)[policy]),
-    )
-}
-
 const chaos = (model: Model, h: H<Message>): Content => {
   const t = copy(h)
 
@@ -4977,6 +4988,8 @@ const planOf = (game: Game, rate: number): Plan => {
 
 /* A leak counts once it holds a quarter of a server's memory, or during a leak incident. */
 const LEAK_NEEDED = 0.25
+
+const DEBT_NEEDED = 0.15
 
 const NOTE = css({ fontSize: 'type.11-5', lineHeight: 'snug', color: 'mutedForeground' })
 const NOTE_WARN = css({ fontSize: 'type.11-5', lineHeight: 'snug', color: 'warn' })
@@ -5654,7 +5667,7 @@ const wearOf = (t: Messages, game: Game, id: TaskId): Wear => {
     return {
       share: service.debt,
       text: t.team.debtIs(Math.round(service.debt * 100)),
-      needed: service.debt >= AUTO_REFACTOR / 2,
+      needed: service.debt >= DEBT_NEEDED,
     }
   if (id === 'fix-leak') {
     const held = game.nodes
@@ -6073,11 +6086,7 @@ const work = (model: Model, h: H<Message>): Content => {
               gap: '2',
             }),
           )
-          .children(
-            autopilot(model, h),
-            ...policies(model, h),
-            ...(has(game, 'chaos-engineering') ? [chaos(model, h)] : []),
-          ),
+          .children(...(has(game, 'chaos-engineering') ? [chaos(model, h)] : [])),
         h,
       ),
       board(model, h),
@@ -6189,8 +6198,7 @@ const WORK_FRAME = css({
 const paneTab = (model: Model, pane: TeamPane, label: string, h: H<Message>): Content => {
   const on = model.board.team.pane === pane
   /* A cue inside the hidden work rings its tab instead. */
-  const cue =
-    pane === 'work' && !on && (glowing(model, 'engineering') || glowing(model, 'autopilot'))
+  const cue = pane === 'work' && !on && glowing(model, 'engineering')
   return h.button
     .key(pane)
     .attr('type', 'button')

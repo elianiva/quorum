@@ -12,6 +12,7 @@ import {
   emptyFounder,
   Founder,
   foundingOf,
+  refunded,
   seeAchievements,
   toggleMutator,
   unseenAchievements,
@@ -79,6 +80,24 @@ describe('the Founder picks any Venture or Mutator', () => {
       perks: { 'angel-network': 1 },
       language: 'php',
     })
+  })
+})
+
+describe('the retired Autopilot perk', () => {
+  test('pays back every level a Founder bought, once', () => {
+    const owner = (level: number) => ({
+      ...emptyFounder(),
+      legacy: 5,
+      earned: 200,
+      perks: { 'night-shift': 1, autopilot: level },
+    })
+    expect(refunded(owner(1)).legacy).toBe(5 + 11)
+    expect(refunded(owner(2)).legacy).toBe(5 + 11 + 34)
+    const paid = refunded(owner(3))
+    expect(paid.legacy).toBe(5 + 11 + 34 + 101)
+    expect(paid.earned).toBe(200)
+    expect(paid.perks).toEqual({ 'night-shift': 1 })
+    expect(refunded(paid)).toEqual(paid)
   })
 })
 

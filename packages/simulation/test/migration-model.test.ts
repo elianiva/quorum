@@ -6,7 +6,6 @@ import { preseedGame } from '../src/company.ts'
 import { cancelMigration, shiftMigration, startMigration } from '../src/migration.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
-import { setAutopilot } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
 import { accepted, roller } from './sandbox-kit.ts'
 
@@ -33,7 +32,7 @@ const observe = (game: Game, stack: 'A' | 'B'): Record<string, unknown> => {
 }
 
 const play = (seed: number, disagreements: Map<string, number>) => {
-  let game: Game = { ...setAutopilot(preseedGame(seed), false), cash: 1e9 }
+  let game: Game = { ...preseedGame(seed), cash: 1e9 }
   // Which Stack the Service runs: A, then B once a migration's last step lands.
   let stack: 'A' | 'B' = 'A'
   const lines: Array<TraceLine> = [{ state: observe(game, stack) }]

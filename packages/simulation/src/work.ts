@@ -31,6 +31,7 @@ import {
   INCIDENTS,
   INCIDENT_IDS,
   HOTFIX_DEBT,
+  ITERATE_SHARE,
   KLOC_PER_DH,
   KINDS,
   REQUEST_KINDS,
@@ -96,6 +97,7 @@ import {
   groupDataOf,
   has,
   eraOf,
+  isFinalEra,
   frameworkReady,
   isDown,
   restarted,
@@ -109,16 +111,29 @@ import { currentStudy } from './study-machine.ts'
 import { boostRateOf, studyStall } from './studies.ts'
 import { step as featureStep } from './feature-machine.ts'
 import { canBoost, teamBoosting, teamHasEngineers, teamReady } from './research-team.ts'
-import { awaitingFeatures, isBuilt, isFeatureLive, mixOf } from './features.ts'
+import {
+  deployed,
+  growsMarket,
+  hasOutcome,
+  isBuilt,
+  isFeatureLive,
+  liveFeatures,
+  marketOf,
+  mixOf,
+  nextOutcome,
+  outcomeOf,
+  readingOf,
+  rollOutcome,
+  shippingFeatures,
+  waitingIterations,
+} from './features.ts'
 import { ventureOf } from './founding.ts'
 import {
   bugsFixed,
   cancelMigration,
   isIdle as migrationIdle,
-  isReady,
   shiftMigration,
   startMigration,
-  stepOf,
   targetOf,
   trancheBuilt,
 } from './migration.ts'
@@ -185,7 +200,6 @@ import {
   withService,
   withServiceId,
 } from './team.ts'
-import { rollOutcome } from './features.ts'
 import { budgetVelocity } from './slo.ts'
 
 const refuse = (reason: string): Refusal => Refusal.NotAllowed({ reason })
@@ -195,10 +209,11 @@ const SANDBOX = 'A Sandbox has no Team.'
 export const MAX_TEAMS = 4
 export const MAX_NAME_CHARS = 32
 export const PLATFORM_STAGE = 3
-export const AUTO_REFACTOR = 0.3
 
 export const itemName = (item: WorkItem): string => {
   if (item.kind === 'feature') return FEATURES[item.ref as FeatureId]?.name ?? item.ref
+  if (item.kind === 'iterate')
+    return `Iterate: ${FEATURES[item.ref as FeatureId]?.name ?? item.ref}`
   if (item.kind === 'task') {
     const name = TASKS[item.ref as TaskId]?.name ?? item.ref
     return item.ref === 'runbook' && item.target
@@ -588,10 +603,53 @@ export const queueFeature = (game: Game, id: FeatureId, serviceId?: string): Act
     }),
   )
 
+export const iterateRefusal = (game: Game, id: FeatureId): Refusal | null => {
+  const def = FEATURES[id]
+  if (game.sandbox) return Refusal.NotAllowed({ reason: SANDBOX })
+  if (!isFeatureLive(game, id)) return Refusal.NotAllowed({ reason: `${def.name} is not live.` })
+  if (waitingIterations(game).includes(id))
+    return Refusal.NotAllowed({ reason: `${def.name} waits for the next deploy.` })
+  if (queued(game, id)) return Refusal.NotAllowed({ reason: `${def.name} is on the backlog.` })
+  if (!hasOutcome(game, id))
+    return Refusal.NotAllowed({ reason: `${def.name} has no outcome to improve.` })
+  return null
+}
+
+export const iterateHoursOf = (game: Game, id: FeatureId): number =>
+  featureHoursOf(game, id) * ITERATE_SHARE
+
+export const iterateFeature = (game: Game, id: FeatureId): Action =>
+  refused(iterateRefusal(game, id), () =>
+    enqueue(game, 'iterate', id, iterateHoursOf(game, id), false, {
+      service: serviceOfFeature(game, id).id,
+    }),
+  )
+
+/* Growth slows to a tenth once users fill this much of the market. */
+const MARKET_FULL = 0.9
+
+/** Whether the market holds enough users for the next raise. */
+export const marketCoversRaise = (game: Game): boolean =>
+  isFinalEra(game) || marketOf(game) >= eraOf(game).raiseAt
+
+/** The weak Features, worst first, that hold a full market below the next raise. */
+export const marketHeldBy = (game: Game): ReadonlyArray<FeatureId> => {
+  if (marketCoversRaise(game) || game.users < marketOf(game) * MARKET_FULL) return []
+  const weak = liveFeatures(game).filter(
+    (id) => growsMarket(game, id) && iterateRefusal(game, id) === null,
+  )
+  return (['loses', 'flat'] as const).flatMap((reading) =>
+    weak.filter((id) => readingOf(game, id) === reading),
+  )
+}
+
+const buildsFeature = (item: WorkItem): boolean =>
+  item.kind === 'feature' || item.kind === 'iterate'
+
 export const itemVelocityOf = (game: Game, item: WorkItem): number => {
   const service = serviceOfItem(game, item)
   const worker =
-    item.kind === 'feature' && BACKGROUND_FEATURES.includes(item.ref as FeatureId)
+    buildsFeature(item) && BACKGROUND_FEATURES.includes(item.ref as FeatureId)
       ? workerStackOf(game, service)
       : null
   return worker ? velocityOfStack(game, worker) : velocityOfService(game, service)
@@ -665,6 +723,9 @@ export const removeRefusal = (game: Game, id: FeatureId): Refusal | null => {
   const def = FEATURES[id]
   if (game.sandbox) return Refusal.NotAllowed({ reason: SANDBOX })
   if (!isFeatureLive(game, id)) return Refusal.NotAllowed({ reason: `${def.name} is not live.` })
+  if (queued(game, id)) return Refusal.NotAllowed({ reason: `${def.name} is on the backlog.` })
+  if (waitingIterations(game).includes(id))
+    return Refusal.NotAllowed({ reason: `${def.name} waits for the next deploy.` })
   const dependents = FEATURE_IDS.filter(
     (other) => other !== id && FEATURES[other].requires.includes(id) && planned(game, other),
   )
@@ -1151,9 +1212,7 @@ export const rushDebtOf = (item: WorkItem, pool: number): number =>
   RUSH_DEBT * rushedShareOf(item, pool)
 
 export const rushBugOf = (game: Game, item: WorkItem, pool: number): number =>
-  game.stage >= 1 && item.kind === 'feature' ? RUSH_BUG_CHANCE * rushedShareOf(item, pool) : 0
-
-export const setAutopilot = (game: Game, autopilot: boolean): Game => ({ ...game, autopilot })
+  game.stage >= 1 && buildsFeature(item) ? RUSH_BUG_CHANCE * rushedShareOf(item, pool) : 0
 
 export const setResearchTeam = (game: Game, teamId: string | null): Action => {
   if (teamId === null) return ok({ ...game, researchTeam: null })
@@ -1623,18 +1682,6 @@ export const changeServiceStack = (
 
 export { cancelMigration, shiftMigration }
 
-const deployed = (
-  features: Game['features'],
-  batch: ReadonlyArray<FeatureId>,
-): Game['features'] => {
-  const rest = Object.entries(features).filter(([id]) => !batch.includes(id as FeatureId))
-  const live = batch.map((id) => {
-    const phase = features[id]
-    return [id, featureStep(phase ?? { _tag: 'Awaiting' }, { _tag: 'Deployed' })] as const
-  })
-  return Object.fromEntries([...rest, ...live])
-}
-
 export const rollback = (game: Game): Action => {
   const incident = activeIncident(game)
   if (incident?.kind !== 'bad-deploy') return notAllowed('No deploy needs rolling back.')
@@ -1648,39 +1695,6 @@ export const rollback = (game: Game): Action => {
 }
 
 type Advance = Readonly<{ game: Game; events: ReadonlyArray<StepEvent> }>
-
-export const nextFeature = (game: Game): FeatureId | undefined =>
-  FEATURE_IDS.find((id) => featureRefusal(game, id) === null)
-
-const autopilot = (game: Game, ledger: Ledger, events: Array<StepEvent>): Game => {
-  let next = game
-  for (const service of next.services) {
-    const migration = service.migration
-    if (!isReady(migration)) continue
-    const shifted = shiftMigration(next, service.id)
-    if (Result.isSuccess(shifted)) {
-      next = shifted.success
-      events.push(
-        StepEvent.MigrationShifted({ step: stepOf(migration) + 1, scope: migration.scope }),
-      )
-    }
-  }
-  while (next.backlog.length < next.teams.length) {
-    const feature = nextFeature(next)
-    if (feature) {
-      next = enqueue(next, 'feature', feature, featureHoursOf(next, feature), false, {
-        service: serviceOfFeature(next, feature).id,
-      })
-      continue
-    }
-    if (serviceOf(next).debt >= AUTO_REFACTOR && !queued(next, 'refactor')) {
-      next = enqueue(next, 'task', 'refactor', TASKS.refactor.dh)
-      continue
-    }
-    break
-  }
-  return has(next, 'rnd-roadmap') ? roadmap(next, ledger) : next
-}
 
 /**
  * R&D roadmap: unanswered patches go to the top of the backlog, and the idle Product team with the
@@ -1748,15 +1762,39 @@ const complete = (game: Game, item: WorkItem, tuning: Tuning): Game => {
   const done = completed(game, item, tuning)
   if (item.cost <= 0) return done
   const rushed = Math.min(1, (item.rushed ?? 0) / item.cost)
-  if (rushed <= 0) return done
+  /* An iteration that nobody rushed drops the risk its Feature shipped with. */
   const withRush: Game =
-    item.kind === 'feature'
+    buildsFeature(item) && (rushed > 0 || item.kind === 'iterate')
       ? { ...done, rushedFeatures: { ...done.rushedFeatures, [item.ref]: rushed } }
       : done
+  if (rushed <= 0) return withRush
   const service = serviceOfItem(withRush, item)
   return withServiceId(withRush, service.id, {
     debt: Math.min(1, service.debt + RUSH_DEBT * rushed),
   })
+}
+
+const built = (game: Game, id: FeatureId): Game => {
+  const phase = game.features[id] ?? { _tag: 'Awaiting' as const }
+  return { ...game, features: { ...game.features, [id]: featureStep(phase, { _tag: 'Built' }) } }
+}
+
+const iterated = (game: Game, id: FeatureId): Game => {
+  const phase = game.features[id]
+  if (phase === undefined) return game
+  const [roll, seed] = nextOutcome(game)
+  /* A rollback took the Feature out while the Team iterated, so the better version waits instead. */
+  if (!isFeatureLive(game, id))
+    return {
+      ...game,
+      seed,
+      outcomes: { ...game.outcomes, [id]: Math.max(outcomeOf(game, id), roll) },
+    }
+  return {
+    ...game,
+    seed,
+    features: { ...game.features, [id]: featureStep(phase, { _tag: 'Iterated', roll }) },
+  }
 }
 
 const completed = (game: Game, item: WorkItem, tuning: Tuning): Game => {
@@ -1773,20 +1811,20 @@ const completed = (game: Game, item: WorkItem, tuning: Tuning): Game => {
   const service = serviceOfItem(game, item)
   if (item.kind === 'migration')
     return withServiceId(game, service.id, { migration: trancheBuilt(service.migration) })
-  if (item.kind === 'feature') {
+  if (buildsFeature(item)) {
     const id = item.ref as FeatureId
+    const share = item.kind === 'iterate' ? ITERATE_SHARE : 1
     const team = game.teams[0]
     const policy = team ? policyNow(game, team) : POLICIES.balanced
     const grows =
       (policy.debt + (stackOf(game, service).framework === 'none' ? UNSTRUCTURED_DEBT : 0)) *
       debtGrowthOf(game)
-    const phase = game.features[id] ?? { _tag: 'Awaiting' as const }
     return withServiceId(
-      { ...game, features: { ...game.features, [id]: featureStep(phase, { _tag: 'Built' }) } },
+      item.kind === 'iterate' ? iterated(game, id) : built(game, id),
       service.id,
       {
-        debt: Math.min(1, service.debt + grows),
-        codebase: service.codebase + FEATURES[id].dh * KLOC_PER_DH,
+        debt: Math.min(1, service.debt + grows * share),
+        codebase: service.codebase + FEATURES[id].dh * share * KLOC_PER_DH,
         ...(service.id !== serviceOf(game).id && !service.features.includes(id)
           ? { features: [...service.features, id] }
           : {}),
@@ -1896,17 +1934,14 @@ const deployService = (
       (hotUpgrade ? ELIXIR_HOT_UPGRADE_DEV_HOURS * SIM_SECONDS_PER_DEV_HOUR : 0),
   })
   if (activeIncident(game) !== null) return after
-  const batch = awaitingFeatures(game).filter((id) => serviceOfFeature(game, id).id === service.id)
+  const batch = shippingFeatures(game).filter((id) => serviceOfFeature(game, id).id === service.id)
   if (batch.length === 0) return after
   const chance = nextBadDeployChance(after, tuning, service)
-  let next: Game = {
-    ...after,
-    features: deployed(after.features, batch),
-    deploys: after.deploys + 1,
-  }
+  const fresh = batch.filter((id) => !isFeatureLive(game, id))
+  let next: Game = { ...deployed(after, batch), deploys: after.deploys + 1 }
   next = withServiceId(next, service.id, {
     lastDeploy: batch,
-    shapes: service.shapes + batch.reduce((sum, id) => sum + FEATURES[id].shapes, 0),
+    shapes: service.shapes + fresh.reduce((sum, id) => sum + FEATURES[id].shapes, 0),
     fixes: service.fixes.filter((fix) => fix !== 'fix-leak'),
   })
   next = {
@@ -1995,6 +2030,15 @@ export const assignments = (game: Game): ReadonlyMap<string, WorkItem> => {
   return assigned
 }
 
+/** The Product teams that could build but have nothing they can take. */
+export const idleTeams = (game: Game): ReadonlyArray<Team> => {
+  const assigned = assignments(game)
+  return game.teams.filter(
+    (team, index) =>
+      builds(game, team, index) && !assigned.has(team.id) && !teamBoosting(game, team),
+  )
+}
+
 export const advanceTeam = (
   game: Game,
   ledger: Ledger,
@@ -2028,10 +2072,10 @@ export const advanceTeam = (
 
   next = finishTraining(next)
 
-  if (next.autopilot) next = autopilot(next, ledger, events)
+  if (has(next, 'rnd-roadmap')) next = roadmap(next, ledger)
 
   const featureSpeedOf = (item: WorkItem): number => {
-    if (item.kind !== 'feature') return 1
+    if (!buildsFeature(item)) return 1
     const migration = serviceOfItem(next, item).migration
     const worker = serviceOf(next).migration
     if (!migrationIdle(migration))

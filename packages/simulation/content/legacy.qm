@@ -19,20 +19,8 @@
 (def perk-ids
   :type const
   ["angel-network" "alumni-network" "institutional-knowledge" "pattern-recognition"
-   "founders-reputation" "better-terms" "night-shift" "time-dilation" "war-stories" "head-start"
-   "autopilot"])
-
-(constants autopilot
-  (payroll 0.25)
-  (hires 4)
-  (load 0.7))
+   "founders-reputation" "better-terms" "night-shift" "time-dilation" "war-stories" "head-start"])
 
 (def dilation-speeds
   :type (array (array number))
   [[] [20] [20 40]])
-
-(def policy-level
-  :type const
-  (:research 1
-   :hire     2
-   :upgrade  3))

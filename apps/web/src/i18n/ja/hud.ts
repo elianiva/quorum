@@ -12,6 +12,7 @@ export const hud: Messages['hud'] = {
   left: (p0) => `残り${p0}%`,
   availabilityThisWeekAgainstTheError: (p0, p1) =>
     `今週の可用性（目標${p0}）。エラーバジェット: ${p1}。`,
+  marketOf: (p0) => `市場規模：${p0}ユーザー`,
   roundAtUsers: (p0, p1) => `${p1}ユーザーで${p0}ラウンド`,
   menuEsc: 'メニュー (Esc)',
   calendarOneSecondIsOneMinute: 'カレンダー: 1秒が1分',

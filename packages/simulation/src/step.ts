@@ -107,7 +107,6 @@ import { advanceStory } from './story.ts'
 import { accrue, advanceStudies } from './studies.ts'
 import { perRegion, regional, regionApdexOf, regionUsers, withRegionUsers } from './regions.ts'
 import type { Alarms, FalseAlarms, Game, GameLink, GameNode, PerRegion, Sample } from './state.ts'
-import { applyPolicies } from './policies.ts'
 import { advanceMorale, advanceTeam } from './work.ts'
 
 export type StepResult = Readonly<{
@@ -730,8 +729,6 @@ export const step = (game: Game, seconds: number, tuning: Tuning = LIVE_TUNING):
           : updateIncident(next.incident, { failed: incident.failed + lost }),
     }
   }
-
-  next = applyPolicies(next, ledger)
 
   next = advanceRunway(next, ledger)
 

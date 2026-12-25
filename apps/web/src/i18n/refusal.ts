@@ -64,7 +64,11 @@ export const kindIn = (t: Messages, text: string): string => {
   return label === undefined ? text : lowerFirst(label)
 }
 
-export const nameIn = (t: Messages, text: string): string => names.get(text)?.(t) ?? text
+export const nameIn = (t: Messages, text: string): string => {
+  const iterated = /^Iterate: (.+)$/.exec(text)
+  if (iterated) return t.team.iterationOf(nameIn(t, iterated[1]!))
+  return names.get(text)?.(t) ?? text
+}
 
 /** What fills a slot: a name, a refusal inside the refusal, or a list of either. */
 const fillIn = (t: Messages, text: string): string => {
@@ -236,9 +240,6 @@ export const refusalIn = (t: Messages, refusal: Refusal): string =>
 const toggleIds = new Map(
   Object.entries(copyIn('en').changes.toggles).map(([id, text]) => [text, id] as const),
 )
-const policyIds = new Map(
-  Object.entries(copyIn('en').changes.policies).map(([id, text]) => [text, id] as const),
-)
 
 type Topology = 'singlePrimary' | 'sharded' | 'multiLeader'
 const topologyIds = new Map<string, Topology>(
@@ -256,15 +257,6 @@ export const changeIn = (t: Messages, text: string): string => {
     return (lever[1] === 'Raised' ? t.changes.leverRaised : t.changes.leverLowered)(
       nameIn(t, lever[2]!),
     )
-  const policy = /^(Set|Cleared) the (.+) policy$/.exec(text)
-  if (policy) {
-    const id = policyIds.get(policy[2]!)
-    const name =
-      id === undefined
-        ? policy[2]!
-        : ((t.changes.policies as Readonly<Record<string, string>>)[id] ?? policy[2]!)
-    return (policy[1] === 'Set' ? t.changes.policySet : t.changes.policyCleared)(name)
-  }
   const topology = /^Topology: (.+)$/.exec(text)
   if (topology) {
     const id = topologyIds.get(topology[1]!)

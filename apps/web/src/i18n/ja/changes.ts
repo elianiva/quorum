@@ -3,10 +3,7 @@ import type { Messages } from '../messages.ts'
 export const changes: Messages['changes'] = {
   leverRaised: (lever) => `${lever}レバーを上げました`,
   leverLowered: (lever) => `${lever}レバーを下げました`,
-  policySet: (policy) => `${policy}ポリシーを設定しました`,
-  policyCleared: (policy) => `${policy}ポリシーを解除しました`,
   topology: (topology) => `トポロジー: ${topology}`,
-  policies: { research: 'リサーチ', hire: '採用', upgrade: 'アップグレード' },
   spamFilterOn: 'スパムフィルター オン',
   spamFilterOff: 'スパムフィルター オフ',
   toggles: {

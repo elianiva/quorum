@@ -446,6 +446,7 @@ export const WorkKind = Schema.Literals([
   'split',
   'move',
   'lever',
+  'iterate',
 ])
 export type WorkKind = typeof WorkKind.Type
 
@@ -590,13 +591,6 @@ export const Mirror = Schema.Struct({
   computed: Schema.Boolean,
 })
 export type Mirror = typeof Mirror.Type
-
-export const Policies = Schema.Struct({
-  research: Schema.Boolean,
-  hire: Schema.Boolean,
-  upgrade: Schema.Boolean,
-})
-export type Policies = typeof Policies.Type
 
 export const DEFAULT_ALERT_RULES: AlertRules = {
   errors: 0.01,
@@ -751,14 +745,9 @@ export const Game = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
   ),
   discounts: Schema.Array(ResearchId).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
-  policies: Policies.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed({ research: false, hire: false, upgrade: false })),
-  ),
   researchTeam: Schema.NullOr(Schema.String).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
   ),
-  policyAt: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
-  autopilot: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   deploys: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
   badDeploys: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
   stored: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),

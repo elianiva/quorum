@@ -7,14 +7,13 @@ import * as Actions from '../src/actions.ts'
 import { preseedGame } from '../src/company.ts'
 import { activeIncident, type Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
-import { setAutopilot } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
 import { accepted, roller } from './sandbox-kit.ts'
 
 const STEP = 10
 
 const setup = (seed: number): Game => {
-  const base = setAutopilot(preseedGame(seed), false)
+  const base = preseedGame(seed)
   return { ...base, cash: 1_000_000, researched: [...base.researched, 'dr-drills'] }
 }
 

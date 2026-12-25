@@ -1828,5 +1828,5 @@
   :track  product
   :cost   250
   :era    pre-seed
-  :blurb  "The Autopilot plans past Features: an idle Product team boosts the running Study, and a new security patch goes to the top of the backlog."
+  :blurb  "An idle Product team boosts the running Study on its own, and a new security patch goes to the top of the backlog."
   :advice "Take it when Studies crawl while the Team sits idle, or patches wait behind Features.")

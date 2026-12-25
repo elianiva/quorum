@@ -246,6 +246,5 @@ export const toasts = {
     deployedBad: (features: Value) => `Deployed ${features} with a bug. App Servers are crashing.`,
     deployed: (features: Value) => `Deployed ${features}.`,
     researched: (name: Value) => `${name} is researched.`,
-    migrationShifted: (share: Value) => `${share} moved to the new Stack.`,
   },
 }

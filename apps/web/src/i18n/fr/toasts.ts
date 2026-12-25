@@ -255,6 +255,5 @@ export const toasts: Messages['toasts'] = {
       `${features} déployé avec un bug. Les serveurs applicatifs plantent.`,
     deployed: (features) => `${features} déployé.`,
     researched: (name) => `${name} est recherché.`,
-    migrationShifted: (share) => `${share} a basculé sur la nouvelle Stack.`,
   },
 }

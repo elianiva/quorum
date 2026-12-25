@@ -3,7 +3,7 @@ title: Research and Team panels
 summary: Read the Research tree, start a Study, and use the Team panel to hire engineers, set policies, run the backlog, and deploy.
 section: play
 order: 9
-aliases: research panel, team panel, start a study, hire, hire engineer, dev hours, backlog, autopilot, deploys, locked item, study queue
+aliases: research panel, team panel, start a study, hire, hire engineer, dev hours, backlog, iterate, deploys, locked item, study queue
 gdd: /design/15-ui-ux
 ---
 
@@ -62,7 +62,7 @@ A step already on the backlog, a Venture's cap, and a locked mix each leave the 
 
 ## The Team panel
 
-The Team button appears after your first Feature ships. An amber dot on it means the backlog is empty. For the rules behind the numbers, read [Team and velocity](/explanation/team-and-velocity).
+The toolbar shows the Team button from the start. An amber dot on it means a Product team has nothing to build. For the rules behind the numbers, read [Team and velocity](/explanation/team-and-velocity).
 
 ![The Team panel: Services and Teams on the left, the Board and the Features on the right](/play/team-panel.png)
 
@@ -115,14 +115,16 @@ Under **Engineering**, select **Queue** on a tile to pay down tech debt or fix a
 
 The deploy card also shows a **% bad deploys** line. A high figure means a deploy may break the App Servers. The bad deploy banner on the next page shows how to roll one back.
 
-### Autopilot
+### Iterate on a live Feature
 
-The **Autopilot** switch in the Board header turns on the backlog's automatic mode. It shows once the backlog holds two items. Three more switches appear only when your Autopilot perk has the level for them:
+From Pre-seed, a Feature can miss. Five calendar days after it goes live, its card in **Live** shows how it does: **Wins**, **Flat** or **Loses**, and **Too early** until then. Features that read Flat or Loses move to the top of the column.
 
-- **Queue the cheapest Study**
-- **Hire while payroll is under a quarter of revenue**
-- **Buy the next size for App Servers above 70% load**
+1. Select **Iterate** on the card. The button shows the price, which is half the Dev Hours the Feature costs to build. On a Feature that reads Wins or Too early, hover the card to find the button.
+2. Wait for the iteration to pass through **In progress** and **Shipping**. The Feature stays live and keeps its users the whole time.
+3. The next deploy ships it. The Feature keeps the better of its old result and the new one, so an iteration never makes it worse.
 
-Because the perk is a [Legacy](/explanation/legacy) purchase, a new Company shows none of them.
+An iteration can still land no better than the version it follows, and each one adds tech debt. A Feature on its second miss may earn less than the next Feature on your list, so compare the two prices before you try a third time. Select **+n more** at the end of the column to see every live Feature.
 
-With [R&D roadmap](/research/rnd-roadmap), the Autopilot also keeps idle engineers on research. When a Product team has nothing to build, the Autopilot puts it on boosting the running Study, and it moves each new security patch to the top of the backlog unless you queued it yourself.
+### R&D roadmap
+
+With [R&D roadmap](/research/rnd-roadmap), a Product team that has nothing to build boosts the running Study on its own, and each new security patch moves to the top of the backlog unless you queued it yourself.

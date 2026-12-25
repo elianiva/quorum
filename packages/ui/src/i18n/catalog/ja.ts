@@ -951,10 +951,6 @@ export const catalog: Catalog = {
       name: '先行スタート',
       effect: 'プレシード、続いてシード、シリーズAで開始',
     },
-    autopilot: {
-      name: 'オートパイロット',
-      effect: 'ポリシー: 最も安い研究をキューに入れ、採用し、アプリサーバーの負荷を低く保つ',
-    },
   },
   pmModes: {
     static: { label: '静的' },
@@ -4248,7 +4244,7 @@ export const catalog: Catalog = {
         'Team の手が空いているのに Study が進まないとき、またはパッチが Feature の後ろで待っているときに取ってください。',
       name: 'R&Dロードマップ',
       blurb:
-        'Autopilot が Feature の先まで計画します。手の空いたプロダクトチームが実行中の Study をブーストし、新しいセキュリティパッチはバックログの先頭に入ります。',
+        '手の空いたプロダクトチームが自動で実行中の Study をブーストし、新しいセキュリティパッチはバックログの先頭に入ります。',
     },
     'service-mesh': {
       advice:

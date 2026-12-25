@@ -1078,28 +1078,6 @@ ${from}`,
         body: `Hola,\n\nEscribo esto antes de que nadie tenga que preguntar.\n\nQué: desplegué ${features}\nProblema: tiene un bug\nImpacto: los Servidores de aplicaciones se caen\nCulpa de: mía, a pesar del postmortem sin culpables\n\nEstoy con ello y seguiré hasta que esté arreglado.\n\n${first(from)}`,
       }),
     ],
-    'event.migration': [
-      ({ from, share }) => ({
-        subject: `Progreso de la migración: ${share} en el nuevo Stack`,
-        body: `Hola,\n\nActualización de la migración: el ${share} de sus Servidores de aplicaciones ya funciona sobre el nuevo Stack.\n\nNo hay ningún incidente que reportar, y por eso este correo es tan corto y nadie le ha despertado por ello.\n\n${from}`,
-      }),
-      ({ from, share }) => ({
-        subject: `${share} de los Servidores de aplicaciones migrados`,
-        body: `Hola,\n\nLa línea del nuevo Stack va hacia arriba y a la derecha, esta vez en el buen sentido: el ${share} de los Servidores de aplicaciones ya se ha migrado.\n\nAhora dos líneas comparten el panel, el Stack viejo y el nuevo. Elija su favorita. Ya sabemos cuál va a ganar.\n\nEl equipo de ${from}`,
-      }),
-      ({ from, share }) => ({
-        subject: `Seguimiento del lanzamiento: nuevo Stack al ${share}`,
-        body: `Hola,\n\nEstamos siguiendo el traslado: el ${share} de sus Servidores de aplicaciones ya funciona sobre el nuevo Stack.\n\nEstaremos atentos a cualquier cosa nueva que traiga consigo. Siempre lo estamos. Es lo único que hacemos.\n\n— ${from}`,
-      }),
-      ({ from, share }) => ({
-        subject: `Re: migración — ahora ${share}`,
-        body: `Hola de nuevo,\n\nLa migración sigue avanzando. El ${share} de los Servidores de aplicaciones ya está en el nuevo Stack.\n\nToda migración tiene un largo tramo intermedio en el que los dos Stacks funcionan y nadie recuerda muy bien por qué existía el viejo. Está usted en él.\n\nUn saludo,\n${from}`,
-      }),
-      ({ from, share }) => ({
-        subject: `Estado: migración de Stack al ${share}`,
-        body: `ESTADO DE LA MIGRACIÓN\n\nServidores de aplicaciones en el nuevo Stack: ${share}\nServidores de aplicaciones en el Stack viejo: el resto\nPáginas enviadas por esto: 0\n\nEste aviso es informativo. Nada está en llamas. Lo comprobamos dos veces, porque resultaba raro.\n\n${from}`,
-      }),
-    ],
     'spam.spam-datadug': [
       ({ from }) => ({
         subject: `Una pregunta rápida sobre tus paneles`,
@@ -1522,10 +1500,16 @@ ${from}`,
         body: `Hola,\n\nTu buscapersonas ha estado ocupado, y el tablero no espera a que lo leas.\n\nEl modo Fácil añade la pausa y un control de velocidad, para que puedas parar el reloj y pensar antes de la siguiente alerta. Puedes desactivarlo en los ajustes cuando quieras.\n\n${from}`,
       }),
     ],
+    market: [
+      ({ from, market, raise, features }) => ({
+        subject: `Nuestro mercado no alcanza la ronda`,
+        body: `Hola,\n\nEl crecimiento se ha estancado. Nuestro mercado tiene ${market} usuarios, y la próxima ronda necesita ${raise}. Más servidores no cambiarán eso.\n\nUnas Features débiles frenan el mercado: ${features}.\n\nAbre Equipo e itera una. La versión actual sigue en producción, y el próximo despliegue conserva la mejor de las dos.\n\n${from}`,
+      }),
+    ],
     teamIntro: [
       ({ from, hours }) => ({
         subject: `Tu Equipo de una persona`,
-        body: `Hola,\n\nAhora mismo el Equipo eres tú: ${hours} Horas de desarrollo de código al día. Cada Feature cuesta Horas de desarrollo, así que el backlog se llena más rápido de lo que una persona puede vaciarlo.\n\nEl Autopilot, en la cabecera del tablero, elige la siguiente Feature mientras estás ocupado. Una contratación suma Horas de desarrollo, pero un ingeniero nuevo tarda en ponerse al día y cada persona extra añade coordinación, así que la ganancia es menor que la de una persona completa.\n\n${from}`,
+        body: `Hola,\n\nAhora mismo el Equipo eres tú: ${hours} Horas de desarrollo de código al día. Cada Feature cuesta Horas de desarrollo, así que el backlog se llena más rápido de lo que una persona puede vaciarlo.\n\nUna contratación suma Horas de desarrollo, pero un ingeniero nuevo tarda en ponerse al día y cada persona extra añade coordinación, así que la ganancia es menor que la de una persona completa.\n\n${from}`,
       }),
     ],
   },

@@ -21,6 +21,7 @@ import {
   OUTCOME_BANDS,
   PAYING_SHARE,
   PLAN_PER_DAY,
+  READING_DAYS,
   ROLLOUT_ALL,
   TASKS,
   TASK_IDS,
@@ -39,6 +40,7 @@ import {
   type FeaturePhase,
   adoptionOf,
   isLive,
+  iterationWaits,
   liftOf as liftSampleOf,
   rolloutOf as rolloutShareOf,
   step,
@@ -68,6 +70,19 @@ export const liveFeatures = (game: Game): ReadonlyArray<FeatureId> =>
 export const awaitingFeatures = (game: Game): ReadonlyArray<FeatureId> =>
   idsOf(game).filter((id) => !isFeatureLive(game, id))
 
+/** The live Features whose finished iteration waits for the next deploy. */
+export const waitingIterations = (game: Game): ReadonlyArray<FeatureId> =>
+  idsOf(game).filter((id) => {
+    const phase = game.features[id]
+    return phase !== undefined && iterationWaits(phase)
+  })
+
+/** Everything the next deploy ships: new Features and finished iterations. */
+export const shippingFeatures = (game: Game): ReadonlyArray<FeatureId> => [
+  ...awaitingFeatures(game),
+  ...waitingIterations(game),
+]
+
 export const adoptionShareOf = (game: Game, id: FeatureId): number => {
   const phase = game.features[id]
   return phase === undefined ? 0 : adoptionOf(phase)
@@ -91,21 +106,69 @@ export const historyOf = (game: Game, id: FeatureId): number =>
 
 export const outcomeOf = (game: Game, id: FeatureId): number => game.outcomes[id] ?? 1
 
-export const rollOutcome = (game: Game, id: FeatureId): Game => {
+/** From Seed on, the Company has the whole Era market, so an earlier Feature no longer adds to it. */
+const marketCounts = (game: Game, feature: FeatureDef): boolean =>
+  game.sandbox || game.stage < LAUNCH_SHARE.length || feature.era >= LAUNCH_SHARE.length
+
+/** Whether a Feature grows the market that the Company counts now. */
+export const growsMarket = (game: Game, id: FeatureId): boolean =>
+  FEATURES[id].market !== 1 && marketCounts(game, FEATURES[id])
+
+/** Whether a Feature's outcome changes anything the Company still counts. */
+export const hasOutcome = (game: Game, id: FeatureId): boolean => {
   const def = FEATURES[id]
-  if (
-    def.market === 1 &&
-    def.growth === 1 &&
-    def.churn === 1 &&
-    Object.keys(def.value).length === 0
+  return (
+    growsMarket(game, id) ||
+    def.growth !== 1 ||
+    def.churn !== 1 ||
+    Object.keys(def.value).length > 0
   )
-    return game
+}
+
+export const nextOutcome = (game: Game): readonly [share: number, seed: number] => {
   const [roll, seed] = nextRandom(game.seed)
   const band =
     OUTCOME_BANDS[Math.min(OUTCOME_BANDS.length - 1, Math.floor(roll * OUTCOME_BANDS.length))]
   const [spread, afterSpread] = nextRandom(seed)
   const share = band ? band.lo + spread * (band.hi - band.lo) : 1
-  return { ...game, seed: afterSpread, outcomes: { ...game.outcomes, [id]: share } }
+  return [share, afterSpread]
+}
+
+/** A Garage Feature always works as expected; from Pre-seed on, each one rolls. */
+export const rollOutcome = (game: Game, id: FeatureId): Game => {
+  if (FEATURES[id].era === 0 || !hasOutcome(game, id)) return game
+  const [share, seed] = nextOutcome(game)
+  return { ...game, seed, outcomes: { ...game.outcomes, [id]: share } }
+}
+
+/** Ships a batch: a new Feature goes live, and an iteration keeps the better of two outcomes. */
+export const deployed = (game: Game, batch: ReadonlyArray<FeatureId>): Game => {
+  const rest = Object.entries(game.features).filter(([id]) => !batch.includes(id as FeatureId))
+  const outcomes = { ...game.outcomes }
+  const live = batch.map((id) => {
+    const phase = game.features[id] ?? { _tag: 'Awaiting' as const }
+    if (!isLive(phase) || phase.waiting === undefined)
+      return [id, step(phase, { _tag: 'Deployed', at: game.time })] as const
+    const outcome = outcomeOf(game, id)
+    outcomes[id] = Math.max(outcome, phase.waiting)
+    return [id, step(phase, { _tag: 'IterationDeployed', at: game.time, outcome })] as const
+  })
+  return { ...game, features: Object.fromEntries([...rest, ...live]), outcomes }
+}
+
+/** Takes a batch back: a new Feature waits again, and an iterated one returns to its old outcome. */
+export const undeployed = (game: Game, batch: ReadonlyArray<FeatureId>): Game => {
+  const gone = new Set<string>(batch)
+  const rest = Object.entries(game.features).filter(([id]) => !gone.has(id))
+  const outcomes = { ...game.outcomes }
+  const waiting = batch.map((id) => {
+    const phase = game.features[id] ?? { _tag: 'Awaiting' as const }
+    if (!isLive(phase) || phase.undo === undefined)
+      return [id, step(phase, { _tag: 'RolledBack' })] as const
+    outcomes[id] = phase.undo.outcome
+    return [id, step(phase, { _tag: 'IterationRolledBack' })] as const
+  })
+  return { ...game, features: Object.fromEntries([...waiting, ...rest]), outcomes }
 }
 
 const atExposure = (effect: number, exposure: number, outcome = 1): number =>
@@ -272,9 +335,7 @@ export const marketOf = (game: Game): number => {
     Math.min(
       launched ? MARKET_GAIN_CAP : EARLY_MARKET_GAIN_CAP,
       product(game, (feature, exposure, outcome) =>
-        launched && !game.sandbox && feature.era < LAUNCH_SHARE.length
-          ? 1
-          : atExposure(feature.market, exposure, outcome),
+        marketCounts(game, feature) ? atExposure(feature.market, exposure, outcome) : 1,
       ),
     ) *
     ventureOf(game).market *
@@ -399,6 +460,24 @@ export const liftOf = (game: Game, id: FeatureId): number => {
   const growth = atExposure(def.growth, 1, outcome)
   const churn = atExposure(def.churn, 1, outcome)
   return (market * growth) / churn - 1
+}
+
+export type Reading = 'early' | 'wins' | 'flat' | 'loses'
+
+/** How a live Feature performs, once it has been live long enough to tell. */
+export const readingOf = (
+  game: Game,
+  id: FeatureId,
+  tuning: Tuning = LIVE_TUNING,
+): Reading | null => {
+  const phase = game.features[id]
+  if (phase === undefined || !isLive(phase) || !hasOutcome(game, id)) return null
+  const seconds = (READING_DAYS * CALENDAR_DAY) / tuning.calendarPace
+  if (rolloutOf(game, id) <= 0 || game.time - (phase.since ?? 0) < seconds) return 'early'
+  const outcome = outcomeOf(game, id)
+  const [win, flat] = OUTCOME_BANDS
+  if (outcome >= (win?.lo ?? 0)) return 'wins'
+  return outcome >= (flat?.lo ?? 0) ? 'flat' : 'loses'
 }
 
 export type LiftVerdict = 'wins' | 'loses' | 'early'

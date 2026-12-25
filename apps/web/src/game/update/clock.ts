@@ -10,12 +10,13 @@ import {
   STEP_SECONDS,
   type ResearchId,
 } from '@quorum/simulation/catalog'
-import { stepsFor } from '@quorum/simulation/migration'
 import { CALENDAR_HOUR, mailedTo } from './mail.ts'
 import {
   EVENT_EVERY_SECONDS,
   churnFact,
   stallFact,
+  MARKET_KEY,
+  marketFact,
   EASY_MODE_KEY,
   easyModeFact,
   TEAM_INTRO_KEY,
@@ -54,7 +55,7 @@ import {
 } from '../commands.ts'
 import { advanceReveals } from '../reveal.ts'
 import { advanceSandbox, GUIDED, passedAll } from '@quorum/simulation/sandbox'
-import { alertText, money, percent } from '@quorum/ui/game/format'
+import { alertText, money } from '@quorum/ui/game/format'
 import { churnOf } from '@quorum/simulation/churn'
 import { closed, withMail, resolvedExcept, pruneStaleMail } from '../inbox.ts'
 import { formats } from '../../i18n/format.ts'
@@ -186,10 +187,6 @@ const mailOf = (event: StepEvent, game: Game): EventMail | null =>
       topic: 'finished',
       vars: { item: RESEARCH[research].name },
     }),
-    MigrationShifted: ({ step, scope }): EventMail => ({
-      topic: 'migration',
-      vars: { share: percent(stepsFor(scope)[step - 1] ?? 0) },
-    }),
   })
 
 const eventLog = (event: StepEvent): Record<string, unknown> =>
@@ -213,7 +210,6 @@ const eventLog = (event: StepEvent): Record<string, unknown> =>
     CveExploited: ({ cve, target }) => ({ cve, target }),
     WorkFinished: ({ item }) => ({ kind: item.kind, ref: item.ref, cost: item.cost }),
     Deployed: ({ features, bad }) => ({ features, bad }),
-    MigrationShifted: ({ step, scope }) => ({ step, scope }),
     StudyCompleted: ({ research }) => ({ research }),
   })
 
@@ -303,10 +299,6 @@ const eventToast = (t: Messages, event: StepEvent, game: Game): Note => {
       return bad ? [e.deployedBad(names), 'danger'] : [e.deployed(names), 'primary']
     },
     StudyCompleted: ({ research }): Note => [e.researched(t.catalog.research[research].name), 'ok'],
-    MigrationShifted: ({ step, scope }): Note => [
-      e.migrationShifted(percent(stepsFor(scope)[step - 1] ?? 0)),
-      'primary',
-    ],
   })
 }
 
@@ -601,6 +593,30 @@ const tick = (model: Model, elapsedMs: number): UpdateResult => {
           },
         }
     }
+  }
+  if (
+    !offCompany(next) &&
+    Math.floor(game.time / CALENDAR_HOUR) > Math.floor(model.board.game.time / CALENDAR_HOUR)
+  ) {
+    const covered = Work.marketCoversRaise(game)
+    const key = `${MARKET_KEY}${game.stage}`
+    for (const mail of next.board.inbox.mail) {
+      if (!mail.key.startsWith(MARKET_KEY) || (mail.key === key && !covered)) continue
+      if (mail.phase._tag === 'Resolved' || mail.trashed) continue
+      const inbox = closed(
+        next.board.inbox,
+        mail.key,
+        game.time,
+        'The market now covers the raise.',
+        { id: 'marketCovers', vars: {} },
+      )
+      next = { ...next, board: { ...next.board, inbox } }
+    }
+    const told = next.board.inbox.mail.some(
+      (mail) => mail.key === key && (mail.trashed || mail.phase._tag !== 'Resolved'),
+    )
+    const held = told ? null : marketFact(game)
+    if (held) next = mailedTo(next, held, game.time)
   }
   if (
     !offCompany(next) &&

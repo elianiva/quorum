@@ -3,14 +3,14 @@
  * `packages/simulation/src/pacing.ts`. Do not edit: change the Simulation or the measurement and
  * run the script again.
  *
- * Taken at Simulation version fe2ff155 on 2026-12-14.
+ * Taken at Simulation version 80a452bd on 2026-12-25.
  */
 
 import type { Measurements } from './measure.ts'
 
 export const SNAPSHOT: Measurements = {
-  version: 'fe2ff155',
-  takenOn: '2026-12-14',
+  version: '80a452bd',
+  takenOn: '2026-12-25',
   pacing: [
     {
       label: 'First research',
@@ -38,19 +38,19 @@ export const SNAPSHOT: Measurements = {
     },
     {
       label: 'Second App Server',
-      value: '44.9–48.7',
+      value: '46.3–62.8',
     },
     {
       label: 'First incident',
-      value: '22.4–26.2',
+      value: '22.3–26.2',
     },
     {
       label: 'Seed',
-      value: '37.6–40.7',
+      value: '39.2–44.7',
     },
     {
       label: 'Engineers at Seed',
-      value: '4–5',
+      value: '4–7',
     },
     {
       label: 'Features live at Seed',
@@ -58,7 +58,7 @@ export const SNAPSHOT: Measurements = {
     },
     {
       label: 'Margin at Seed entry',
-      value: '57%–62%',
+      value: '59%–64%',
     },
   ],
   live: [
@@ -68,63 +68,63 @@ export const SNAPSHOT: Measurements = {
     },
     {
       label: 'Seed',
-      value: '27.8–28.7',
+      value: '34.5–36.5',
     },
     {
       label: 'Series A',
-      value: '51.8–53.3',
+      value: '56.6, never on some seeds',
     },
     {
       label: 'Series B',
-      value: '80.0–80.7',
+      value: '82.5, never on some seeds',
     },
   ],
   seed: [
     {
       label: 'Seed',
-      value: '37.6–38.9',
+      value: '42.3–43.0',
     },
     {
       label: 'Search Engine placed',
-      value: '39.8–41.0',
+      value: '44.4–45.1',
     },
     {
       label: 'WAF placed',
-      value: '41.8–43.0',
+      value: '46.4–47.1',
     },
     {
       label: 'Second App Server',
-      value: '44.9–46.6',
+      value: '58.9–62.8',
     },
     {
       label: 'Series A',
-      value: '62.8–80.8',
+      value: '78.0–79.8',
     },
     {
       label: 'Seed length',
-      value: '25.3–41.9',
+      value: '35.7–36.8',
     },
   ],
   series: [
     {
       label: 'Series A',
-      value: '62.8–80.8',
+      value: '78.0–79.8',
     },
     {
       label: 'Second zone and standbys',
-      value: '70.8–84.9',
+      value: '82.1–83.8',
     },
     {
       label: 'Series B',
-      value: '110.9–122.6',
+      value: '120.2, never on some seeds',
     },
     {
       label: 'Users at 130 min',
-      value: '211,311–361,773',
+      value: '148,180–246,579',
     },
     {
       label: 'Availability at 130 min',
-      value: '97.20%–98.67%',
+      value: '94.53%–98.53%',
     },
   ],
   legacy: [
@@ -132,35 +132,35 @@ export const SNAPSHOT: Measurements = {
       seed: '1',
       first: {
         preseed: '16.2',
-        seed: '37.6',
+        seed: '42.3',
       },
       second: {
         preseed: '15.3',
-        seed: '35.4',
+        seed: '39.4',
       },
     },
     {
       seed: '2',
       first: {
         preseed: '16.2',
-        seed: '38.6',
+        seed: '39.2',
       },
       second: {
         preseed: '15.3',
-        seed: '36.2',
+        seed: '36.8',
       },
     },
     {
       seed: '3',
       first: {
         preseed: '16.2',
-        seed: '38.9',
+        seed: '43.0',
       },
       second: {
         preseed: '15.3',
-        seed: '36.7',
+        seed: '42.5',
       },
     },
   ],
-  reach: '211,311–361,773',
+  reach: '148,180–246,579',
 }

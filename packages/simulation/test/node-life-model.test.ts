@@ -6,14 +6,13 @@ import * as Actions from '../src/actions.ts'
 import { node, preseedGame } from '../src/company.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
-import { setAutopilot } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
 import { accepted, roller } from './sandbox-kit.ts'
 
 type Observed = { life: string; left: number; service: string }
 
 const setup = (seed: number): Game => {
-  const base = setAutopilot(preseedGame(seed), false)
+  const base = preseedGame(seed)
   return {
     ...base,
     cash: 1_000_000,

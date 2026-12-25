@@ -51,7 +51,6 @@ export const Reveal = Schema.Literals([
   'errors',
   'team',
   'engineering',
-  'autopilot',
   'glossary',
 ])
 export type Reveal = typeof Reveal.Type

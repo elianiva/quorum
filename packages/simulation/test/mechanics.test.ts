@@ -1,18 +1,12 @@
 import { Result } from 'effect'
 import { describe, expect, test } from 'vitest'
-import {
-  installBackdoor,
-  moveStudyTo,
-  setPolicyOn,
-  setProvider,
-  setSlowStart,
-  study,
-} from '../src/actions.ts'
+import { installBackdoor, moveStudyTo, setProvider, setSlowStart, study } from '../src/actions.ts'
 import { saleOf } from '../src/calendar.ts'
 import {
   CALENDAR_START,
   CVE_DEFS,
   CVE_EVERY,
+  FEATURES,
   FEATURE_IDS,
   FOREIGN_OUTPUT,
   INSIGHT_POOLS,
@@ -42,7 +36,16 @@ import {
 } from '../src/state.ts'
 import type { IncidentId } from '../src/catalog.ts'
 import { startIncident } from '../src/director.ts'
-import { payloadFactor } from '../src/features.ts'
+import {
+  adoptionShareOf,
+  deployed,
+  isFeatureLive,
+  outcomeOf,
+  payloadFactor,
+  readingOf,
+  undeployed,
+  waitingIterations,
+} from '../src/features.ts'
 import type { Ledger } from '../src/ledger.ts'
 import {
   advanceTeam,
@@ -52,6 +55,9 @@ import {
   resumeItem,
   createTeam,
   featureRefusal,
+  iterateFeature,
+  iterateRefusal,
+  removeRefusal,
   placeItem,
   prioritizeItem,
   queueFeature,
@@ -90,7 +96,7 @@ import {
   studySpeed,
   studyStall,
 } from '../src/studies.ts'
-import { currentStudy, studyCount } from '../src/study-machine.ts'
+import { currentStudy } from '../src/study-machine.ts'
 
 const queueOf = (...studies: ReadonlyArray<Study>): StudyQueue => {
   const [current, ...queued] = studies
@@ -116,20 +122,111 @@ describe('Head start', () => {
   })
 })
 
-describe('Autopilot policies', () => {
-  test('a policy needs its level, and the research policy queues a Study', () => {
-    expect(Result.isFailure(setPolicyOn(founded({}), 'research', true))).toBe(true)
-    const game = Result.getOrThrow(
-      setPolicyOn(founded({ autopilot: 1, 'head-start': 1 }), 'research', true),
-    )
-    let next = {
+describe('Iterate', () => {
+  const ID = 'invite-teammates'
+  /* The calendar runs 24 times faster, so five calendar days take 300 sim seconds. */
+  const READ_AFTER = 300
+
+  const shipped = (outcome: number, change: Partial<Game> = {}): Game => {
+    const game = preseedGame(1)
+    return {
       ...game,
-      pools: { ...game.pools, write: 1_000, login: 1_000, read: 1_000, page: 1_000 },
+      researched: [...game.researched, 'ci'],
+      features: {
+        ...game.features,
+        [ID]: { _tag: 'Live', rollout: 1, target: 1, adoption: 0.8, lift: null, since: game.time },
+      },
+      outcomes: { ...game.outcomes, [ID]: outcome },
+      ...change,
     }
-    next = step(next, 1).game
-    expect(studyCount(next.studies) + next.researched.length).toBeGreaterThan(
-      game.researched.length,
-    )
+  }
+  const until = (game: Game, done: (game: Game) => boolean): Game => {
+    let next = game
+    for (let at = 0; at < 4_000 && !done(next); at++) next = step(next, 1).game
+    if (!done(next)) throw new Error('the Game never got there')
+    return next
+  }
+  const waits = (game: Game): boolean => waitingIterations(game).includes(ID)
+
+  test('the old version stays live until the deploy, which keeps the better outcome', () => {
+    const rolls = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((seed) => {
+      const start = shipped(0, { seed })
+      const queued = Result.getOrThrow(iterateFeature(start, ID))
+      expect(queued.backlog.at(-1)?.cost).toBe(FEATURES[ID].dh / 2)
+      const built = until(queued, waits)
+      expect(isFeatureLive(built, ID)).toBe(true)
+      expect(outcomeOf(built, ID)).toBe(0)
+      expect(adoptionShareOf(built, ID)).toBeGreaterThan(0.8)
+      const roll = (built.features[ID] as { waiting: number }).waiting
+      const after = until(built, (game) => !waits(game))
+      expect(outcomeOf(after, ID)).toBe(Math.max(0, roll))
+      expect(adoptionShareOf(after, ID)).toBeGreaterThan(0.8)
+      return roll
+    })
+    expect(rolls.some((roll) => roll > 0.5)).toBe(true)
+    expect(rolls.some((roll) => roll < 0)).toBe(true)
+  })
+
+  test('a rollback puts the old outcome back and keeps the roll for the next deploy', () => {
+    const start = shipped(-0.2, {
+      features: {
+        ...preseedGame(1).features,
+        [ID]: {
+          _tag: 'Live',
+          rollout: 1,
+          target: 1,
+          adoption: 0.8,
+          lift: null,
+          waiting: 1.1,
+        },
+      },
+    })
+    const live = deployed(start, [ID])
+    expect(outcomeOf(live, ID)).toBe(1.1)
+    const back = undeployed(live, [ID])
+    expect(isFeatureLive(back, ID)).toBe(true)
+    expect(outcomeOf(back, ID)).toBe(-0.2)
+    expect(outcomeOf(deployed(back, [ID]), ID)).toBe(1.1)
+  })
+
+  test('refuses work that changes nothing, and a Remove while an iteration is under way', () => {
+    const game = shipped(0)
+    expect(iterateRefusal(game, ID)).toBeNull()
+    expect(iterateRefusal(preseedGame(1), 'paid-plans')).not.toBeNull()
+    const live = game.features[ID]!
+    const more = { ...game, features: { ...game.features, pagination: live, 'landing-page': live } }
+    expect(iterateRefusal(more, 'pagination')).not.toBeNull()
+    expect(iterateRefusal(more, 'landing-page')).toBeNull()
+    expect(iterateRefusal({ ...more, stage: 2 }, 'landing-page')).not.toBeNull()
+
+    expect(removeRefusal(game, ID)).toBeNull()
+    const queued = Result.getOrThrow(iterateFeature(game, ID))
+    expect(iterateRefusal(queued, ID)).not.toBeNull()
+    expect(removeRefusal(queued, ID)).not.toBeNull()
+    const built = until(queued, waits)
+    expect(iterateRefusal(built, ID)).not.toBeNull()
+    expect(removeRefusal(built, ID)).not.toBeNull()
+  })
+
+  test('a reading opens five calendar days after the ship and names the outcome', () => {
+    const at = (outcome: number, seconds: number) => {
+      const game = shipped(outcome)
+      return readingOf({ ...game, time: game.time + seconds }, ID)
+    }
+    expect(at(1, READ_AFTER - 1)).toBe('early')
+    expect(at(0.6, READ_AFTER)).toBe('wins')
+    expect(at(0.2, READ_AFTER)).toBe('flat')
+    expect(at(-0.05, READ_AFTER)).toBe('flat')
+    expect(at(-0.3, READ_AFTER)).toBe('loses')
+  })
+
+  test('a Garage Feature always works, and a Pre-seed one rolls', () => {
+    for (let seed = 1; seed <= 8; seed++) {
+      const game = { ...newGame(seed), stage: 1, seed, features: {} }
+      const garage = Result.getOrThrow(queueFeature(game, 'signup-flow'))
+      expect(outcomeOf(garage, 'signup-flow')).toBe(1)
+      expect(outcomeOf(Result.getOrThrow(queueFeature(garage, ID)), ID)).not.toBe(1)
+    }
   })
 })
 
@@ -450,7 +547,7 @@ describe('Research boost', () => {
   describe('R&D roadmap', () => {
     const live = { _tag: 'Live', rollout: 1, adoption: 1, lift: null } as const
     const roadmapped = (change: Partial<Game> = {}, owned = true): Game => {
-      const game = staffed('product', { researchTeam: null, autopilot: true })
+      const game = staffed('product', { researchTeam: null })
       return {
         ...game,
         features: Object.fromEntries(FEATURE_IDS.map((id) => [id, live])),
@@ -471,7 +568,6 @@ describe('Research boost', () => {
       const best = rates[0]! > rates[1]! ? core!.id : boosters!.id
       expect(teamStep(game).researchTeam).toBe(best)
       expect(teamStep(roadmapped({}, false)).researchTeam).toBeNull()
-      expect(teamStep({ ...game, autopilot: false }).researchTeam).toBeNull()
     })
 
     test('takes the Team off a stalled Study', () => {

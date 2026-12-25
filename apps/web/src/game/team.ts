@@ -30,7 +30,9 @@ export const TeamMessage = UiSchema.TaggedEnum({
   FeatureQueued: { id: FeatureId },
   AreaPicked: { area: Schema.NullOr(FeatureArea) },
   PanePicked: { pane: TeamPane },
+  FeatureIterated: { id: FeatureId },
   FeatureRemoved: { id: FeatureId },
+  LiveToggled: {},
   ServiceNamed: { name: Schema.String },
   ServiceTargetChosen: { target: Schema.String },
   ServiceKindsPicked: { kinds: Schema.Array(RequestKind) },
@@ -66,6 +68,7 @@ export const TeamOutMessage = UiSchema.TaggedEnum({
   SetKind: { teamId: Schema.String, kind: TeamKind },
   SetResearchTeam: { teamId: Schema.NullOr(Schema.String) },
   QueueFeature: { id: FeatureId, service: Schema.NullOr(Schema.String) },
+  IterateFeature: { id: FeatureId },
   RemoveFeature: { id: FeatureId },
   SplitService: { kinds: Schema.Array(RequestKind), service: Schema.String },
   CreateService: { name: Schema.String, runtime: RuntimeId, framework: FrameworkId },
@@ -89,6 +92,7 @@ export const initTeam = (): Team => ({
   rename: null,
   area: null,
   pane: 'work',
+  liveOpen: false,
 })
 
 type TeamReturn = UpdateReturnWithOutMessage<Team, TeamMessage, TeamOutMessage>
@@ -145,6 +149,8 @@ export const updateTeam = (team: Team, message: TeamMessage): TeamReturn =>
       out(team, TeamOutMessage.QueueFeature({ id, service: team.service.buildIn })),
     AreaPicked: ({ area }) => ({ model: { ...team, area } }),
     PanePicked: ({ pane }) => ({ model: { ...team, pane } }),
+    FeatureIterated: ({ id }) => out(team, TeamOutMessage.IterateFeature({ id })),
+    LiveToggled: () => ({ model: { ...team, liveOpen: !team.liveOpen } }),
     FeatureRemoved: ({ id }) => out(team, TeamOutMessage.RemoveFeature({ id })),
     ServiceNamed: ({ name }) => drafted(team, { name }),
     ServiceTargetChosen: ({ target }) => drafted(team, { target }),

@@ -8,7 +8,6 @@ import { firstQuarter, GUIDANCE_WINDOW } from '../src/quarters.ts'
 import { solveFlow } from '../src/solve.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
-import { setAutopilot } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
 import { roller } from './sandbox-kit.ts'
 
@@ -18,7 +17,7 @@ const observe = (game: Game): Record<string, unknown> =>
     : { phase: game.quarter.phase._tag, index: game.quarter.index }
 
 const play = (seed: number, disagreements: Map<string, number>) => {
-  let game: Game = { ...setAutopilot(preseedGame(seed), false), cash: 1e9 }
+  let game: Game = { ...preseedGame(seed), cash: 1e9 }
   const lines: Array<TraceLine> = [{ state: observe(game) }]
   const roll = roller(seed)
   for (let at = 0; at < 70; at++) {

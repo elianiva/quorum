@@ -406,6 +406,18 @@ _Avoid_: usage, uptake, engagement
 A Feature's realized effect, measured against the users who do not have it yet.
 _Avoid_: impact, uplift, result
 
+**Outcome**:
+How much of its win effect a Feature delivers. The Simulation rolls it from Pre-seed on, and a Garage Feature always works as expected.
+_Avoid_: success, quality, score
+
+**Reading**:
+What a live Feature's card says about its outcome: Too early, Wins, Flat, or Loses.
+_Avoid_: verdict, status, grade
+
+**Iterate**:
+To spend Dev Hours on a live Feature for a second roll of its outcome. The next deploy ships the iteration and keeps the better outcome.
+_Avoid_: improve, retry, reroll, upgrade
+
 **Upkeep**:
 The share of a Service's Dev Hours that keeps its live Features running.
 _Avoid_: maintenance tax, KTLO, overhead

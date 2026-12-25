@@ -10,7 +10,6 @@ import {
   researchReady,
   resizePrice,
 } from '@quorum/simulation/lookups'
-import { awaitingFeatures, liveFeatures } from '@quorum/simulation/features'
 import { solveFlow } from '@quorum/simulation/solve'
 import type { Game } from '@quorum/simulation/state'
 import type { Message } from './message.ts'
@@ -63,14 +62,12 @@ const triggered = (key: Reveal, model: Model, ledger: Ledger): boolean => {
     case 'errors':
       return ledger.errorShare > 0.001
     case 'team':
-      return liveFeatures(game).length > 0 || awaitingFeatures(game).length > 0
+      return true
     case 'engineering':
       return (
         game.nodes.some((node) => node.leak > 0) ||
         game.services.some((service) => service.debt > 0)
       )
-    case 'autopilot':
-      return game.backlog.length >= 2
     case 'glossary':
       return model.board.tradeoff._tag !== 'Closed'
   }
@@ -112,7 +109,6 @@ const USES: Partial<Record<Message['_tag'], (message: Message) => Reveal | null>
   ResizeChosen: () => 'resize',
   TaskQueued: () => 'engineering',
   AuthMoveQueued: () => 'engineering',
-  AutopilotToggled: () => 'autopilot',
   PanelOpened: (message) =>
     message._tag === 'PanelOpened' && (message.panel === 'research' || message.panel === 'team')
       ? message.panel
@@ -151,9 +147,12 @@ const revealsOfSave = (
   if (typeof disclosure !== 'object' || disclosure === null) return { revealed: ALL, pending: [] }
   const pick = (value: unknown): ReadonlyArray<Reveal> =>
     Array.isArray(value) ? ALL.filter((key) => value.includes(key)) : []
+  /* Team shows from the start, so an older save does not wait for its cue. */
+  const revealed = pick('revealed' in disclosure ? disclosure.revealed : null)
+  const pending = pick('pending' in disclosure ? disclosure.pending : null)
   return {
-    revealed: pick('revealed' in disclosure ? disclosure.revealed : null),
-    pending: pick('pending' in disclosure ? disclosure.pending : null),
+    revealed: ALL.filter((key) => key === 'team' || revealed.includes(key)),
+    pending: pending.filter((key) => key !== 'team'),
   }
 }
 

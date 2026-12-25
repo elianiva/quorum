@@ -47,10 +47,10 @@ const rowTable = <Msg>(
 
 const behaviour = <Msg>(h: H<Msg>): ReadonlyArray<View.Content<Msg>> => [
   h.p.children(
-    'The bot spends its Dev Hours on a fixed priority list: two Studies queued, no Spikes, and Features in catalog order. It places the fix a Design needs once the bottleneck names it. A player reads the Board better than that, so these times are an upper bound on the real ones.',
+    'The bot spends its Dev Hours on a fixed priority list: two Studies queued, no Spikes, weak Features iterated first, and the rest in catalog order. It places the fix a Design needs once the bottleneck names it. A player reads the Board better than that, so these times are an upper bound on the real ones.',
   ),
   h.p.children(
-    'In Series A the bot researches Multiple zones first, then spreads every App Server and Worker across zone B and gives every data Node a standby. Its autopilot ships Video, Chat, and Checkout, so media, rt, and buy reach a bot Company. It ships none of the Series B Features, so job, report, and ai do not arrive there, and the Sandboxes play them instead.',
+    'In Series A the bot researches Multiple zones first, then spreads every App Server and Worker across zone B and gives every data Node a standby. It ships Video, Chat, and Checkout, so media, rt, and buy reach a bot Company. It ships none of the Series B Features, so job, report, and ai do not arrive there, and the Sandboxes play them instead.',
   ),
   h.p.children(
     'The bot spends its error budget several times over. A 99.9% week allows ten seconds of full outage, and its incidents do not spread the way the design intends. A slow query or a zone outage before Multiple zones takes a third of its users, and a Company that loses that many rarely recovers inside the next Era. Which seed survives Series A turns on a percent or two of load, so read the tables as the shape of the curve rather than a promise.',
@@ -152,7 +152,7 @@ export const measurementsPage = <Msg>(locale: Locale): Page<Msg> => {
               `Seed length is ${figureOf(SNAPSHOT.seed, 'Seed length')} sim minutes, and growth sets most of it: from 5,000 to 25,000 users against a 35,000 market at g = 0.0016 takes 28 minutes on its own. The Team's Features raise growth and the market, which is what buys the bot room to build them.`,
             ),
             h.p.children(
-              'The autopilot builds Features in catalog order, so Profile photos, which gates uploads, arrives late in Seed or in Series A. Until it ships the Company sends no uploads, and the Queue and Worker branch that takes them off the App Servers waits for it. The Seed Sandboxes play that branch instead.',
+              'The bot builds Features in catalog order, so Profile photos, which gates uploads, arrives late in Seed or in Series A. Until it ships the Company sends no uploads, and the Queue and Worker branch that takes them off the App Servers waits for it. The Seed Sandboxes play that branch instead.',
             ),
           ],
           h,

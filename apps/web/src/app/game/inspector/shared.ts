@@ -892,10 +892,12 @@ export const row = (h: H<Message>, name: string, value: string, tone: Tone): Con
         .children(value),
     )
 
-export const meter = (h: H<Message>, share: number, fill: string): Content =>
+/** `reach` hatches the part of the track past it, which the fill cannot get to. */
+export const meter = (h: H<Message>, share: number, fill: string, reach = 1): Content =>
   h.div
     .class(
       css({
+        position: 'relative',
         height: '1.5',
         overflow: 'hidden',
         borderRadius: 'full',
@@ -904,6 +906,24 @@ export const meter = (h: H<Message>, share: number, fill: string): Content =>
       }),
     )
     .children(
+      reach < 1
+        ? h.div
+            .attr('data-meter-reach', '')
+            .class(
+              css({
+                position: 'absolute',
+                insetBlock: '0',
+                right: '0',
+                borderLeftWidth: '2px',
+                borderLeftStyle: 'solid',
+                borderColor: 'warn',
+                backgroundImage:
+                  'repeating-linear-gradient(-45deg, color-mix(in oklab, var(--warn) 45%, transparent) 0 3px, transparent 3px 6px)',
+              }),
+            )
+            .style({ left: `${Math.max(0, reach) * 100}%` })
+            .children()
+        : undefined,
       h.div
         .class(
           cx(

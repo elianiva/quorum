@@ -3,10 +3,7 @@ import type { Messages } from '../messages.ts'
 export const changes: Messages['changes'] = {
   leverRaised: (lever) => `Subiste la palanca ${lever}`,
   leverLowered: (lever) => `Bajaste la palanca ${lever}`,
-  policySet: (policy) => `Activaste la política ${policy}`,
-  policyCleared: (policy) => `Desactivaste la política ${policy}`,
   topology: (topology) => `Topología: ${topology}`,
-  policies: { research: 'investigación', hire: 'contratación', upgrade: 'mejora' },
   spamFilterOn: 'Filtro de spam activado',
   spamFilterOff: 'Filtro de spam desactivado',
   toggles: {

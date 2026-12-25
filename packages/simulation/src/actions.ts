@@ -114,9 +114,7 @@ import { solveFlow } from './solve.ts'
 import { goToMarketOpen } from './features.ts'
 import { boosterFor } from './research-team.ts'
 import type { AlertRule } from './events.ts'
-import { POLICY_LEVEL } from './catalog/legacy.ts'
 import type {
-  Policies,
   Collector,
   Game,
   GameLink,
@@ -1260,14 +1258,6 @@ export const takeDiscount = (game: Game, id: ResearchId): Action => {
   if (has(game, id)) return notAllowed(`${RESEARCH[id].name} is already yours.`)
   if (game.discounts.includes(id)) return notAllowed('You already took that demo.')
   return ok({ ...game, discounts: [...game.discounts, id] })
-}
-
-export const setPolicyOn = (game: Game, policy: keyof Policies, on: boolean): Action => {
-  if (game.sandbox || perkLevel(game, 'autopilot') < POLICY_LEVEL[policy])
-    return notAllowed('The Autopilot perk has not reached that policy.')
-  return ok(
-    game.policies[policy] === on ? game : { ...game, policies: { ...game.policies, [policy]: on } },
-  )
 }
 
 export const setAlertRule = (game: Game, rule: AlertRule, threshold: number): Action => {

@@ -118,6 +118,7 @@ export const mailWords: Messages['mailWords'] = {
   },
   closings: {
     exploited: 'Explotado. El ticket venció, y también los Usuarios que confiaron en ti.',
+    marketCovers: 'El mercado ya cubre la ronda.',
     patched: 'Parcheado antes de la fecha límite. No pasó nada, que era justamente la idea.',
     growing: (region: string) => `${region} vuelve a crecer.`,
     unstalled: (study: string) => `${study} ya no bloquea la cola.`,

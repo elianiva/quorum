@@ -47,7 +47,7 @@ import {
 import { canRaise } from '@quorum/simulation/actions'
 import { overdueBy } from '@quorum/simulation/cve'
 import { drillPassed, drillRto } from '@quorum/simulation/drill-machine'
-import { awaitingFeatures } from '@quorum/simulation/features'
+import { marketOf, shippingFeatures } from '@quorum/simulation/features'
 import { PRE_IPO_STAGE, brokenRestore, checklistOf, residencyMet } from '@quorum/simulation/ipo'
 import type { Ledger } from '@quorum/simulation/ledger'
 import { eraOf, has, nextEra, researchReady, securityStaffed } from '@quorum/simulation/lookups'
@@ -71,6 +71,7 @@ import {
 } from '@quorum/simulation/studies'
 import { currentStudy, studyCount } from '@quorum/simulation/study-machine'
 import { devHoursRate } from '@quorum/simulation/team'
+import { idleTeams } from '@quorum/simulation/work'
 import { marginOf, valuationOf } from '@quorum/simulation/valuation'
 import { formats, stallReasonIn } from '@/i18n/format.ts'
 import { copy, eraWords, localized, type Messages } from '@/i18n/messages.ts'
@@ -733,7 +734,15 @@ const roundOf = (t: Messages, game: Board['game']) => {
   const following = nextEra(game)
   const next = following && nextWords ? localized(following, nextWords) : undefined
   const share = next ? Math.min(1, game.users / era.raiseAt) : 1
-  return { era, next, share, ready: canRaise(game) }
+  /* The market can hold fewer Users than the raise needs, and then growth stops short of it. */
+  const market = marketOf(game)
+  const reach = next && market < era.raiseAt ? market / era.raiseAt : 1
+  const goal = next
+    ? reach < 1
+      ? `${t.hud.roundAtUsers(next.name, compact(era.raiseAt))} · ${t.hud.marketOf(compact(market))}`
+      : t.hud.roundAtUsers(next.name, compact(era.raiseAt))
+    : era.name
+  return { era, next, share, ready: canRaise(game), reach, goal }
 }
 
 const TOOLBAR_ROOM = css({
@@ -744,7 +753,7 @@ const funding = (h: H<Message>, model: Model): Content => {
   const t = copy(h)
 
   const game = model.board.game
-  const { era, next, share, ready } = roundOf(t, game)
+  const { era, next, share, ready, reach, goal } = roundOf(t, game)
   const clock = clockOf(game.time)
   return h.div
     .class(
@@ -760,7 +769,7 @@ const funding = (h: H<Message>, model: Model): Content => {
         },
       }),
     )
-    .attr('title', next ? t.hud.roundAtUsers(next.name, compact(era.raiseAt)) : era.name)
+    .attr('title', goal)
     .children(
       h.div
         .class(
@@ -837,6 +846,7 @@ const funding = (h: H<Message>, model: Model): Content => {
               backgroundColor: 'ok',
             })
           : css({ layerStyle: 'primaryFill' }),
+        reach,
       ),
       ready && next
         ? button(
@@ -877,7 +887,7 @@ const building = (h: H<Message>, model: Model, ledger: Ledger): Content => {
   const game = model.board.game
   const item = game.backlog[0]
   const rate = devHoursRate(game, ledger) * 60
-  const ready = awaitingFeatures(game).length
+  const ready = shippingFeatures(game).length
   const late = item ? overdueBy(game, item) : 0
   const due = item?.due === undefined ? null : item.due - game.time
   return h.button
@@ -1058,11 +1068,11 @@ const phoneHud = (h: H<Message>, model: Model): Content => {
   const t = copy(h)
 
   const game = model.board.game
-  const { era, next, share, ready } = roundOf(t, game)
+  const { era, share, ready, reach, goal } = roundOf(t, game)
   const target = eraOf(game).apdexTarget
   return h.header
     .key('phone-hud')
-    .attr('title', next ? t.hud.roundAtUsers(next.name, compact(era.raiseAt)) : era.name)
+    .attr('title', goal)
     .class(
       css({
         pointerEvents: 'auto',
@@ -1148,6 +1158,7 @@ const phoneHud = (h: H<Message>, model: Model): Content => {
                   backgroundColor: 'ok',
                 })
               : css({ layerStyle: 'primaryFill' }),
+            reach,
           ),
         ),
       h.div
@@ -1284,7 +1295,7 @@ export const vitalsPanel = (h: H<Message>, model: Model, ledger: Ledger): Conten
   const t = copy(h)
 
   const game = model.board.game
-  const { era, next, share, ready } = roundOf(t, game)
+  const { era, next, share, ready, reach, goal } = roundOf(t, game)
   const { income, net, trend, target, errors, percentiles, short, bridging, credit, cashNote } =
     figuresOf(t, game, ledger)
   const objective = sloOf(t, game)
@@ -1339,7 +1350,7 @@ export const vitalsPanel = (h: H<Message>, model: Model, ledger: Ledger): Conten
                           }),
                         ),
                       )
-                      .children(t.hud.roundAtUsers(next.name, compact(era.raiseAt)))
+                      .children(goal)
                   : null,
               ),
             meter(
@@ -1350,6 +1361,7 @@ export const vitalsPanel = (h: H<Message>, model: Model, ledger: Ledger): Conten
                     backgroundColor: 'ok',
                   })
                 : css({ layerStyle: 'primaryFill' }),
+              reach,
             ),
             ready && next
               ? button(
@@ -2625,7 +2637,7 @@ export const toolbar = (h: H<Message>, model: Model): Content => {
     t.hud.teamT,
     t.hud.team,
     UsersRound,
-    game.backlog.length === 0
+    idleTeams(game).length > 0
       ? h.span
           .class(
             cx(

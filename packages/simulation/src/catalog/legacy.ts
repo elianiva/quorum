@@ -4,10 +4,6 @@ export {
   STREAK_BONUS,
   STREAK_BONUS_CAP,
   PERK_IDS,
-  POLICY_LEVEL,
-  AUTOPILOT_PAYROLL,
-  AUTOPILOT_HIRES,
-  AUTOPILOT_LOAD,
   DILATION_SPEEDS,
 } from '../generated/legacy.ts'
 import type { PerkId } from '../generated/ids.ts'
@@ -90,11 +86,5 @@ export const PERKS: Record<PerkId, PerkDef> = {
     name: 'Head start',
     costs: shopPrice([25, 75, 225]),
     effect: 'Start in Pre-seed, then Seed, then Series A',
-  },
-  autopilot: {
-    id: 'autopilot',
-    name: 'Autopilot',
-    costs: shopPrice(geometric(10, 3, 3)),
-    effect: 'Policies: queue the cheapest Study, hire, keep App Servers cool',
   },
 }

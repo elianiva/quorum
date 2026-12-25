@@ -65,8 +65,8 @@ La migración pasa los Servidores de aplicaciones al Stack nuevo en cuatro etapa
 
 1. Espera a que la tarjeta muestre **Listo**. El Equipo ha construido la etapa.
 2. Haz clic en **Pasar al …%**. El juego mueve esa parte de los Servidores de aplicaciones al Stack
-   nuevo, y arrancan en frío. Con el **Piloto automático** activado, el juego pasa cada etapa lista
-   por ti.
+   nuevo, y arrancan en frío. La migración espera en cada etapa hasta que
+   la pasas tú.
 3. Vigila la insignia **Bugs** de la tarjeta. Las peticiones en el Stack nuevo fallan en una pequeña
    parte hasta que se entrega la tarea **Corregir errores de migración**. El juego la encola por ti.
 4. Comprueba el Apdex y la proporción de errores en el HUD después de cada etapa.

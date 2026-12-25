@@ -1418,7 +1418,6 @@ export const catalog: Catalog = {
     'time-dilation': { name: '时间膨胀', effect: '依次解锁 20 倍、40 倍速度' },
     'war-stories': { name: '实战经验', effect: '未完成行动项对故障概率的增幅减半' },
     'head-start': { name: '领先起步', effect: '依次从天使轮、种子轮、A 轮起步' },
-    autopilot: { name: '自动驾驶', effect: '策略：排入最便宜的研究、招聘、让应用服务器保持低负载' },
   },
   pmModes: {
     static: { label: '静态' },
@@ -2294,8 +2293,7 @@ export const catalog: Catalog = {
     'rnd-roadmap': {
       advice: '当 Team 空闲而 Study 进展缓慢，或补丁排在 Feature 后面等待时选择它。',
       name: '研发路线图',
-      blurb:
-        'Autopilot 的规划不止于 Feature：空闲的产品团队会加速正在进行的 Study，新的安全补丁会排到 backlog 最前面。',
+      blurb: '空闲的产品团队会自动加速正在进行的 Study，新的安全补丁会排到 backlog 最前面。',
     },
     'service-mesh': {
       advice: '当许多 Link 需要重试、熔断和指标，又不想写自定义代码时研究它。',

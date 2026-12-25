@@ -58,6 +58,17 @@ type Change = Result.Result<Founder, Refusal>
 const ok = (founder: Founder): Change => Result.succeed(founder)
 const no = (reason: string): Change => Result.fail(Refusal.NotAllowed({ reason }))
 
+/* What each level of the retired Autopilot perk cost. */
+const AUTOPILOT_COSTS = [11, 34, 101]
+
+/** Pays back the Legacy a Founder spent on the retired Autopilot perk. */
+export const refunded = (founder: Founder): Founder => {
+  const { autopilot: level, ...perks } = founder.perks
+  if (level === undefined) return founder
+  const spent = AUTOPILOT_COSTS.slice(0, level).reduce((sum, cost) => sum + cost, 0)
+  return { ...founder, legacy: founder.legacy + spent, perks }
+}
+
 export const levelOf = (founder: Founder, id: PerkId): number => founder.perks[id] ?? 0
 
 export const perkPrice = (founder: Founder, id: PerkId): number | null =>

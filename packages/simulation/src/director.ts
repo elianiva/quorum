@@ -35,6 +35,7 @@ import {
   type ResearchId,
   HOME_REGION,
 } from './catalog.ts'
+import { undeployed } from './features.ts'
 import { StepEvent, type AlertRule } from './events.ts'
 import { mutatorWeight, openActionWeight, signatureWeakness, signatureWeight } from './founding.ts'
 import type { Ledger } from './ledger.ts'
@@ -65,7 +66,6 @@ import {
   resolveIncident,
   beginIncident,
 } from './incident-machine.ts'
-import { step as featureStep } from './feature-machine.ts'
 import { nodeLabel } from './labels.ts'
 
 export { zoned }
@@ -965,23 +965,10 @@ const resolve = (
 ): Readonly<{ game: Game; events: ReadonlyArray<StepEvent> }> => {
   const incident = activeIncident(game)
   if (!incident) return { game, events: [] }
+  const broken = serviceOfId(game, incident.service ?? undefined)
   const recovered =
     incident.kind === 'bad-deploy' && incident.rollingBack
-      ? (() => {
-          const service = serviceOfId(game, incident.service ?? undefined)
-          const batch = service.lastDeploy
-          const gone = new Set<string>(batch)
-          const rest = Object.entries(game.features).filter(([id]) => !gone.has(id))
-          const waiting = batch.map((id) => {
-            const phase = game.features[id]
-            return [id, featureStep(phase ?? { _tag: 'Awaiting' }, { _tag: 'RolledBack' })] as const
-          })
-          return withServiceId(
-            { ...game, features: Object.fromEntries([...waiting, ...rest]) },
-            service.id,
-            { lastDeploy: [] },
-          )
-        })()
+      ? withServiceId(undeployed(game, broken.lastDeploy), broken.id, { lastDeploy: [] })
       : game
   const postmortem = postmortemOf(recovered, incident, auto)
   const killed = recovered.nodes.find(

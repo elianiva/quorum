@@ -4,7 +4,7 @@ summary: 開発時間がどこから来るか、大きなチームが速いチ�
 section: explanation
 order: 8
 era: 1
-aliases: team, dev hours, dh, velocity, engineers, hiring, layoff, training, learn a language, rewrite, coordination, team size, brooks's law, tech debt, policy, deploys, backlog, migration, platform team, autopilot, チーム, 開発時間, DH, ベロシティ, エンジニア, 採用, 解雇, 訓練, 言語を学ぶ, 書き直し, 調整, チームの規模, ブルックス則, 技術的負債, ポリシー, デプロイ, バックログ, マイグレーション, プラットフォームチーム, オートパイロット
+aliases: team, dev hours, dh, velocity, engineers, hiring, layoff, training, learn a language, rewrite, coordination, team size, brooks's law, tech debt, policy, deploys, backlog, migration, platform team, iterate, チーム, 開発時間, DH, ベロシティ, エンジニア, 採用, 解雇, 訓練, 言語を学ぶ, 書き直し, 調整, チームの規模, ブルックス則, 技術的負債, ポリシー, デプロイ, バックログ, マイグレーション, プラットフォームチーム, 改良
 gdd: /design/08-team-and-velocity
 ---
 
@@ -75,7 +75,7 @@ Amazon はチームを10人未満に保ち、Scrum Guide は10人を通常の上
 
 ## バックログとデプロイ
 
-仕事は優先順のバックログで待ち、各チームは前のどのチームも取っていない最初の項目を作ります。エンジニアのいないチームは何も取りません。余った開発時間はプールへ行き、どの項目でも急げます。急いだ項目はいま終わりますが、急ぎがそのサービスに技術的負債を加え、プレシードからは急いだ機能のデプロイがバグを出す可能性が高くなります。オートパイロットがオンなら、暇なチームが次に作れる機能を選び、負債が高くなるとリファクタをキューに入れます。
+仕事は優先順のバックログで待ち、各チームは前のどのチームも取っていない最初の項目を作ります。エンジニアのいないチームは何も取りません。余った開発時間はプールへ行き、どの項目でも急げます。急いだ項目はいま終わりますが、急ぎがそのサービスに技術的負債を加え、プレシードからは急いだ機能のデプロイがバグを出す可能性が高くなります。バックログを代わりに埋めるものはないので、項目がなくなったチームは、次の項目を選ぶまで手が空いたままです。
 
 終わった機能はすぐにはユーザーへ届きません。次のデプロイを待ちます。
 

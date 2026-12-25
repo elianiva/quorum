@@ -116,7 +116,8 @@ People:
 Work:
 
 - Dev Hours with upkeep on the live Features
-- The backlog with the autopilot and a block on each item
+- The backlog with a block on each item
+- Iterate, which rolls a live Feature's outcome again and keeps the better one
 - Twelve Product levers: three steps each on the backlog, the share a step adds, and the growth it costs
 - A runbook per incident kind
 - 29 Features with adoption and measured lift
@@ -152,7 +153,7 @@ Code: `simulation/exit.ts`, `founder.ts`, `founding.ts`, `catalog/legacy.ts`, `c
 
 - Exits (Acqui-hire, Acquisition, IPO, Step down) paying Legacy
 - The Founder record (`quorum.founder.v1`) with company history
-- The Legacy shop (11 perks)
+- The Legacy shop (10 perks)
 - 12 Ventures and 10 Mutators chosen on the title screen
 
 ### Rooms
@@ -315,7 +316,7 @@ fix the loop before adding Components.
 
 | Question                                                                        | Notes                                                                                                                                                                                                                                                                                                                      |
 | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Does the Team system make the idle part too busy?                               | The fallback is the autopilot (on by default). It queues the next Feature, refactors at 30% debt, and shifts built migration steps, so a player who ignores the Team still progresses. Whether the Team is too busy still needs a playtest.                                                                                |
+| Does the Team system make the idle part too busy?                               | The player fills the backlog, shifts each migration step, and queues each refactor. A long backlog covers time away, and the Team button's amber dot marks an idle Product team. Whether the Team is too busy still needs a playtest.                                                                                      |
 | Is 100 ms the right step for 200 Nodes with the latency coupling?               | Measured in M1 (`solve.bench.ts`, Node.js 26): one solve of a 200-Node board takes about 24 ms and the Bottleneck search about 24 ms, against budgets of 2 ms and 3 ms. Boards have 5 to 20 Nodes (the Pre-seed start solves in 0.23 ms), so the 100 ms Step stays. The solver needs about 12× before M5 boards.           |
 | Do players keep Mirrors in sync before GitOps?                                  | A Mirror stays linked to its source, drift is its failure mode, and `gitops` trades drift for blast radius ([Keeping a Mirror in sync](/design/05-components#keeping-a-mirror-in-sync)). Playtest: count how long Mirrors stay behind, and whether players who pick Pulumi or Alchemy forget to refresh before they Apply. |
 | Is the Region outage weight fair to a player who has not built a second region? | The director raises it from 0.5 to 3.0 when `multi-region` is researched ([Incidents](/design/11-incidents)). With Users per region, the outage hits only home users, and a Mirror makes the fix cheap. Measure again once both exist.                                                                                     |

@@ -2993,61 +2993,6 @@ J'y suis et j'y resterai jusqu'à ce que le problème soit réparé.
 ${String(v.from).split(' ')[0]}`,
       }),
     ],
-    'event.migration': [
-      (v) => ({
-        subject: `Avancement de la migration : ${v.share} sur la nouvelle Stack`,
-        body: `Bonjour,
-
-Mise à jour de migration : ${v.share} de vos serveurs applicatifs s'exécutent désormais sur la nouvelle Stack.
-
-Aucun incident à signaler, c'est pourquoi cet email est si court et pourquoi personne ne vous a réveillé.
-
-${v.from}`,
-      }),
-      (v) => ({
-        subject: `${v.share} des serveurs applicatifs déplacés`,
-        body: `Salut,
-
-La nouvelle ligne Stack monte et vers la droite, dans le bon sens pour une fois : ${v.share} des serveurs applicatifs ont déménagé.
-
-Deux lignes partagent désormais le panneau, l'ancienne Stack et la nouvelle. Choisissez un favori. Nous savons déjà lequel va gagner.
-
-L'équipe ${v.from}`,
-      }),
-      (v) => ({
-        subject: `Suivi des versions : nouvelle pile sur ${v.share}`,
-        body: `Salut,
-
-Nous suivons le mouvement : ${v.share} de vos serveurs applicatifs s'exécute désormais sur la nouvelle Stack.
-
-Nous surveillerons tout ce que cela apportera de nouveau. Nous le faisons toujours. C'est la seule chose que nous faisons.
-
-— ${v.from}`,
-      }),
-      (v) => ({
-        subject: `Re : migration — maintenant ${v.share}`,
-        body: `Re-bonjour,
-
-La migration continue. ${v.share} des serveurs applicatifs sont désormais sur la nouvelle pile.
-
-Chaque migration comporte un long milieu où les deux piles s'exécutent et personne ne se souvient vraiment de la raison pour laquelle l'ancienne existait. Vous êtes dedans.
-
-Cordialement,
-${v.from}`,
-      }),
-      (v) => ({
-        subject: `Statut : Migration de pile sur ${v.share}`,
-        body: `STATUT MIGRATOIRE
-
-Serveurs d'applications sur la nouvelle pile : ${v.share}
-Serveurs d'applications sur l'ancienne Stack : le reste
-Pages envoyées à ce sujet : 0
-
-Cet avis est informatif. Rien n'est en feu. Nous avons vérifié deux fois, car cela nous semblait inhabituel.
-
-${v.from}`,
-      }),
-    ],
     'spam.spam-datadug': [
       (v) => ({
         subject: `Petite question sur vos tableaux de bord`,
@@ -4414,10 +4359,16 @@ Le mode facile ajoute la pause et un réglage de la vitesse, pour arrêter l’h
 ${v.from}`,
       }),
     ],
+    market: [
+      (v) => ({
+        subject: `Notre marché n’atteint pas la prochaine levée`,
+        body: `Bonjour,\n\nLa croissance stagne. Notre marché compte ${v.market} utilisateurs, et la prochaine levée en demande ${v.raise}. Ajouter des serveurs n’y changera rien.\n\nDes Features faibles freinent le marché : ${v.features}.\n\nOuvrez Équipe et itérez sur l’une d’elles. La version actuelle reste en ligne, et le prochain déploiement garde la meilleure des deux.\n\n${v.from}`,
+      }),
+    ],
     teamIntro: [
       (v) => ({
         subject: `Votre Team d’une personne`,
-        body: `Bonjour,\n\nPour l’instant, la Team, c’est vous : ${v.hours} Dev Hours de code par jour. Chaque Feature coûte des Dev Hours, donc le backlog se remplit plus vite qu’une personne ne le vide.\n\nL’Autopilot, dans l’en-tête du tableau, choisit la Feature suivante pendant que vous êtes occupé. Une embauche ajoute des Dev Hours, mais un nouvel ingénieur monte en charge lentement et chaque personne de plus ajoute de la coordination, donc le gain est inférieur à une personne entière.\n\n${v.from}`,
+        body: `Bonjour,\n\nPour l’instant, la Team, c’est vous : ${v.hours} Dev Hours de code par jour. Chaque Feature coûte des Dev Hours, donc le backlog se remplit plus vite qu’une personne ne le vide.\n\nUne embauche ajoute des Dev Hours, mais un nouvel ingénieur monte en charge lentement et chaque personne de plus ajoute de la coordination, donc le gain est inférieur à une personne entière.\n\n${v.from}`,
       }),
     ],
   },

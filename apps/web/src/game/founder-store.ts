@@ -1,7 +1,10 @@
-import { Founder } from '@quorum/simulation/founder'
-import { Schema } from 'effect'
+import { Founder, refunded } from '@quorum/simulation/founder'
+import { Option, Schema } from 'effect'
 
-export const decodeFounder = Schema.decodeUnknownOption(Schema.fromJsonString(Founder))
+const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Founder))
+
+export const decodeFounder = (json: string): Option.Option<Founder> =>
+  Option.map(decode(json), refunded)
 
 export const today = (): string => new Date().toISOString().slice(0, 10)
 

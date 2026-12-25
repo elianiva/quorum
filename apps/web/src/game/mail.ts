@@ -27,13 +27,14 @@ import {
 import type { ChurnCause, RegionChurn } from '@quorum/simulation/churn'
 import { alertActions, cloudActions } from '@quorum/simulation/goals'
 import { fnv } from '@quorum/simulation/hash'
-import { has, securityStaffed } from '@quorum/simulation/lookups'
+import { marketOf } from '@quorum/simulation/features'
+import { eraOf, has, securityStaffed } from '@quorum/simulation/lookups'
 import { compact, money } from '@quorum/ui/game/format'
 import type { WorkItem } from '@quorum/simulation/state'
 import type { StudyStall } from '@quorum/simulation/studies'
 import { stallReason } from '@quorum/ui/game/pools'
 import { languageOfService, languagesInUse, unhappy } from '@quorum/simulation/team'
-import { featureRefusal, itemName } from '@quorum/simulation/work'
+import { featureRefusal, itemName, marketHeldBy } from '@quorum/simulation/work'
 import {
   ADVICE,
   CHURN_LETTERS,
@@ -43,6 +44,7 @@ import {
   TEAM_INTRO,
   EVENTS,
   HIRE,
+  MARKET,
   POSTMORTEM,
   REQUESTS,
   REWRITES,
@@ -378,6 +380,24 @@ export const teamIntroFact = (game: Game): Fact => {
   )
 }
 
+export const MARKET_KEY = 'team:market:'
+
+/** Tells the player which Features hold the market below the raise, or null when none do. */
+export const marketFact = (game: Game): Fact | null => {
+  const held = marketHeldBy(game)
+  if (held.length === 0) return null
+  const key = `${MARKET_KEY}${game.stage}`
+  const sender = writerOf(game, game.stage, key)
+  const vars = {
+    market: compact(marketOf(game)),
+    raise: compact(eraOf(game).raiseAt),
+    features: held.map((id) => FEATURES[id].name).join(', '),
+  }
+  return fact(key, sender, write('market', MARKET, vars, sender, game, key), [
+    { id: 'team', label: 'Open Team' },
+  ])
+}
+
 export const stallFact = (game: Game, id: ResearchId, stall: StudyStall): Fact => {
   const vars = {
     research: RESEARCH[id].name,
@@ -637,7 +657,6 @@ const EVENT_SAMPLES: {
   finished: { label: 'Task finished', tag: 'WorkFinished', vars: { item: 'Add index' } },
   deployed: { label: 'Deployed', tag: 'Deployed', vars: { features: 'Search, Uploads' } },
   'deployed-bad': { label: 'Bad deploy', tag: 'Deployed', vars: { features: 'Checkout' } },
-  migration: { label: 'Migration step', tag: 'MigrationShifted', vars: { share: '25%' } },
   blocked: {
     label: 'Blocked item',
     tag: 'Blocked',
@@ -813,7 +832,6 @@ const EVENT_FROM: Record<string, SenderKind> = {
   AlertIgnored: 'monitoring',
   IncidentStarted: 'monitoring',
   IncidentResolved: 'monitoring',
-  MigrationShifted: 'monitoring',
 }
 
 const SECURITY_PAGES: ReadonlyArray<EventMail['topic']> = ['incident-phishing', 'incident-breach']

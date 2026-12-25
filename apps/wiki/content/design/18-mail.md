@@ -217,22 +217,25 @@ Teammates write the most varied Mail. Each hired engineer is a named sender ([Te
 velocity](/design/08-team-and-velocity)). An engineer's name comes from their id and is the same
 on the Team roster and in every Mail they send; the first sixteen hires all have different names. They
 write in a few fixed shapes, and the body draws on their language, their seniority, and the state
-of the Design. Before the first hire nobody is on the payroll, so the Mentor writes the postmortem
-and stalled-Study Mail that a teammate would write later.
+of the Design. Before the first hire nobody is on the payroll, so the Mentor writes the postmortem,
+stalled-Study, and market-stall Mail that a teammate would write later.
 
-| Mail                 | Triggers on                                                                                        | Actions                                            |
-| -------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Shipped              | A feature or task finishes                                                                         | Show on Board                                      |
-| Blocked              | A task cannot move: waiting for a decision, an index, a database copy, or a team too big           | Approve, Later                                     |
-| Rewrite proposal     | An engineer who knows a language well and sees a service with high **tech debt** or a slow runtime | Review \<language\> migration, Decline             |
-| Hire request         | A team is past its coordination limit or its backlog is long                                       | Approve hire, Later                                |
-| Incident follow-up   | An Incident resolved                                                                               | File postmortem, File and research the action item |
-| Burnout and quitting | Long freeze, many pages, or a pay gap                                                              | Give time off, Raise salary, Accept resignation    |
-| Proposal to patch    | A CVE affects a service the engineer owns                                                          | Patch now, Queue the patch, Open Team              |
+| Mail                 | Triggers on                                                                                             | Actions                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Shipped              | A feature or task finishes                                                                              | Show on Board                                      |
+| Blocked              | A task cannot move: waiting for a decision, an index, a database copy, or a team too big                | Approve, Later                                     |
+| Rewrite proposal     | An engineer who knows a language well and sees a service with high **tech debt** or a slow runtime      | Review \<language\> migration, Decline             |
+| Hire request         | A team is past its coordination limit or its backlog is long                                            | Approve hire, Later                                |
+| Incident follow-up   | An Incident resolved                                                                                    | File postmortem, File and research the action item |
+| Burnout and quitting | Long freeze, many pages, or a pay gap                                                                   | Give time off, Raise salary, Accept resignation    |
+| Market stall         | Users fill 90% of a market smaller than the next raise, and a Feature that grows it reads Flat or Loses | Open Team                                          |
+| Proposal to patch    | A CVE affects a service the engineer owns                                                               | Patch now, Queue the patch, Open Team              |
 
 The world event draws only a hire request or a rewrite proposal, and only when its trigger holds:
 15 of every 100 draws go to a teammate, and a draw whose trigger does not hold sends nothing. A
-block, a slump, and a CVE proposal come from the Step, not the event tick. The incident follow-up Mail carries File postmortem
+block, a slump, and a CVE proposal come from the Step, not the event tick. The market stall also
+skips the event tick: the Company checks for it once a calendar hour. It names the weak Features, worst
+first, sends one Mail per Era, and resolves when the market covers the raise. The incident follow-up Mail carries File postmortem
 and File and research the action item.
 
 ### Blocked
@@ -280,8 +283,8 @@ about the ticket, its deadline, and the choice:
 - **Queue the patch** leaves it behind the product. The deadline runs either way.
 - **Open Team** shows the backlog it sits on.
 
-With [R&D roadmap](/research/rnd-roadmap) and the autopilot on, the autopilot answers Patch now for
-every ticket the player has not answered. A ticket the player queued stays where they put it.
+With [R&D roadmap](/research/rnd-roadmap), the Company answers Patch now for every ticket the player
+has not answered. A ticket the player queued stays where they put it.
 
 The Security advisory is a separate Mail from a separate sender. One tells the player what is
 exposed, and the other tells them who fixes it. The proposal thread closes when the ticket leaves the

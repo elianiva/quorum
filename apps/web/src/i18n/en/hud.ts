@@ -10,6 +10,7 @@ export const hud = {
   left: (p0: string | number | null) => `${p0}% left`,
   availabilityThisWeekAgainstTheError: (p0: string | number | null, p1: string | number | null) =>
     `Availability this week against ${p0}. The error budget: ${p1}.`,
+  marketOf: (p0: string | number | null) => `Market: ${p0} users`,
   roundAtUsers: (p0: string | number | null, p1: string | number | null) =>
     `${p0} round at ${p1} users`,
   menuEsc: 'Menu (Esc)',

@@ -48,9 +48,6 @@ describe('Design change labels', () => {
     expect(changeIn(copyIn('fr'), lever)).toBe(
       `Levier ${copyIn('fr').catalog.kinds.search.label} augmenté`,
     )
-    expect(changeIn(copyIn('es'), english.policyCleared(english.policies.hire))).toBe(
-      'Desactivaste la política contratación',
-    )
     expect(
       changeIn(copyIn('es'), english.topology(copyIn('en').inspectorDatabase.singlePrimary)),
     ).toBe('Topología: Primario único')

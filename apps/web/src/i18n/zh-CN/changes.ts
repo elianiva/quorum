@@ -3,10 +3,7 @@ import type { Messages } from '../messages.ts'
 export const changes: Messages['changes'] = {
   leverRaised: (lever) => `已调高${lever}杠杆`,
   leverLowered: (lever) => `已调低${lever}杠杆`,
-  policySet: (policy) => `已设置${policy}策略`,
-  policyCleared: (policy) => `已取消${policy}策略`,
   topology: (topology) => `拓扑：${topology}`,
-  policies: { research: '研究', hire: '招聘', upgrade: '升级' },
   spamFilterOn: '垃圾邮件过滤已开启',
   spamFilterOff: '垃圾邮件过滤已关闭',
   toggles: {

@@ -79,7 +79,7 @@ import {
   staffed,
   topologyOfGroup,
 } from './lookups.ts'
-import { awaitingFeatures, liveFeatures, rolloutOf } from './features.ts'
+import { liveFeatures, rolloutOf, shippingFeatures } from './features.ts'
 import { budgetVelocity } from './slo.ts'
 import {
   CORE_TEAM,
@@ -590,7 +590,7 @@ export const nextBadDeployChance = (
 ): number => {
   const base = badDeployChance(game, tuning, service)
   if (base <= 0) return 0
-  const batch = awaitingFeatures(game).filter((id) => serviceOfFeature(game, id).id === service.id)
+  const batch = shippingFeatures(game).filter((id) => serviceOfFeature(game, id).id === service.id)
   const rush = batch.reduce((sum, id) => sum + RUSH_BUG_CHANCE * (game.rushedFeatures[id] ?? 0), 0)
   return Math.min(1, base + rush)
 }

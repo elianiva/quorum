@@ -20,6 +20,8 @@ export const serviceName = (t: Messages, service: Service): string => serviceNam
 
 export const workItemName = (t: Messages, item: WorkItem): string => {
   if (item.kind === 'feature') return t.catalog.features[item.ref as FeatureId]?.name ?? item.ref
+  if (item.kind === 'iterate')
+    return t.team.iterationOf(t.catalog.features[item.ref as FeatureId]?.name ?? item.ref)
   if (item.kind === 'task') {
     const name = t.catalog.tasks[item.ref as TaskId]?.name ?? item.ref
     return item.ref === 'runbook' && item.target

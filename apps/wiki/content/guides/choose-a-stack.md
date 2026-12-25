@@ -81,7 +81,7 @@ The migration moves the Service's App Servers to the new Stack in four steps: 5%
 
 1. Wait until the card shows **Ready**. The Team has built the step.
 2. Click **Shift to …%**. The game moves that share of App Servers to the new Stack. They restart
-   cold. With **Autopilot** on, the game shifts each ready step for you.
+   cold. The migration waits at each step until you shift it.
 3. Watch the **Bugs** badge on the card. Requests on the new Stack fail a small share of the time
    until the **Fix migration bugs** task ships. The game queues that task for you.
 4. Check Apdex and the error share on the HUD after each step.

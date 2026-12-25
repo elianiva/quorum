@@ -14,7 +14,7 @@ const NODES = ['n1', 'n2'] as const
 type Name = (typeof NODES)[number]
 
 const setup = (seed: number): Game => {
-  const base = Work.setAutopilot(preseedGame(seed), false)
+  const base = preseedGame(seed)
   const server = base.nodes.find((entry) => entry.type === 'server')!
   return {
     ...base,

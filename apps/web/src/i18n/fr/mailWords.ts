@@ -124,6 +124,7 @@ export const mailWords: Messages['mailWords'] = {
   closings: {
     exploited:
       'Exploité. Le ticket a expiré, tout comme les utilisateurs qui vous ont fait confiance.',
+    marketCovers: 'Le marché couvre maintenant la levée.',
     patched: "Patché avant la date limite. Il ne s'est rien passé, c'est là le point.",
     growing: (region) => `${region} est de nouveau en croissance.`,
     unstalled: (study) => `${study} ne bloque plus la file.`,

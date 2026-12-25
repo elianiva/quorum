@@ -232,6 +232,5 @@ export const toasts: Messages['toasts'] = {
     deployedBad: (features) => `已部署${features}，但带有缺陷。应用服务器正在崩溃。`,
     deployed: (features) => `已部署${features}。`,
     researched: (name) => `${name}已研究完成。`,
-    migrationShifted: (share) => `${share} 已迁移至新技术栈。`,
   },
 }

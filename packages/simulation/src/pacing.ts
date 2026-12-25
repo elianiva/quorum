@@ -66,6 +66,8 @@ import {
   type ResearchTrack,
   type RuntimeId,
   type Tuning,
+  FEATURE_IDS,
+  type FeatureId,
 } from './catalog.ts'
 import { newGame } from './company.ts'
 import { FOUNDING_LANGUAGE, foundCompany, ventureOf } from './founding.ts'
@@ -83,7 +85,8 @@ import {
 } from './lookups.ts'
 import { partsUnlocked } from './parts.ts'
 import { CACHE_HIT_LOW } from './rule-kit.ts'
-import { isBuilt, mixOf } from './features.ts'
+import { isBuilt, liveFeatures, mixOf, readingOf } from './features.ts'
+import { isReady, shiftMigration } from './migration.ts'
 import { churnOf, type ChurnRow } from './churn.ts'
 import { currentStudy, studyCount, studyOf } from './study-machine.ts'
 import { payable, shapeHolds } from './studies.ts'
@@ -131,7 +134,10 @@ import {
   setTeamKind,
   setResearchTeam,
   changeStack,
+  featureRefusal,
   hire,
+  iterateFeature,
+  iterateHoursOf,
   moveItem,
   queueReshard,
   prioritizeItem,
@@ -1202,6 +1208,39 @@ const sampleAll = (game: Game, ledger: Ledger): Game => {
   return grown.cash >= ledger.burn * RESERVE_SECONDS * TAP_RESERVE ? grown : next
 }
 
+const REFACTOR_DEBT = 0.3
+/* An Idle bot is away for hours, so it lines up more work than an attentive one. */
+const IDLE_BACKLOG = 40
+
+/** How much a Feature that works as expected adds to users, per Dev Hour of an iteration. */
+const iterationWorth = (game: Game, id: FeatureId): number => {
+  const { market, growth, churn } = FEATURES[id]
+  return ((market * growth) / churn - 1) / iterateHoursOf(game, id)
+}
+
+/** Fills the backlog: weak Features to iterate first, then the next open Feature, then debt. */
+const planWork = (game: Game, tuning: Tuning, strategy: Strategy): Game => {
+  let next = game
+  for (const service of next.services)
+    if (isReady(service.migration)) next = tried(next, shiftMigration(next, service.id))
+  const depth = strategy === 'idle' ? IDLE_BACKLOG : next.teams.length + 1
+  const weak = liveFeatures(next)
+    .filter((id) => ['flat', 'loses'].includes(readingOf(next, id, tuning) ?? ''))
+    .toSorted((a, b) => iterationWorth(next, b) - iterationWorth(next, a))
+  for (const id of weak) {
+    if (next.backlog.filter((item) => item.kind === 'iterate').length >= next.teams.length) break
+    const queued = tried(next, iterateFeature(next, id))
+    const item = queued.backlog.find((entry) => entry.kind === 'iterate' && entry.ref === id)
+    if (queued !== next && item) next = tried(queued, prioritizeItem(queued, item.id))
+  }
+  while (next.backlog.length < depth) {
+    const open = FEATURE_IDS.find((id) => featureRefusal(next, id) === null)
+    if (!open) break
+    next = tried(next, queueFeature(next, open))
+  }
+  return serviceOf(next).debt >= REFACTOR_DEBT ? tried(next, queueTask(next, 'refactor')) : next
+}
+
 const look = (game: Game, tuning: Tuning, strategy: Strategy, boost = false): Game => {
   let next = game.pending > 0 ? collect(game) : game
 
@@ -1325,6 +1364,8 @@ const look = (game: Game, tuning: Tuning, strategy: Strategy, boost = false): Ga
       server.workers < fittingWorkers(server)
     )
       next = tried(next, setWorkers(next, server.id, fittingWorkers(server)))
+
+  next = planWork(next, tuning, strategy)
 
   for (const item of next.backlog)
     if (

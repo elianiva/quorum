@@ -261,7 +261,7 @@ describe('the Companies page', () => {
     expect(opened.route).toEqual(AppRoute.Company())
     expect(savesOf(opened.saves).lastPlayed).toBe('c-one')
     expect(opened.board.game.seed).toBe(game.seed)
-    expect(opened.board.disclosure.revealed).toEqual(['undo'])
+    expect(opened.board.disclosure.revealed).toEqual(['undo', 'team'])
   })
 
   test('deleting the current Company drops its file and leaves no Company open', () => {

@@ -4,7 +4,7 @@ summary: Where Dev Hours come from, why a bigger team is not a faster team, and 
 section: explanation
 order: 8
 era: 1
-aliases: team, dev hours, dh, velocity, engineers, hiring, layoff, morale, team offsite, training, learn a language, rewrite, coordination, team size, brooks's law, tech debt, policy, deploys, backlog, migration, platform team, autopilot
+aliases: team, dev hours, dh, velocity, engineers, hiring, layoff, morale, team offsite, training, learn a language, rewrite, coordination, team size, brooks's law, tech debt, policy, deploys, backlog, migration, platform team, iterate
 gdd: /design/08-team-and-velocity
 ---
 
@@ -129,8 +129,8 @@ Amazon keeps a team below ten people, and the Scrum Guide calls ten the usual ce
 Work waits in a backlog in priority order, and each team builds the first item that no team ahead of
 it has taken. A team with no engineers takes nothing. Spare Dev Hours go to a pool, which can rush
 any item. A rushed item finishes now, but the hurry adds tech debt to its Service, and from Pre-seed
-a rushed Feature makes its deploy likelier to ship a bug. With the autopilot
-on, an idle team picks the next Feature it can build, and it queues a Refactor when debt gets high.
+a rushed Feature makes its deploy likelier to ship a bug. Nobody fills the
+backlog for you, so a team that runs out of items sits idle until you choose its next one.
 
 A finished Feature does not reach users at once. It waits for the next deploy:
 
@@ -145,6 +145,16 @@ bad deploy. A Platform team halves the deploy time again.
 When a Feature ships, its card's effects apply to every user, and so does its load. Some Features
 also ship hidden costs, such as a new query with no index, and [Code review](/research/code-review)
 shows these costs before the Feature ships. The [Team](/team#features) reference lists every Feature.
+
+## When a Feature misses
+
+A Garage Feature always works. From Pre-seed, a third of Features win, a third do almost nothing, and
+a third cost you users, though all of them bring their full load. Real product teams see about the
+same split. Five calendar days after a Feature ships, its card says which one you got.
+
+You can **Iterate** on a miss for half the Feature's Dev Hours. The iteration rolls a new result, and
+the next deploy keeps the better of the two. That makes a bad roll a cost instead of a dead end, but
+the same hours could build something new, and an iteration can miss as well.
 
 ## Bad deploys and blast radius
 

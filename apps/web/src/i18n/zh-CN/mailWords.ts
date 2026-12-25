@@ -122,6 +122,7 @@ export const mailWords: Messages['mailWords'] = {
   },
   closings: {
     exploited: '漏洞被利用了。工单过期，信任你的用户也跟着没了。',
+    marketCovers: '市场规模已满足融资要求。',
     patched: '在截止日期前完成了修补。什么事都没发生，这正是修补的意义。',
     growing: (region) => `${region}的用户又在增长了。`,
     unstalled: (study) => `${study}不再卡住队列了。`,

@@ -1,10 +1,7 @@
 export const changes = {
   leverRaised: (lever: string) => `Raised the ${lever} lever`,
   leverLowered: (lever: string) => `Lowered the ${lever} lever`,
-  policySet: (policy: string) => `Set the ${policy} policy`,
-  policyCleared: (policy: string) => `Cleared the ${policy} policy`,
   topology: (topology: string) => `Topology: ${topology}`,
-  policies: { research: 'research', hire: 'hire', upgrade: 'upgrade' },
   spamFilterOn: 'Spam filter on',
   spamFilterOff: 'Spam filter off',
   toggles: {

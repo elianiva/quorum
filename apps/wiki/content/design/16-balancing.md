@@ -327,14 +327,15 @@ Growth and shipping set the length of the first two Eras. At `g` × 1 with the f
 takes 12 sim minutes to go from 150 to 1,000 users and Pre-seed 21 more to 5,000. The Garage and
 Pre-seed open only part of their market until their Features ship
 ([Early growth comes from shipping](/design/10-progression#early-growth-comes-from-shipping)), so
-the Balanced bot reaches Seed at about 38 sim minutes on PHP and later on a slow-shipping language.
+the Balanced bot reaches Seed at about 42 sim minutes on PHP and later on a slow-shipping language.
 At the Company pace, where `g` is doubled, the same growth takes half as long.
 
 ## Pacing model
 
 The pacing model is a set of scripted players that run against the real simulation in tests, so a
-balance change shows up as a test failure rather than in a playtest report. Every bot leaves the
-Team's autopilot on, and every bot but Greedy hires while payroll, the new hire included, stays under
+balance change shows up as a test failure rather than in a playtest report. Every bot
+iterates the Features that read Flat or Loses, builds the rest in catalog order, and refactors at 30%
+debt. Every bot but Greedy hires while payroll, the new hire included, stays under
 35% of revenue, in four teams of ten until Series B and of forty after. Every bot but Greedy also
 adds a Worker when one at its size limit stays busy and the Database has connections to spare, and
 from Seed shrinks any Node but a Database whose peak load stays under 30%. Every bot but Greedy and
@@ -342,7 +343,7 @@ Stubborn queues Graceful shutdown when its runtime takes seconds to start.
 
 | Bot      | Strategy                                                                                                                                                | Design limit                                       | Check                                                                                                                           |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Balanced | Relieves the bottleneck Node, researches by a fixed priority list, builds each Era's content                                                            | Inside the targets                                 | Seeds 1–5: Seed at 37–41 sim minutes, Pre-seed within 20 min, positive Garage and Pre-seed margins, Series B within 135 minutes |
+| Balanced | Relieves the bottleneck Node, researches by a fixed priority list, builds each Era's content                                                            | Inside the targets                                 | Seeds 1–5: Seed at 39–45 sim minutes, Pre-seed within 20 min, positive Garage and Pre-seed margins, Series B within 135 minutes |
 | Greedy   | Bigger boxes and the cheapest research; never hires                                                                                                     | Not beat a target by more than 40%                 | Seeds 1–3: Seed no faster than 27 minutes                                                                                       |
 | Stubborn | Never changes the starting Stack                                                                                                                        | Reach IPO within 1.6× the target time              | Seeds 1–3: Seed within 1.6× Balanced on the same seed                                                                           |
 | Polyglot | Migrates to every language it researches, sets up a Search Service in the latest one, carves `search` into it, and moves it to Go once Go is researched | Not beat Balanced by more than 30%                 | Seeds 1–3: Seed no faster than 0.7× Balanced                                                                                    |
@@ -407,17 +408,17 @@ dollar, and 3× to 6× with a database at 100 ms. A single Node.js process with 
 \text{legacy} = \operatorname{floor}\left(\sqrt{\text{payout} / \$1{,}000{,}000}\right)
 ```
 
-| Company | Expected payout | Legacy | Cumulative | Shop progress (1,540 ★)        |
-| ------- | --------------- | ------ | ---------- | ------------------------------ |
-| 1       | $500 million    | 22     | 22         | 1%                             |
-| 2       | $1.5 billion    | 38     | 60         | 4%                             |
-| 3       | $5 billion      | 70     | 130        | 8%                             |
-| 5       | $20 billion     | 141    | 371        | 24%                            |
-| 8       | $50 billion     | 223    | 967        | 63%                            |
-| 9       | $80 billion     | 282    | 1,249      | 81%                            |
-| 12      | $200 billion    | 447    | 2,442      | the whole shop, and half again |
+| Company | Expected payout | Legacy | Cumulative | Shop progress (1,394 ★)       |
+| ------- | --------------- | ------ | ---------- | ----------------------------- |
+| 1       | $500 million    | 22     | 22         | 2%                            |
+| 2       | $1.5 billion    | 38     | 60         | 4%                            |
+| 3       | $5 billion      | 70     | 130        | 9%                            |
+| 5       | $20 billion     | 141    | 371        | 27%                           |
+| 8       | $50 billion     | 223    | 967        | 69%                           |
+| 9       | $80 billion     | 282    | 1,249      | 90%                           |
+| 12      | $200 billion    | 447    | 2,442      | the whole shop, and 75% again |
 
-The eleven perks of [the Legacy shop](/design/13-prestige#the-legacy-shop) cost 1,540 ★ in all. The
+The ten perks of [the Legacy shop](/design/13-prestige#the-legacy-shop) cost 1,394 ★ in all. The
 cumulative column follows payouts of $500 million, $1.5, $5, $10, $20, $30, $40, $50, $80, $120,
 $160, and $200 billion for companies 1 to 12, so the shop is complete around the tenth company.
 
@@ -468,8 +469,8 @@ than per tuning:
 - `pacing.test.ts` plays the Balanced bot against the real Simulation on seeds 1–5; it runs under
   `FULL_TESTS=1`, which CI does not set. The runs to Series B and the founding-language check also
   need `SLOW_TESTS=1`.
-- The founding-language check founds a B2B SaaS Company in each language on seeds 1 and 2. Each one
-  reaches Seed within 1.3× of PHP's time, and Rust, Zig, and Java reach it at least 10% later than
+- The founding-language check founds a B2B SaaS Company in each language on seeds 1–16 and takes the
+  median, because outcomes roll. Each one reaches Seed within 1.3× of PHP's time, and Rust, Zig, and Java reach it at least 10% later than
   PHP, so velocity decides the early game.
 - `breadth.test.ts` asserts determinism, finite numbers and save round trips across the whole
   catalog; it also runs under `FULL_TESTS=1`.

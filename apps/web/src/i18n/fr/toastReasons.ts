@@ -214,8 +214,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   thatRegionIsOpen: 'Cette région est ouverte.',
   thatSaveCouldNotBeRead: 'Cette sauvegarde n’a pas pu être lue.',
   thatThresholdIsNotOnOffer: 'Ce seuil n’est pas proposé.',
-  theAutopilotPerkHasNotReachedThat:
-    'L’avantage Pilote automatique n’atteint pas encore cette politique.',
   theDevHoursPoolIsEmpty: 'La réserve d’heures de développement est vide.',
   theIPOCannotBeDeclined: 'L’introduction en bourse ne peut être refusée.',
   theBackdoorIsAlreadyIn: 'La porte dérobée est déjà en place.',
@@ -385,6 +383,7 @@ export const reasons: Messages['toasts']['reasons'] = {
   deployRollingBack: 'Ce déploiement est déjà en cours d’annulation.',
   featureLive: '{a} est en ligne.',
   waitsForDeploy: '{a} attend le prochain déploiement.',
+  noOutcome: '{a} n’a aucun résultat à améliorer.',
   onTheBacklog: '{a} est dans le backlog.',
   needsEuRegion: '{a} nécessite une région UE ouverte.',
   needsQueue: '{a} nécessite une file d’attente pour l’envoi.',

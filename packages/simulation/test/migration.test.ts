@@ -18,7 +18,6 @@ const fromIdle = (): Game => {
     ...preseedGame(1),
     researched: [...preseedGame(1).researched, 'lang-go'],
     cash: 1e9,
-    autopilot: false,
     cves: [],
     engineers: [{ ...NEW_ENGINEER, id: 'e1', team: 'core', language: 'php', hiredAt: 0 }],
   }

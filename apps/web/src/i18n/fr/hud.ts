@@ -12,6 +12,7 @@ export const hud: Messages['hud'] = {
   left: (p0) => `${p0}% restant`,
   availabilityThisWeekAgainstTheError: (p0, p1) =>
     `Disponibilité cette semaine contre ${p0}. Le bilan d’erreurs : ${p1}.`,
+  marketOf: (p0) => `Marché : ${p0} utilisateurs`,
   roundAtUsers: (p0, p1) => `Levée ${p0} à ${p1} utilisateurs`,
   menuEsc: 'Menu (Échap)',
   calendarOneSecondIsOneMinute: 'Calendrier : une seconde équivaut à une minute du jeu',

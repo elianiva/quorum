@@ -6,6 +6,7 @@ import {
   TEAM_INTRO,
   EVENTS,
   HIRE,
+  MARKET,
   POSTMORTEM,
   REQUESTS,
   REWRITES,
@@ -51,6 +52,7 @@ const letters: Readonly<Record<string, ReadonlyArray<Letter>>> = {
   churn: CHURN_LETTERS as unknown as ReadonlyArray<Letter>,
   postmortem: POSTMORTEM as unknown as ReadonlyArray<Letter>,
   stall: STALL as unknown as ReadonlyArray<Letter>,
+  market: MARKET as unknown as ReadonlyArray<Letter>,
   easy: EASY_MODE as unknown as ReadonlyArray<Letter>,
   teamIntro: TEAM_INTRO as unknown as ReadonlyArray<Letter>,
 }

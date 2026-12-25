@@ -257,6 +257,5 @@ export const toasts: Messages['toasts'] = {
       `Se desplegó ${features} con un bug. Los servidores de aplicaciones se están cayendo.`,
     deployed: (features: Value) => `Se desplegó ${features}.`,
     researched: (name: Value) => `Investigación completada: ${name}.`,
-    migrationShifted: (share: Value) => `${share} se movió al nuevo stack.`,
   },
 }

@@ -10,7 +10,6 @@ import { PRE_IPO_STAGE } from '../src/ipo.ts'
 import { eraOf } from '../src/lookups.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
-import { setAutopilot } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
 import { roller } from './sandbox-kit.ts'
 
@@ -22,7 +21,7 @@ const observe = (game: Game): Record<string, unknown> => ({
 })
 
 const play = (seed: number, disagreements: Map<string, number>) => {
-  let game: Game = { ...setAutopilot(preseedGame(seed), false), cash: 1e12 }
+  let game: Game = { ...preseedGame(seed), cash: 1e12 }
   const lines: Array<TraceLine> = [{ state: observe(game) }]
   const roll = roller(seed)
   for (let at = 0; at < 80 && game.stage < PRE_IPO_STAGE; at++) {

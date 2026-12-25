@@ -22,7 +22,7 @@ const must = (action: Action): Game => {
 
 // A Company with one engineer and a Service whose deployed Pagination left a shape unindexed.
 const setup = (seed: number): Game => {
-  let game = must(Work.hire(Work.setAutopilot(preseedGame(seed), false)))
+  let game = must(Work.hire(preseedGame(seed)))
   game = must(Work.queueFeature(game, 'pagination'))
   for (let t = 0; t < 2_000 && !(game.services[0]!.shapes > 0 && game.engineers.length > 0); t++)
     game = step(game, 1).game

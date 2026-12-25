@@ -123,6 +123,7 @@ export const mailWords: Messages['mailWords'] = {
   closings: {
     exploited:
       '悪用されました。チケットは期限切れになり、あなたを信じたユーザーも期限切れになりました。',
+    marketCovers: '市場が調達に必要な規模に届きました。',
     patched: '期限前にパッチを当てました。何も起きませんでした。それこそが要点です。',
     growing: (region) => `${region}は再び成長しています。`,
     unstalled: (study) => `${study}はもうキューを塞いでいません。`,

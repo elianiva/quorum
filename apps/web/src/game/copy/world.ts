@@ -276,7 +276,18 @@ export const EASY_MODE: Letters = [
 export const TEAM_INTRO: Letters<{ readonly hours: string }> = [
   ({ from, hours }) => ({
     subject: `Your one-person Team`,
-    body: `Hi,\n\nRight now the Team is you: ${hours} Dev Hours of code a day. Every Feature costs Dev Hours, so the backlog fills faster than one person clears it.\n\nAutopilot, in the Board header, picks the next Feature while you are busy elsewhere. A hire adds Dev Hours, but a new engineer ramps up slowly and every extra person adds coordination, so the gain is less than a full person.\n\n${from}`,
+    body: `Hi,\n\nRight now the Team is you: ${hours} Dev Hours of code a day. Every Feature costs Dev Hours, so the backlog fills faster than one person clears it.\n\nA hire adds Dev Hours, but a new engineer ramps up slowly and every extra person adds coordination, so the gain is less than a full person.\n\n${from}`,
+  }),
+]
+
+export const MARKET: Letters<{
+  readonly market: string
+  readonly raise: string
+  readonly features: string
+}> = [
+  ({ from, market, raise, features }) => ({
+    subject: `Our market stops short of the raise`,
+    body: `Hi,\n\nGrowth has stalled. Our market holds ${market} users, and the next raise needs ${raise}. More servers won't change that.\n\nWeak Features hold the market back: ${features}.\n\nOpen Team and iterate on one. The current version stays live, and the next deploy keeps the better of the two.\n\n${from}`,
   }),
 ]
 

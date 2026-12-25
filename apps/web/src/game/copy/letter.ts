@@ -38,7 +38,6 @@ export type EventVars = {
   readonly finished: { readonly item: string }
   readonly deployed: { readonly features: string }
   readonly 'deployed-bad': { readonly features: string }
-  readonly migration: { readonly share: string }
   readonly blocked: { readonly item: string; readonly reason: string }
   readonly unhappy: { readonly pages: string; readonly gap: string }
   readonly 'patch-proposed': {

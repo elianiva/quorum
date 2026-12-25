@@ -16,7 +16,6 @@ export const inspectorVec: Messages['inspectorVec'] = {
   nothingAnswersPromptsThroughItYet:
     'Todavía nada responde prompts a través de él. Enlaza un servidor de aplicaciones.',
   lookups: 'Búsquedas',
-  s: (p0: string | number | null) => `${p0}/s`,
   load: 'Carga',
   ofS: (p0: string | number | null, p1: string | number | null) => `${p0} de ${p1}/s`,
   idle: 'inactivo',

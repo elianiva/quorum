@@ -184,7 +184,6 @@ export const toasts: Messages['toasts'] = {
   rolledBack: '已回滚。这些功能将在下次部署时重新上线。',
   listed: (legacy) => `已上市。+${legacy} 传承。`,
   ipoFailed: 'IPO 未能完成。',
-  noBridge: '目前没有过桥融资方案。',
   bridgeTaken: (grant, share) => `过桥融资：${grant}，换取 ${share}% 的股权。`,
   perkBought: (name) => `已购买 ${name}。`,
   noSaveHere: '沙盒或挑战没有存档。',

@@ -11,7 +11,6 @@ export const inspectorDoc: Messages['inspectorDoc'] = {
   theTeamPanelChargesTheDev:
     '开发工时由团队面板扣除。数据库是这项取舍的另一面：有联表和模式，代价是迁移。',
   inbound: '入站',
-  s: (p0) => `${p0}/秒`,
   load: '负载',
   idle: '空闲',
   joins: '连接',

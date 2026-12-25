@@ -1,10 +1,8 @@
 import { Command, Component, Head, Router, UiSchema } from 'effect/ui'
 import { Html } from 'effect/ui/html'
 import { css } from '@quorum/styled-system/css'
-import { Effect, Option, Schema } from 'effect'
-import { parsePrefs } from '../game/prefs-schema.ts'
+import { Effect, Schema } from 'effect'
 import { play, prepare, setMuted, setVolume } from '../game/sound.ts'
-import { PREFS_KEY, readStored } from '../game/storage.ts'
 import { Locale } from '../i18n/index.ts'
 import { splashWords } from '../i18n/splash/index.ts'
 import { AppRoute } from './routes.ts'
@@ -69,12 +67,9 @@ const PrepareClockIn = Command.make('PrepareClockIn', {}, () =>
    so the clock-in reads them itself. */
 const PlayClockIn = Command.make('PlayClockIn', {}, () =>
   Effect.sync(() => {
-    const stored = readStored(PREFS_KEY)
-    const prefs = stored === null ? Option.none() : parsePrefs(stored)
-    if (Option.isSome(prefs)) {
-      setMuted(prefs.value.muted)
-      setVolume(prefs.value.volume)
-    }
+    const prefs = loadPrefs()
+    setMuted(prefs.muted)
+    setVolume(prefs.volume)
     play('clockin')
     return Component.noop
   }),

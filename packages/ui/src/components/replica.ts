@@ -2,11 +2,10 @@ import { ms } from '../game/format.ts'
 import { DB_ENGINES } from '@quorum/simulation/catalog'
 import { engineOf, primaryOf } from '@quorum/simulation/lookups'
 import { nodeLabel } from '@quorum/simulation/labels'
-import { type ComponentView } from './shared.ts'
+import { connectionsRow, type ComponentView } from './shared.ts'
 
 export const replica: ComponentView = {
   rows: ({ game, node, own, inbound, capacity, latency }) => {
-    const pool = own.connections
     const primary = primaryOf(game, node)
     return [
       inbound,
@@ -23,17 +22,7 @@ export const replica: ComponentView = {
         value: primary ? nodeLabel(game, primary) : 'Link a Database',
         tone: primary ? 'muted' : 'danger',
       },
-      {
-        glyph: 'connections',
-        name: 'Connections',
-        value: pool ? `${Math.round(pool.used)} / ${pool.max}` : '—',
-        tone:
-          pool && pool.used > pool.max
-            ? 'danger'
-            : pool && pool.used > pool.max * 0.8
-              ? 'warn'
-              : 'plain',
-      },
+      connectionsRow(own),
       latency,
       ...(own.lagMs === null ? [] : [{ glyph: 'lag', name: 'Lag', value: ms(own.lagMs) } as const]),
     ]

@@ -86,7 +86,7 @@ const gateway = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Conte
         'rate-limit',
         GATEWAY_LIMITS.map(
           (limit) =>
-            [limit, limit === 0 ? t.inspectorGw.off : t.inspectorGw.s(compact(limit))] as const,
+            [limit, limit === 0 ? t.inspectorGw.off : t.units.perSecond(compact(limit))] as const,
         ),
         node.rateLimit,
         (rateLimit) => Message.RateLimitChosen({ nodeId: node.id, rateLimit }),

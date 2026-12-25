@@ -1,3 +1,4 @@
+import { hhmm } from '@quorum/ui/game/format'
 import { COMPONENTS } from '@quorum/simulation/catalog'
 import { eraOf, insightTotal } from '@quorum/simulation/lookups'
 import type { Ledger } from '@quorum/simulation/ledger'
@@ -101,6 +102,17 @@ export const contextOf = (model: Model, ledger: Ledger): Record<string, unknown>
   selected: model.board.game.nodes.find((node) => node.id === model.board.selected)?.type ?? null,
 })
 
+export const summaryOf = (game: Game, ledger: Ledger) => ({
+  era: game.stage,
+  era_name: eraOf(game).name,
+  users: Math.round(game.users),
+  cash: round(game.cash),
+  revenue: round(ledger.revenue),
+  burn: round(ledger.burn),
+  apdex: round(ledger.apdex, 3),
+  error_share: round(ledger.errorShare, 4),
+})
+
 export const eraReachedOf = (model: Model, ledger: Ledger): Record<string, unknown> => {
   const game = model.board.game
   const file = currentFile(model)
@@ -108,14 +120,7 @@ export const eraReachedOf = (model: Model, ledger: Ledger): Record<string, unkno
   for (const node of game.nodes) counts.set(node.type, (counts.get(node.type) ?? 0) + 1)
   const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]
   return {
-    era: game.stage,
-    era_name: eraOf(game).name,
-    users: Math.round(game.users),
-    cash: round(game.cash),
-    revenue: round(ledger.revenue),
-    burn: round(ledger.burn),
-    apdex: round(ledger.apdex, 3),
-    error_share: round(ledger.errorShare, 4),
+    ...summaryOf(game, ledger),
     sim_seconds: Math.round(game.time),
     real_seconds_since_founded:
       file === null ? null : Math.round((Date.now() - file.createdAt) / 1_000),
@@ -130,9 +135,9 @@ export const eraReachedOf = (model: Model, ledger: Ledger): Record<string, unkno
 }
 
 export const sampleOf = (model: Model, ledger: Ledger): Record<string, unknown> => {
-  const clock = clockOf(model.board.game.time)
+  const time = model.board.game.time
   return {
-    clock: `${clock.day} ${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}`,
+    clock: `${clockOf(time).day} ${hhmm(time)}`,
     stage: model.board.game.stage,
     users: Math.round(model.board.game.users),
     market: Math.round(ledger.market),

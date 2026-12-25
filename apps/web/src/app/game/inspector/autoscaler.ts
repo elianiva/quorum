@@ -19,6 +19,7 @@ import {
   section,
 } from './shared.ts'
 import { copiesOf, hintOf, nextOf, readingOf, signalLabelOf, viewNextOf } from '@/game/scaling.ts'
+import { percent } from '@quorum/ui/game/format'
 
 const field = (name: string, control: Content, note: string | null, h: H<Message>): Content =>
   h.div
@@ -61,7 +62,7 @@ const autoscaler = (game: Game, node: GameNode, ledger: Ledger, h: H<Message>): 
         picker(
           h,
           'scale-target',
-          SCALE_TARGETS.map((target) => [target, `${Math.round(target * 100)}%`] as const),
+          SCALE_TARGETS.map((target) => [target, percent(target)] as const),
           node.target,
           (target) => Message.AutoscalerChosen({ nodeId: node.id, target }),
         ),
@@ -217,7 +218,7 @@ export const autoscalerPanel: Panel = {
           ? '—'
           : t.inspectorAutoscaler.signalTarget(
               signalLabelOf(t, first.signal),
-              `${Math.round(first.target * 100)}%`,
+              percent(first.target),
             ),
         'plain',
       ),

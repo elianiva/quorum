@@ -3,24 +3,10 @@ import type { H } from 'effect/ui/html/Html'
 import { COMPONENTS, type BuildGroup, type ComponentId } from '@quorum/simulation/catalog'
 import { COMPONENT_ICONS } from '@quorum/ui/game/component-icons'
 import { css, cx } from '@quorum/styled-system/css'
-import { GROUP_SHAPES, type GroupShape } from '@quorum/ui/game/icons'
+import { CHIP_PINS, GLYPH_SCALE, GROUP_SHAPES, type GroupShape } from '@quorum/ui/game/icons'
 import { GROUP_TEXT } from '@quorum/ui/game/bits'
 import { icon } from './icon.ts'
 import type { IconNode } from 'lucide'
-
-const SCALE: Record<GroupShape, number> = {
-  hexagon: 0.5,
-  chip: 0.48,
-  disc: 0.52,
-  diamond: 0.42,
-}
-
-const CHIP_PINS = [7.5, 12, 16.5].flatMap((at) => [
-  [0.5, at - 0.9, 3.5, 1.8],
-  [20, at - 0.9, 3.5, 1.8],
-  [at - 0.9, 0.5, 1.8, 3.5],
-  [at - 0.9, 20, 1.8, 3.5],
-])
 
 const shape = <Msg>(kind: GroupShape, h: H<Msg>): ReadonlyArray<View.Content<Msg>> => {
   switch (kind) {
@@ -95,7 +81,7 @@ export const groupBadge = <Msg>(
   colour?: string,
 ): View.Content<Msg> => {
   const kind = GROUP_SHAPES[group]
-  const scale = SCALE[kind]
+  const scale = GLYPH_SCALE[kind]
   const offset = 12 - 12 * scale
   const glyph = colour && !muted ? 'white' : 'var(--on-group)'
   return h.svg

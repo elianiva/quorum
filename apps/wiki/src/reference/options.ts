@@ -40,6 +40,7 @@ import {
   type ResearchId,
 } from '@quorum/simulation/catalog'
 import type { Lang } from '../i18n/lang.ts'
+import { percent } from '@quorum/ui/game/format'
 
 export type OptionControl = Readonly<{
   name: string
@@ -48,7 +49,6 @@ export type OptionControl = Readonly<{
 }>
 
 const list = (values: ReadonlyArray<string | number>): string => values.join(' / ')
-const percent = (share: number): string => `${Math.round(share * 100)}%`
 const clock = (value: number): string =>
   value >= 3_600 ? `${value / 3_600} h` : value >= 60 ? `${value / 60} min` : `${value} s`
 const thousands = (value: number): string => (value >= 1_000 ? `${value / 1_000}k` : String(value))

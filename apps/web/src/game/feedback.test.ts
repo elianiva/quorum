@@ -7,9 +7,7 @@ import { Message } from './message.ts'
 import type { Model } from './model.ts'
 import { initialModel, update } from './update.ts'
 import { AppRoute } from './route.ts'
-
-const send = (model: Model, ...messages: ReadonlyArray<Message>): Model =>
-  messages.reduce((current, message) => update(current, message).model, model)
+import { send } from './test-kit.ts'
 
 const inLab = (): Model => ({
   ...initialModel(),

@@ -4,7 +4,7 @@ import { SAMPLE_RATES } from '@quorum/simulation/catalog'
 import { burnOf } from '@quorum/simulation/lookups'
 import { unsampledOf } from '@quorum/simulation/ledger'
 import type { Game, GameNode } from '@quorum/simulation/state'
-import { money, rate } from '@quorum/ui/game/format'
+import { money, rate, percent } from '@quorum/ui/game/format'
 import { Message } from '@/game/message.ts'
 import { type Content, type Panel, choice, row, section, segmented } from './shared.ts'
 import type { H } from 'effect/ui/html/Html'
@@ -30,7 +30,7 @@ const sampler = (game: Game, node: GameNode, h: H<Message>): Content => {
                   textAlign: 'center',
                 }),
               )
-              .children(`${Math.round(value * 100)}%`),
+              .children(percent(value)),
           ],
           t.inspectorAnalytics.moreSamplesMoreInsightMoreCPU,
         ),
@@ -45,7 +45,7 @@ export const analyticsPanel: Panel = {
     const unsampled = unsampledOf(ledger)
 
     return [
-      row(h, t.inspectorAnalytics.sampling, t.inspectorAnalytics.s(rate(own.inbound)), 'plain'),
+      row(h, t.inspectorAnalytics.sampling, t.units.perSecond(rate(own.inbound)), 'plain'),
       row(
         h,
         t.inspectorAnalytics.kept,
@@ -55,10 +55,10 @@ export const analyticsPanel: Panel = {
       row(
         h,
         t.hud.unclassified,
-        `${Math.round(unsampled.share * 100)}%`,
+        percent(unsampled.share),
         unsampled.share >= 0.01 ? 'warn' : 'plain',
       ),
-      row(h, t.inspectorAnalytics.burn, t.inspectorAnalytics.s(money(burnOf(game, node))), 'plain'),
+      row(h, t.inspectorAnalytics.burn, t.units.perSecond(money(burnOf(game, node))), 'plain'),
     ]
   },
   body: ({ game, node, ledger, h }) => {

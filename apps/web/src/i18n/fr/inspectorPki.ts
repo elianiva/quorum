@@ -14,12 +14,10 @@ export const inspectorPki: Messages['inspectorPki'] = {
   theKeysLiveHereNotIn:
     'Les clés vivent ici, pas dans le code. La recherche Gestion des secrets les garde aussi hors d’une page d’hameçonnage.',
   lifetime: 'Durée de vie',
-  d: (p0) => `${p0} j`,
   expires: 'Expire',
   notIssuedYet: 'pas encore émis',
   expired: 'expiré',
   inD: (p0) => `dans ${p0} j`,
   renewsAt: 'Renouvelé à',
   burn: 'Dépenses',
-  s: (p0) => `${p0}/s`,
 }

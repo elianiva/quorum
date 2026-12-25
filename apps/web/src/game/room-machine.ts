@@ -1,6 +1,6 @@
 import { Machine } from '@typeonce/effect-machine'
 import { Schema } from 'effect'
-import { planState } from './machine.ts'
+import { planState } from '@quorum/simulation/machine'
 
 export const RoomEnd = Schema.Literals(['offline', 'handover', 'expired', 'stale', 'removed'])
 export type RoomEnd = typeof RoomEnd.Type

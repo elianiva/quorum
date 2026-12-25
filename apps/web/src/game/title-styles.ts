@@ -218,8 +218,7 @@ export const STAGE = css({
   '--depth-well': 'var(--glass-edge)',
   '--focus-face': 'var(--key-pressed)',
   '--focus-ink': 'var(--foreground)',
-  '--focus-edge':
-    'var(--key-pressed-edge), 0 0 0 2px var(--lcd), 0 0 16px color-mix(in oklab, var(--lcd) 35%, transparent)',
+  '--focus-edge': `var(--key-pressed-edge), ${RIM}`,
   ...MATERIALS,
   _dark: {
     ...MATERIALS_DARK,
@@ -1532,8 +1531,7 @@ export const PHASE_HEAD = cx(
     '&:is(button):active': { transform: 'translateY(1px)' },
     '&:is(button):focus-visible': {
       outline: 'none',
-      boxShadow:
-        'var(--key-edge), 0 0 0 2px var(--lcd), 0 0 16px color-mix(in oklab, var(--lcd) 35%, transparent)',
+      boxShadow: `var(--key-edge), ${RIM}`,
     },
   }),
 )

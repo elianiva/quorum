@@ -17,7 +17,6 @@ export const inspectorSearch: Messages['inspectorSearch'] = {
   theJVMHeapHoldsCachesWithout:
     'Le tas JVM contient les caches sans priver le cache du système de fichiers.',
   refresh: 'Relire',
-  s: (p0) => `${p0} s`,
   aNewDocumentIsSearchableWithin:
     'Un nouveau document est cherchable en une seconde, au prix de CPU d’indexation.',
   aNewDocumentWaitsUpTo: (p0) =>

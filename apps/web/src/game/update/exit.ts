@@ -194,7 +194,8 @@ export const exitHandlers = (model: Model): MessageCases<UpdateResult, ExitTag> 
 
   BridgeAccepted: () => {
     const bridge = model.board.game.bridge
-    if (bridge._tag !== 'Offered') return withToast(model, say(model).toasts.noBridge, 'warn')
+    if (bridge._tag !== 'Offered')
+      return withToast(model, say(model).toasts.reasons.noBridgeIsOnTheTable, 'warn')
     const took = act(model, 'Accepted the bridge', Runway.acceptBridge(model.board.game))
     if (took.model.board.game === model.board.game) return took
     return withToast(

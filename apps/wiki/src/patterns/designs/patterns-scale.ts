@@ -436,8 +436,6 @@ const layer4 = design({
   ],
 })
 
-const feedLinks = [wire('users', 'server'), wire('server', 'cache'), wire('cache', 'database')]
-
 const fanoutPull = design({
   users: 400,
   stage: 5,
@@ -456,7 +454,7 @@ const fanoutPull = design({
     at('cache', 'cache', 2, 0, [cacheSize]),
     at('database', 'database', 3, 0, [dbSize]),
   ],
-  links: feedLinks,
+  links: cacheLinks,
 })
 
 const fanoutPush = design({
@@ -485,7 +483,7 @@ const fanoutPush = design({
     ]),
     at('database', 'database', 3, 0, [dbSize]),
   ],
-  links: feedLinks,
+  links: cacheLinks,
 })
 
 const materialized = design({

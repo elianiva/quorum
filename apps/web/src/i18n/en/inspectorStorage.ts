@@ -9,7 +9,6 @@ export const inspectorStorage = {
   fullStoragePriceReadsComeBack: 'Full storage price. Reads come back at once.',
   lifecycle: 'Lifecycle',
   off: 'Off',
-  d: (p0: string | number | null) => `${p0} d`,
   ofTheStoreIsOlderThan: (p0: string | number | null, p1: string | number | null) =>
     `${p0}% of the store is older than ${p1} days and moves one class cheaper. A read of an archived object fails.`,
   everyObjectKeepsTheClassAbove: 'Every object keeps the class above, however old it is.',

@@ -14,7 +14,6 @@ export const inspectorLb: Messages['inspectorLb'] = {
   off: 'Désactivé',
   on: 'Sur',
   healthChecks: 'Sondes de disponibilité',
-  s: (p0) => `${p0} s`,
   shallow: 'Superficielles',
   deep: 'Approfondies',
   stickyHolds:

@@ -32,7 +32,6 @@ export const inbox = {
   spam: 'Spam',
   trash: 'Trash',
   esc: 'Esc',
-  closeEsc: 'Close (Esc)',
   labels: 'Labels',
   all: 'All',
   mail: 'Mail',

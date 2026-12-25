@@ -28,7 +28,9 @@ import { PRIVACY_URL, forward, trackInstallPrompt } from '../../platform/analyti
 import { appendLog, LogEntry } from '../../game/playlog.ts'
 import { promptInstall } from '../../platform/pwa.ts'
 import { loadPrefs } from '../../game/prefs-store.ts'
-import { loadFounder, loadPassed, loadSaves, today } from './data.ts'
+import { today } from '../../game/founder-store.ts'
+import { download, pickSaveText } from '../../platform/files.ts'
+import { loadFounder, loadPassed, loadSaves } from './data.ts'
 import { TitleMessage } from './messages.ts'
 import { currentOf, CurrentCompany } from './model.ts'
 
@@ -166,26 +168,6 @@ export const StartCompany = Command.make(
     }),
 )
 
-const pickSaveText = (): Promise<string | null> =>
-  new Promise((resolve) => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.hidden = true
-    input.accept = '.txt,.json,text/plain,application/json'
-    const done = (text: string | null): void => {
-      input.remove()
-      resolve(text)
-    }
-    input.addEventListener('cancel', () => done(null))
-    input.addEventListener('change', () => {
-      const file = input.files?.[0]
-      if (!file) return done(null)
-      void file.text().then(done, () => done(null))
-    })
-    document.body.append(input)
-    input.click()
-  })
-
 const importInto = async (
   index: SaveIndex,
   logo: LogoId,
@@ -291,14 +273,7 @@ export const DownloadSaveFile = Command.make(
       if (held === null)
         return TitleMessage.Noticed({ message: copyIn(locale).toasts.noCompanyToExport })
       const text = encodeText('QSV1:', { format: SAVE_FORMAT, save: held.save.file })
-      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = saveFileName(held.file.name)
-      document.body.append(anchor)
-      anchor.click()
-      anchor.remove()
-      URL.revokeObjectURL(url)
+      download(text, saveFileName(held.file.name))
       return TitleMessage.Synced()
     }),
 )

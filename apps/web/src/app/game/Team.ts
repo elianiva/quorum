@@ -41,13 +41,13 @@ import {
 } from 'lucide'
 import {
   CONTENT_MOOD,
-  KINDS,
   REQUEST_KINDS,
   FEATURES,
   FEATURE_IDS,
   FRAMEWORKS,
   FRAMEWORK_IDS,
   LANGUAGES,
+  LANGUAGE_IDS,
   LAYOFF_MORALE,
   LEVER_KINDS,
   LEVER_OWNER,
@@ -60,10 +60,8 @@ import {
   SERVICE_SETUP_DH,
   TASKS,
   TASK_IDS,
-  type ComponentId,
   type FeatureId,
   type FrameworkId,
-  type IncidentId,
   type LeverKind,
   type RequestKind,
   type ResearchId,
@@ -165,8 +163,8 @@ import {
   capabilityKloc,
   taskRefusal,
 } from '@quorum/simulation/work'
-import { refusalIn, serviceNameIn } from '../../i18n/refusal.ts'
-import { money, sharePercent } from '@quorum/ui/game/format'
+import { refusalIn } from '../../i18n/refusal.ts'
+import { money, sharePercent, percent } from '@quorum/ui/game/format'
 import { STACK_LOGOS, type StackLogoId } from '@quorum/ui/game/icons'
 import { serviceTradeoff } from './Tradeoff.ts'
 import { Message } from '../../game/message.ts'
@@ -175,8 +173,18 @@ import { identityOf } from '../../game/mail.ts'
 import { glowing, shown } from '../../game/reveal.ts'
 import { copy, localized, nodeTitle, type Messages } from '../../i18n/messages.ts'
 import { QUEUE, TeamMessage } from '../../game/team.ts'
+import { packetColor } from '@quorum/ui/game/packets'
 import { badge } from '../ui/badge.ts'
+import {
+  DRAG_BUTTON_LEFT,
+  dragDropTarget,
+  dragGhostStyle,
+  dragIsActive,
+  dragItemId,
+  dropTargetAt,
+} from '../ui/drag.ts'
 import { icon } from '../ui/icon.ts'
+import { ring } from '../ui/ring.ts'
 import {
   EYEBROW,
   FIGURE,
@@ -187,80 +195,13 @@ import {
   WELL,
   WELL_STYLE,
 } from '@quorum/ui/game/bits'
-import { button } from './inspector/shared.ts'
+import { button, stackLogo } from './inspector/shared.ts'
+import { perMinute, serviceName, teamName, workItemName } from './names.ts'
 import { shell } from './shell.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
 type Child = View.Input<Message>
-
-/* The progress ring `@quorum/ui/game/bits` drew, hand-written for Effect UI. */
-const ring = (h: H<Message>, share: number, className: string): Content => {
-  const radius = 6
-  const length = 2 * Math.PI * radius
-  return h.svg
-    .attr('aria-hidden', 'true')
-    .class(className)
-    .attr('xmlns', 'http://www.w3.org/2000/svg')
-    .attr('viewBox', '0 0 16 16')
-    .attr('fill', 'none')
-    .children(
-      h.circle
-        .attr('cx', '8')
-        .attr('cy', '8')
-        .attr('r', String(radius))
-        .attr('stroke', 'currentColor')
-        .attr('stroke-width', '2')
-        .attr('opacity', '0.2')
-        .children(),
-      h.circle
-        .attr('cx', '8')
-        .attr('cy', '8')
-        .attr('r', String(radius))
-        .attr('stroke', 'currentColor')
-        .attr('stroke-width', '2')
-        .attr('stroke-linecap', 'round')
-        .attr('stroke-dasharray', `${length}`)
-        .attr('stroke-dashoffset', `${length * (1 - Math.max(0, Math.min(1, share)))}`)
-        .attr('transform', 'rotate(-90 8 8)')
-        .class(
-          css({
-            transitionProperty: 'stroke-dashoffset',
-            transitionDuration: 'normal',
-            transitionTimingFunction: 'out',
-          }),
-        )
-        .children(),
-    )
-}
-
-/* The stack logo `@quorum/ui/game/bits` drew, hand-written for Effect UI. */
-const stackLogo = (h: H<Message>, id: StackLogoId, className: string): Content => {
-  const logo = STACK_LOGOS[id]
-  return h.svg
-    .attr('aria-hidden', 'true')
-    .attr('xmlns', 'http://www.w3.org/2000/svg')
-    .attr('viewBox', '0 0 24 24')
-    .class(
-      cx(
-        css({
-          flexShrink: '0',
-        }),
-        logo.color
-          ? ''
-          : css({
-              color: 'foreground',
-            }),
-        className,
-      ),
-    )
-    .children(
-      h.path
-        .attr('d', logo.path)
-        .attr('fill', logo.color ?? 'currentColor')
-        .children(),
-    )
-}
 
 /* The team's drag-and-drop state and messages. */
 type DragModel = Model['board']['team']['drag']
@@ -268,69 +209,6 @@ type DragMessage = Parameters<typeof TeamMessage.DragChanged>[0]['message']
 
 const dragChanged = (message: DragMessage): Message =>
   Message.TeamChanged({ message: TeamMessage.DragChanged({ message }) })
-
-const dragIsActive = (drag: DragModel): boolean =>
-  drag.dragState._tag === 'Dragging' || drag.dragState._tag === 'KeyboardDragging'
-
-const dragItemId = (drag: DragModel): Option.Option<string> => {
-  const state = drag.dragState
-  switch (state._tag) {
-    case 'Pending':
-    case 'Dragging':
-    case 'KeyboardDragging':
-      return Option.some(state.itemId)
-    default:
-      return Option.none()
-  }
-}
-
-const dragDropTarget = (
-  drag: DragModel,
-): Option.Option<Readonly<{ containerId: string; index: number }>> => {
-  const state = drag.dragState
-  switch (state._tag) {
-    case 'Dragging':
-      return state.maybeDropTarget
-    case 'KeyboardDragging':
-      return Option.some({ containerId: state.targetContainerId, index: state.targetIndex })
-    default:
-      return Option.none()
-  }
-}
-
-const dragGhostStyle = (drag: DragModel): Option.Option<Readonly<Record<string, string>>> => {
-  const state = drag.dragState
-  return state._tag === 'Dragging'
-    ? Option.some({
-        position: 'fixed',
-        top: '0',
-        left: '0',
-        transform: `translate3d(${state.current.clientX}px, ${state.current.clientY}px, 0)`,
-        'pointer-events': 'none',
-        'z-index': '9999',
-      })
-    : Option.none()
-}
-
-const DRAG_BUTTON_LEFT = 0
-
-const dropTargetAt = (
-  clientX: number,
-  clientY: number,
-): Option.Option<Readonly<{ containerId: string; index: number }>> => {
-  const container = document
-    .elementsFromPoint(clientX, clientY)
-    .find((element) => element.hasAttribute('data-droppable-id'))
-  if (container === undefined) return Option.none()
-  const containerId = container.getAttribute('data-droppable-id')
-  if (!containerId) return Option.none()
-  const sortable = [...container.querySelectorAll('[data-sortable-id]')]
-  const found = sortable.findIndex((item) => {
-    const rect = item.getBoundingClientRect()
-    return clientY < rect.top + rect.height / 2
-  })
-  return Option.some({ containerId, index: found === -1 ? sortable.length : found })
-}
 
 /* The pointer and keyboard wiring for the sortable team list. */
 const attachDrag = (host: HTMLElement, offer: (message: DragMessage) => void): (() => void) => {
@@ -558,54 +436,8 @@ const amount = (value: number): string =>
   value < 10 ? value.toFixed(1) : String(Math.floor(value))
 const dh = (t: Messages, value: number): string => t.units.devHours(amount(value))
 
-const perMinute = (rate: number): string => {
-  const value = rate * 60
-  return value < 10 ? value.toFixed(1) : String(Math.round(value))
-}
-
 const wait = (t: Messages, seconds: number): string =>
   seconds < 90 ? t.units.s(Math.max(0, Math.ceil(seconds))) : t.units.min(Math.ceil(seconds / 60))
-
-export const teamName = (t: Messages, team: Team): string => {
-  if (team.id === 'core' && team.name === 'Core') return t.team.coreTeam
-  const numbered = /^Team (\d+)$/.exec(team.name)
-  return numbered ? t.team.teamN(Number(numbered[1])) : team.name
-}
-
-export const serviceName = (t: Messages, service: Service): string => serviceNameIn(t, service.name)
-
-const workItemName = (t: Messages, item: WorkItem): string => {
-  if (item.kind === 'feature') return t.catalog.features[item.ref as FeatureId]?.name ?? item.ref
-  if (item.kind === 'task') {
-    const name = t.catalog.tasks[item.ref as TaskId]?.name ?? item.ref
-    return item.ref === 'runbook' && item.target
-      ? t.team.runbookItem(
-          name,
-          t.catalog.incidents[item.target as IncidentId]?.name ?? item.target,
-        )
-      : name
-  }
-  if (item.kind === 'patch') {
-    const component = t.catalog.components[item.target as ComponentId]
-    return component ? t.team.patchOf(component.name) : t.team.patchDesign
-  }
-  if (item.kind === 'spike')
-    return t.team.spikeOf(t.catalog.research[item.ref as ResearchId]?.name ?? item.ref)
-  if (item.kind === 'lever')
-    return t.levers.item(
-      t.catalog.pools[item.ref as RequestKind]?.label ?? item.ref,
-      item.step ?? 1,
-    )
-  if (item.kind === 'split') return t.team.splitAService
-  if (item.kind === 'move' && item.ref === 'setup') return t.team.setUpService(item.target ?? '')
-  if (item.kind === 'move')
-    return item.ref === 'auth'
-      ? t.team.moveAuthInHouse
-      : item.ref === 'reshard'
-        ? t.team.reshardDatabase
-        : t.team.changeDatabaseEngine
-  return t.team.migrationStep(item.ref.slice(5))
-}
 
 const planned = (game: Game, id: FeatureId): boolean =>
   isBuilt(game, id) || game.backlog.some((item) => item.ref === id)
@@ -801,6 +633,37 @@ const halo = (share: number, className: string, h: H<Message>): Content => {
     )
 }
 
+const seatLabels = (name: string, note: Child, h: H<Message>): ReadonlyArray<Content> => [
+  h.span
+    .class(
+      css({
+        marginTop: '1',
+        width: '100%',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        fontSize: 'type.12-5',
+        fontWeight: 'medium',
+      }),
+    )
+    .children(name),
+  h.span
+    .class(
+      cx(
+        FIGURE,
+        css({
+          width: '100%',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          fontSize: 'type.10-5',
+          color: 'mutedForeground',
+        }),
+      ),
+    )
+    .children(note),
+]
+
 const seat = (
   key: string,
   face: Child,
@@ -833,38 +696,7 @@ const seat = (
         className,
       ),
     )
-    .children(
-      face,
-      h.span
-        .class(
-          css({
-            marginTop: '1',
-            width: '100%',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            fontSize: 'type.12-5',
-            fontWeight: 'medium',
-          }),
-        )
-        .children(name),
-      h.span
-        .class(
-          cx(
-            FIGURE,
-            css({
-              width: '100%',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              fontSize: 'type.10-5',
-              color: 'mutedForeground',
-            }),
-          ),
-        )
-        .children(note),
-      ...corners,
-    )
+    .children(face, ...seatLabels(name, note, h), ...corners)
 
 const corner = (side: 'left' | 'right', control: Child, h: H<Message>): Content =>
   h.div
@@ -955,12 +787,12 @@ const languageMark = (language: Engineer['language'], h: H<Message>): Content =>
     )
     .children(
       stackLogo(
-        h,
         language,
         css({
           width: '3',
           height: '3',
         }),
+        h,
       ),
     )
 
@@ -992,7 +824,7 @@ const engineerSeat = (game: Game, engineer: Engineer, h: H<Message>): Content =>
       ? t.team.learning(LANGUAGES[training.language].name)
       : ramping
         ? t.team.ramping
-        : t.team.s(money(salaryOf(game, engineer.language))),
+        : t.units.perSecond(money(salaryOf(game, engineer.language))),
     [],
     css({ layerStyle: 'raised', boxShadow: 'raised' }),
     h,
@@ -1177,34 +1009,11 @@ const hireSeat = (game: Game, language: LanguageId, h: H<Message>): Content => {
           ),
           open ? languageMark(language, h) : undefined,
         ),
-      h.span
-        .class(
-          css({
-            marginTop: '1',
-            width: '100%',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            fontSize: 'type.12-5',
-            fontWeight: 'medium',
-          }),
-        )
-        .children(open ? t.team.hire : t.team.locked),
-      h.span
-        .class(
-          cx(
-            FIGURE,
-            css({
-              width: '100%',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              fontSize: 'type.10-5',
-              color: 'mutedForeground',
-            }),
-          ),
-        )
-        .children(open ? money(price) : (t.catalog.eras[1]?.name ?? '')),
+      ...seatLabels(
+        open ? t.team.hire : t.team.locked,
+        open ? money(price) : (t.catalog.eras[1]?.name ?? ''),
+        h,
+      ),
     )
 }
 
@@ -1781,10 +1590,8 @@ const pod = (model: Model, team: Team, index: number, h: H<Message>): Content =>
     )
 }
 
-const sreWork = (game: Game, team: Team, h: H<Message>): Content => {
-  const t = copy(h)
-  const holding = teamBoosting(game, team)
-  return h.div
+const deskRow = (glyph: IconNode, text: string, h: H<Message>): Content =>
+  h.div
     .class(
       css(
         {
@@ -1803,7 +1610,7 @@ const sreWork = (game: Game, team: Team, h: H<Message>): Content => {
     .children(
       icon(
         h,
-        Siren,
+        glyph,
         css({
           width: '3.5',
           height: '3.5',
@@ -1817,131 +1624,44 @@ const sreWork = (game: Game, team: Team, h: H<Message>): Content => {
             color: 'mutedForeground',
           }),
         )
-        .children(
-          holding
-            ? t.team.pagerOff
-            : game.runbooks.length === 0
-              ? t.team.holdsThePager
-              : t.team.holdsThePagerRunbooks(game.runbooks.length),
-        ),
+        .children(text),
     )
+
+const sreWork = (game: Game, team: Team, h: H<Message>): Content => {
+  const t = copy(h)
+  const holding = teamBoosting(game, team)
+  return deskRow(
+    Siren,
+    holding
+      ? t.team.pagerOff
+      : game.runbooks.length === 0
+        ? t.team.holdsThePager
+        : t.team.holdsThePagerRunbooks(game.runbooks.length),
+    h,
+  )
 }
 
 const dataWork = (game: Game, team: Team, h: H<Message>): Content => {
   const t = copy(h)
-  return h.div
-    .class(
-      css(
-        {
-          display: 'flex',
-          alignItems: 'center',
-          gap: '2',
-          paddingInline: '2.5',
-          paddingBlock: '2',
-        },
-        WELL_STYLE,
-        {
-          borderRadius: 'lg',
-        },
-      ),
-    )
-    .children(
-      icon(
-        h,
-        Database,
-        css({
-          width: '3.5',
-          height: '3.5',
-          color: 'mutedForeground',
-        }),
-      ),
-      h.span
-        .class(
-          css({
-            fontSize: 'type.12-5',
-            color: 'mutedForeground',
-          }),
-        )
-        .children(teamBoosting(game, team) ? t.team.dataOff : t.team.runsTheWarehouseReportAndAI),
-    )
+  return deskRow(
+    Database,
+    teamBoosting(game, team) ? t.team.dataOff : t.team.runsTheWarehouseReportAndAI,
+    h,
+  )
 }
 
 const platformWork = (game: Game, team: Team, h: H<Message>): Content => {
   const t = copy(h)
-  return h.div
-    .class(
-      css(
-        {
-          display: 'flex',
-          alignItems: 'center',
-          gap: '2',
-          paddingInline: '2.5',
-          paddingBlock: '2',
-        },
-        WELL_STYLE,
-        {
-          borderRadius: 'lg',
-        },
-      ),
-    )
-    .children(
-      icon(
-        h,
-        Container,
-        css({
-          width: '3.5',
-          height: '3.5',
-          color: 'mutedForeground',
-        }),
-      ),
-      h.span
-        .class(
-          css({
-            fontSize: 'type.12-5',
-            color: 'mutedForeground',
-          }),
-        )
-        .children(teamBoosting(game, team) ? t.team.platformOff : t.team.runsClustersAndDeploys),
-    )
+  return deskRow(
+    Container,
+    teamBoosting(game, team) ? t.team.platformOff : t.team.runsClustersAndDeploys,
+    h,
+  )
 }
 
 const securityWork = (game: Game, team: Team, h: H<Message>): Content => {
   const t = copy(h)
-  return h.div
-    .class(
-      css(
-        {
-          display: 'flex',
-          alignItems: 'center',
-          gap: '2',
-          paddingInline: '2.5',
-          paddingBlock: '2',
-        },
-        WELL_STYLE,
-        {
-          borderRadius: 'lg',
-        },
-      ),
-    )
-    .children(
-      icon(
-        h,
-        Shield,
-        css({
-          width: '3.5',
-          height: '3.5',
-          color: 'mutedForeground',
-        }),
-      ),
-      h.span
-        .class(
-          css({
-            fontSize: 'type.12-5',
-            color: 'mutedForeground',
-          }),
-        )
-        .children(teamBoosting(game, team) ? t.team.securityOff : t.team.securityDesk),
-    )
+  return deskRow(Shield, teamBoosting(game, team) ? t.team.securityOff : t.team.securityDesk, h)
 }
 
 const working = (
@@ -2086,6 +1806,40 @@ const fold = (
       body,
     )
 
+const dashedFold = (
+  key: string,
+  glyph: IconNode,
+  label: string,
+  body: Child,
+  h: H<Message>,
+): Content =>
+  fold(
+    key,
+    css({
+      borderRadius: 'lg',
+      borderWidth: '1px',
+      borderStyle: 'dashed',
+      borderColor: 'color-mix(in oklab, var(--foreground) 18%, transparent)',
+      '& > summary': { paddingInline: '2.5', paddingBlock: '2' },
+    }),
+    [
+      h.span
+        .class(
+          css({
+            display: 'flex',
+            height: '6',
+            alignItems: 'center',
+            gap: '1.5',
+            fontSize: 'type.12',
+            fontWeight: 'medium',
+          }),
+        )
+        .children(icon(h, glyph, css({ width: '3.5', height: '3.5', color: 'primary' })), label),
+    ],
+    body,
+    h,
+  )
+
 const quiet = (text: string, h: H<Message>): Content =>
   h.span
     .class(
@@ -2175,10 +1929,6 @@ type StackChoice = Readonly<{
   onPreview: ((language: LanguageId) => Message) | null
 }>
 
-const ALL_LANGUAGES: ReadonlyArray<LanguageId> = [
-  ...new Set(RUNTIME_IDS.map((id) => RUNTIMES[id].language)),
-]
-
 const brandOf = (id: StackLogoId): string => STACK_LOGOS[id].color ?? 'var(--foreground)'
 
 /* One language as a card in the roster: its logo, its name, and how fast it ships. */
@@ -2256,7 +2006,7 @@ const languageTile = (
       : base
   const clickable = live ? hovered.on('click', () => choice.onLanguage(language)) : hovered
   return clickable.children(
-    stackLogo(h, language, css({ width: '5', height: '5' })),
+    stackLogo(language, css({ width: '5', height: '5' }), h),
     h.span
       .class(
         css({
@@ -2332,7 +2082,7 @@ const stackSelects = (choice: StackChoice, h: H<Message>): Content => {
           }),
         )
         .children(
-          ...ALL_LANGUAGES.toSorted(
+          ...LANGUAGE_IDS.toSorted(
             (left, right) =>
               Number(ready.has(right) || right === choice.language) -
               Number(ready.has(left) || left === choice.language),
@@ -2382,7 +2132,7 @@ const stackSelects = (choice: StackChoice, h: H<Message>): Content => {
             ).children(
               framework === 'none'
                 ? undefined
-                : stackLogo(h, framework, css({ width: '3', height: '3' })),
+                : stackLogo(framework, css({ width: '3', height: '3' }), h),
               t.catalog.frameworks[framework].name,
             )
           }),
@@ -2510,9 +2260,6 @@ const newService = (model: Model, h: H<Message>): Content => {
     )
 }
 
-const kindColor = (kind: RequestKind): string =>
-  `#${KINDS[kind].color.toString(16).padStart(6, '0')}`
-
 const tint = (color: string, percent: number): string =>
   `color-mix(in oklab, ${color} ${percent}%, transparent)`
 
@@ -2523,8 +2270,8 @@ const packet = (h: H<Message>, kind: RequestKind, size = 8): Content =>
     .style({
       width: `${size}px`,
       height: `${size}px`,
-      background: kindColor(kind),
-      boxShadow: `0 0 0 2px ${tint(kindColor(kind), 25)}`,
+      background: packetColor(kind),
+      boxShadow: `0 0 0 2px ${tint(packetColor(kind), 25)}`,
     })
 
 const CARVE_CARD = css({
@@ -2591,7 +2338,7 @@ const targetCard = (model: Model, target: CarveTarget, h: H<Message>): Content =
       ),
     )
     .children(
-      stackLogo(h, target.language, css({ width: '4', height: '4' })),
+      stackLogo(target.language, css({ width: '4', height: '4' }), h),
       h.span
         .class(css({ minWidth: '0', flex: '1', truncate: true, fontWeight: 'medium' }))
         .children(target.label),
@@ -2599,16 +2346,10 @@ const targetCard = (model: Model, target: CarveTarget, h: H<Message>): Content =
 }
 
 /* Every served kind as a slice of one bar, sized by its share of traffic. Chosen slices lift out. */
-const carvingBoard = (
-  model: Model,
-  candidates: ReadonlyArray<RequestKind>,
-  h: H<Message>,
-): Content => {
+type Slice = Readonly<{ kind: RequestKind; share: number; on: boolean; toggle: Message }>
+
+const carvingBoard = (slices: ReadonlyArray<Slice>, h: H<Message>): Content => {
   const t = copy(h)
-  const game = model.board.game
-  const chosen = model.board.team.service.kinds
-  const mix = mixOf(game)
-  const total = candidates.reduce((sum, kind) => sum + (mix[kind] ?? 0), 0) || 1
   return h.div
     .attr('aria-hidden', 'true')
     .class(
@@ -2620,10 +2361,8 @@ const carvingBoard = (
       }),
     )
     .children(
-      ...candidates.map((kind) => {
-        const on = chosen.includes(kind)
+      ...slices.map(({ kind, share, on, toggle }) => {
         const label = t.catalog.kinds[kind].label
-        const share = Math.round(((mix[kind] ?? 0) / total) * 100)
         return h.button
           .key(`slice-${kind}`)
           .attr('type', 'button')
@@ -2631,13 +2370,7 @@ const carvingBoard = (
           .attr('aria-pressed', on ? 'true' : 'false')
           .attr('aria-label', `${label} · ${share}%`)
           .attr('title', `${label} · ${share}%`)
-          .on('click', () =>
-            Message.TeamChanged({
-              message: TeamMessage.ServiceKindsPicked({
-                kinds: on ? chosen.filter((each) => each !== kind) : [...chosen, kind],
-              }),
-            }),
-          )
+          .on('click', () => toggle)
           .class(
             css({
               minWidth: '1.5',
@@ -2660,8 +2393,8 @@ const carvingBoard = (
           .style({
             flexGrow: String(Math.max(share, 1)),
             flexBasis: '0',
-            background: kindColor(kind),
-            boxShadow: on ? `0 4px 10px -2px ${tint(kindColor(kind), 60)}` : 'none',
+            background: packetColor(kind),
+            boxShadow: on ? `0 4px 10px -2px ${tint(packetColor(kind), 60)}` : 'none',
           })
           .children()
       }),
@@ -2669,30 +2402,14 @@ const carvingBoard = (
 }
 
 /* The bar's legend, and the way to pick kinds by name: one toggle per served kind. */
-const kindLegend = (
-  model: Model,
-  candidates: ReadonlyArray<RequestKind>,
-  h: H<Message>,
-): Content => {
+const kindLegend = (game: Game, slices: ReadonlyArray<Slice>, h: H<Message>): Content => {
   const t = copy(h)
-  const game = model.board.game
-  const chosen = model.board.team.service.kinds
-  const mix = mixOf(game)
-  const total = candidates.reduce((sum, kind) => sum + (mix[kind] ?? 0), 0) || 1
-  const toggle = (kind: RequestKind): Content => {
-    const on = chosen.includes(kind)
-    const share = Math.round(((mix[kind] ?? 0) / total) * 100)
+  const legendButton = ({ kind, share, on, toggle }: Slice): Content => {
     return h.button
       .key(`legend-${kind}`)
       .attr('type', 'button')
       .attr('aria-pressed', on ? 'true' : 'false')
-      .on('click', () =>
-        Message.TeamChanged({
-          message: TeamMessage.ServiceKindsPicked({
-            kinds: on ? chosen.filter((each) => each !== kind) : [...chosen, kind],
-          }),
-        }),
-      )
+      .on('click', () => toggle)
       .class(
         css({
           display: 'flex',
@@ -2715,8 +2432,8 @@ const kindLegend = (
       .style(
         on
           ? {
-              background: tint(kindColor(kind), 16),
-              boxShadow: `inset 0 0 0 1px ${tint(kindColor(kind), 45)}`,
+              background: tint(packetColor(kind), 16),
+              boxShadow: `inset 0 0 0 1px ${tint(packetColor(kind), 45)}`,
             }
           : {},
       )
@@ -2731,15 +2448,15 @@ const kindLegend = (
   const groups = game.services
     .map((service) => ({
       service,
-      kinds: candidates.filter((kind) => serviceOfKind(game, kind).id === service.id),
+      own: slices.filter(({ kind }) => serviceOfKind(game, kind).id === service.id),
     }))
-    .filter((group) => group.kinds.length > 0)
+    .filter((group) => group.own.length > 0)
   return h.div
     .attr('role', 'group')
     .attr('aria-label', t.team.carveBoard)
     .class(css({ display: 'flex', flexDirection: 'column', gap: '2' }))
     .children(
-      ...groups.map(({ service, kinds }) =>
+      ...groups.map(({ service, own }) =>
         h.div
           .key(`legend-group-${service.id}`)
           .attr('role', 'group')
@@ -2761,15 +2478,15 @@ const kindLegend = (
               )
               .children(
                 stackLogo(
-                  h,
                   RUNTIMES[stackOf(game, service).runtime].language,
                   css({ width: '3', height: '3' }),
+                  h,
                 ),
                 serviceName(t, service),
               ),
             h.div
               .class(css({ display: 'flex', flexWrap: 'wrap', gap: '1' }))
-              .children(...kinds.map(toggle)),
+              .children(...own.map(legendButton)),
           ),
       ),
     )
@@ -2781,7 +2498,8 @@ const carveOut = (model: Model, h: H<Message>): Content => {
   const draft = model.board.team.service
   const order = (kind: RequestKind) =>
     game.services.findIndex((service) => service.id === serviceOfKind(game, kind).id)
-  const candidates = REQUEST_KINDS.filter((kind) => (mixOf(game)[kind] ?? 0) > 0).toSorted(
+  const mix = mixOf(game)
+  const candidates = REQUEST_KINDS.filter((kind) => (mix[kind] ?? 0) > 0).toSorted(
     (left, right) => order(left) - order(right),
   )
   const request = { kinds: draft.kinds, service: draft.target }
@@ -2789,11 +2507,20 @@ const carveOut = (model: Model, h: H<Message>): Content => {
   const targets = carveTargets(t, game)
   const sources = [...new Set(draft.kinds.map((kind) => serviceOfKind(game, kind)))]
   const from = sources[0] ?? serviceOf(game)
-  const mix = mixOf(game)
   const total = candidates.reduce((sum, kind) => sum + (mix[kind] ?? 0), 0) || 1
-  const share = Math.round(
-    (draft.kinds.reduce((sum, kind) => sum + (mix[kind] ?? 0), 0) / total) * 100,
-  )
+  const percentOf = (kinds: ReadonlyArray<RequestKind>) =>
+    Math.round((kinds.reduce((sum, kind) => sum + (mix[kind] ?? 0), 0) / total) * 100)
+  const share = percentOf(draft.kinds)
+  const slices = candidates.map((kind): Slice => {
+    const on = draft.kinds.includes(kind)
+    const kinds = on ? draft.kinds.filter((each) => each !== kind) : [...draft.kinds, kind]
+    return {
+      kind,
+      share: percentOf([kind]),
+      on,
+      toggle: Message.TeamChanged({ message: TeamMessage.ServiceKindsPicked({ kinds }) }),
+    }
+  })
   const kloc = draft.kinds.reduce((sum, kind) => sum + capabilityKloc(game, kind), 0)
   const caption = css({
     fontSize: 'type.10',
@@ -2821,8 +2548,8 @@ const carveOut = (model: Model, h: H<Message>): Content => {
       }),
     )
     .children(
-      carvingBoard(model, candidates, h),
-      kindLegend(model, candidates, h),
+      carvingBoard(slices, h),
+      kindLegend(game, slices, h),
       h.div
         .class(
           css({
@@ -2839,9 +2566,9 @@ const carveOut = (model: Model, h: H<Message>): Content => {
             .class(cx(CARVE_CARD, css(WELL_STYLE, { borderRadius: 'lg' })))
             .children(
               stackLogo(
-                h,
                 RUNTIMES[stackOf(game, from).runtime].language,
                 css({ width: '4', height: '4' }),
+                h,
               ),
               h.span
                 .class(css({ minWidth: '0', flex: '1', truncate: true, fontWeight: 'medium' }))
@@ -3210,72 +2937,10 @@ const servicesCard = (model: Model, h: H<Message>): Content => {
         )
       }),
       has(game, 'service-carve-out') && !game.sandbox
-        ? fold(
-            'new-service',
-            css({
-              borderRadius: 'lg',
-              borderWidth: '1px',
-              borderStyle: 'dashed',
-              borderColor: 'color-mix(in oklab, var(--foreground) 18%, transparent)',
-              '& > summary': {
-                paddingInline: '2.5',
-                paddingBlock: '2',
-              },
-            }),
-            [
-              h.span
-                .class(
-                  css({
-                    display: 'flex',
-                    height: '6',
-                    alignItems: 'center',
-                    gap: '1.5',
-                    fontSize: 'type.12',
-                    fontWeight: 'medium',
-                  }),
-                )
-                .children(
-                  icon(h, Plus, css({ width: '3.5', height: '3.5', color: 'primary' })),
-                  t.team.newService,
-                ),
-            ],
-            newService(model, h),
-            h,
-          )
+        ? dashedFold('new-service', Plus, t.team.newService, newService(model, h), h)
         : undefined,
       has(game, 'service-carve-out')
-        ? fold(
-            'split',
-            css({
-              borderRadius: 'lg',
-              borderWidth: '1px',
-              borderStyle: 'dashed',
-              borderColor: 'color-mix(in oklab, var(--foreground) 18%, transparent)',
-              '& > summary': {
-                paddingInline: '2.5',
-                paddingBlock: '2',
-              },
-            }),
-            [
-              h.span
-                .class(
-                  css({
-                    display: 'flex',
-                    height: '6',
-                    alignItems: 'center',
-                    gap: '1.5',
-                    fontSize: 'type.12',
-                    fontWeight: 'medium',
-                  }),
-                )
-                .children(
-                  icon(h, Scissors, css({ width: '3.5', height: '3.5', color: 'primary' })),
-                  t.team.splitAService,
-                ),
-            ],
-            carveOut(model, h),
-            h,
-          )
+        ? dashedFold('split', Scissors, t.team.splitAService, carveOut(model, h), h)
         : h.div
             .class(
               css({
@@ -3605,7 +3270,6 @@ const migrationCard = (game: Game, service: Service, h: H<Message>): Child => {
   const step = game.backlog.find(
     (item) => item.kind === 'migration' && (item.service ?? serviceOf(game).id) === service.id,
   )
-  const percent = (share: number) => `${Math.round(share * 100)}%`
   return h.section
     .key(`migration-${service.id}`)
     .class(
@@ -3666,12 +3330,12 @@ const migrationCard = (game: Game, service: Service, h: H<Message>): Child => {
                 )
                 .children(
                   stackLogo(
-                    h,
                     RUNTIMES[migration.fromRuntime].language,
                     css({
                       width: '5',
                       height: '5',
                     }),
+                    h,
                   ),
                 ),
               h.span
@@ -3698,12 +3362,12 @@ const migrationCard = (game: Game, service: Service, h: H<Message>): Child => {
                 }),
               ),
               stackLogo(
-                h,
                 language,
                 css({
                   width: '5',
                   height: '5',
                 }),
+                h,
               ),
               h.span
                 .class(
@@ -4982,6 +4646,55 @@ const board = (model: Model, h: H<Message>): Content => {
     )
 }
 
+const switchPill = (on: boolean, className: string): string =>
+  cx(
+    css({
+      display: 'inline-flex',
+      height: '7',
+      alignItems: 'center',
+      gap: '1.5',
+      borderRadius: 'full',
+      fontSize: 'type.11-5',
+      fontWeight: 'medium',
+    }),
+    'press',
+    className,
+    on
+      ? css({ layerStyle: 'primaryFill', color: 'onPrimaryFill', boxShadow: 'primary' })
+      : css({ color: 'mutedForeground', boxShadow: 'line', _hover: { color: 'foreground' } }),
+  )
+
+const SWITCH_PADDING = css({ paddingRight: '1', paddingLeft: '2.5' })
+
+const switchLabel = (
+  glyph: IconNode,
+  label: string,
+  on: boolean,
+  h: H<Message>,
+): ReadonlyArray<Child> => {
+  const t = copy(h)
+  return [
+    icon(h, glyph, css({ width: '3.5', height: '3.5' })),
+    label,
+    h.span
+      .class(
+        cx(
+          FIGURE,
+          css({
+            borderRadius: 'full',
+            paddingInline: '1.5',
+            paddingBlock: '0.5',
+            fontSize: 'type.10',
+          }),
+          on
+            ? css({ backgroundColor: 'color-mix(in oklab, white 20%, transparent)' })
+            : css({ backgroundColor: 'well' }),
+        ),
+      )
+      .children(on ? t.team.oN : t.team.oFF),
+  ]
+}
+
 const autopilot = (model: Model, h: H<Message>): Content => {
   const t = copy(h)
 
@@ -4992,73 +4705,17 @@ const autopilot = (model: Model, h: H<Message>): Content => {
     .attr('aria-checked', game.autopilot ? 'true' : 'false')
     .on('click', () => Message.AutopilotToggled())
     .class(
-      cx(
+      switchPill(
+        game.autopilot,
         cx(
-          css({
-            display: 'inline-flex',
-            height: '7',
-            alignItems: 'center',
-            gap: '1.5',
-            borderRadius: 'full',
-            paddingRight: '1',
-            paddingLeft: '2.5',
-            fontSize: 'type.11-5',
-            fontWeight: 'medium',
-          }),
-          'press',
+          SWITCH_PADDING,
           'enter-pop',
+          glowing(model, 'autopilot') && 'cue-glow',
+          !shown(model, 'autopilot') && css({ display: 'none' }),
         ),
-        glowing(model, 'autopilot') && 'cue-glow',
-        !shown(model, 'autopilot') &&
-          css({
-            display: 'none',
-          }),
-        game.autopilot
-          ? css({
-              layerStyle: 'primaryFill',
-              color: 'onPrimaryFill',
-              boxShadow: 'primary',
-            })
-          : css({
-              color: 'mutedForeground',
-              boxShadow: 'line',
-              _hover: {
-                color: 'foreground',
-              },
-            }),
       ),
     )
-    .children(
-      icon(
-        h,
-        Bot,
-        css({
-          width: '3.5',
-          height: '3.5',
-        }),
-      ),
-      t.team.autopilot,
-      h.span
-        .class(
-          cx(
-            FIGURE,
-            css({
-              borderRadius: 'full',
-              paddingInline: '1.5',
-              paddingBlock: '0.5',
-              fontSize: 'type.10',
-            }),
-            game.autopilot
-              ? css({
-                  backgroundColor: 'color-mix(in oklab, white 20%, transparent)',
-                })
-              : css({
-                  backgroundColor: 'well',
-                }),
-          ),
-        )
-        .children(game.autopilot ? t.team.oN : t.team.oFF),
-    )
+    .children(...switchLabel(Bot, t.team.autopilot, game.autopilot, h))
 }
 
 const policyCopy = (t: Messages): Readonly<Record<'research' | 'hire' | 'upgrade', string>> => ({
@@ -5080,36 +4737,7 @@ const policies = (model: Model, h: H<Message>): ReadonlyArray<Child> => {
         .attr('role', 'switch')
         .attr('aria-checked', game.policies[policy] ? 'true' : 'false')
         .on('click', () => Message.PolicyToggled({ policy, on: !game.policies[policy] }))
-        .class(
-          cx(
-            cx(
-              css({
-                display: 'inline-flex',
-                height: '7',
-                alignItems: 'center',
-                gap: '1.5',
-                borderRadius: 'full',
-                paddingInline: '2.5',
-                fontSize: 'type.11-5',
-                fontWeight: 'medium',
-              }),
-              'press',
-            ),
-            game.policies[policy]
-              ? css({
-                  layerStyle: 'primaryFill',
-                  color: 'onPrimaryFill',
-                  boxShadow: 'primary',
-                })
-              : css({
-                  color: 'mutedForeground',
-                  boxShadow: 'line',
-                  _hover: {
-                    color: 'foreground',
-                  },
-                }),
-          ),
-        )
+        .class(switchPill(game.policies[policy], css({ paddingInline: '2.5' })))
         .children(policyCopy(t)[policy]),
     )
 }
@@ -5129,68 +4757,8 @@ const chaos = (model: Model, h: H<Message>): Content => {
     .attr('aria-label', target ? t.team.chaosNextHitsLabel(target) : t.team.chaosExperiments)
     .attr('title', target ? t.team.chaosNextHits(target) : t.team.chaosExperiments)
     .on('click', () => Message.ChaosChosen({ chaos: !game.chaos }))
-    .class(
-      cx(
-        cx(
-          css({
-            display: 'inline-flex',
-            height: '7',
-            alignItems: 'center',
-            gap: '1.5',
-            borderRadius: 'full',
-            paddingRight: '1',
-            paddingLeft: '2.5',
-            fontSize: 'type.11-5',
-            fontWeight: 'medium',
-          }),
-          'press',
-        ),
-        game.chaos
-          ? css({
-              layerStyle: 'primaryFill',
-              color: 'onPrimaryFill',
-              boxShadow: 'primary',
-            })
-          : css({
-              color: 'mutedForeground',
-              boxShadow: 'line',
-              _hover: {
-                color: 'foreground',
-              },
-            }),
-      ),
-    )
-    .children(
-      icon(
-        h,
-        FlaskConical,
-        css({
-          width: '3.5',
-          height: '3.5',
-        }),
-      ),
-      t.team.chaos,
-      h.span
-        .class(
-          cx(
-            FIGURE,
-            css({
-              borderRadius: 'full',
-              paddingInline: '1.5',
-              paddingBlock: '0.5',
-              fontSize: 'type.10',
-            }),
-            game.chaos
-              ? css({
-                  backgroundColor: 'color-mix(in oklab, white 20%, transparent)',
-                })
-              : css({
-                  backgroundColor: 'well',
-                }),
-          ),
-        )
-        .children(game.chaos ? t.team.oN : t.team.oFF),
-    )
+    .class(switchPill(game.chaos, SWITCH_PADDING))
+    .children(...switchLabel(FlaskConical, t.team.chaos, game.chaos, h))
 }
 
 /* The shelf: one row per item the team can start now, with when it would land behind the

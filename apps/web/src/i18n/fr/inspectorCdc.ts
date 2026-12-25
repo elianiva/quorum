@@ -12,7 +12,6 @@ export const inspectorCdc: Messages['inspectorCdc'] = {
   notBuiltTheDualWriteInconsistency:
     'Non construit : l’incohérence de double écriture qu’il supprime, puisque le jeu n’écrit jamais deux fois.',
   changes: 'Modifications',
-  s: (p0) => `${p0}/s`,
   load: 'Charge',
   ofS: (p0, p1) => `${p0} sur ${p1}/s`,
   idle: 'inactif',

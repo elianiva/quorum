@@ -5,7 +5,6 @@ export const inspectorPayments: Messages['inspectorPayments'] = {
   drawerSize: 'Capacité de la caisse',
   spilled: 'Revenus perdus',
   revenue: 'Revenus',
-  s: (p0) => `${p0}/s`,
   subscriptions: 'Abonnements',
   burn: 'Dépenses',
   salaries: 'Salaires',

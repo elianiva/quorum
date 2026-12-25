@@ -18,7 +18,6 @@ export const dashboard: Messages['dashboard'] = {
   nodeState: 'Estado de los nodos',
   utilizationLast24H: 'utilización · últimas 24 h',
   requestMix: 'Mezcla de peticiones',
-  s: (p0: string | number | null) => `${p0}/s`,
   errorsByCause: 'Errores por causa',
   n0Errors: '0 errores',
   timeouts: 'Tiempos agotados',
@@ -54,7 +53,6 @@ export const dashboard: Messages['dashboard'] = {
   failed: 'Fallidas',
   incident: 'Incidente',
   users: 'Usuarios',
-  s3: (p0: string | number | null) => `${p0} s`,
   alertRules: 'Reglas de alerta',
   held: 'Mantenido',
   service: 'Servicio',
@@ -90,7 +88,6 @@ export const dashboard: Messages['dashboard'] = {
   paused: 'En pausa',
   liveD: (p0: string | number | null, p1: string | number | null, p2: string | number | null) =>
     `En vivo · D${p0} ${p1}:${p2}`,
-  closeEsc: 'Cerrar (Esc)',
   kind: 'tipo',
   allKinds: 'Todos los tipos',
   region2: 'región',

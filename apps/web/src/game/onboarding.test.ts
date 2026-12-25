@@ -6,15 +6,10 @@ import { EMPTY_INBOX, InboxMessage, mailed } from './inbox.ts'
 import { firstStepOf } from './first-steps.ts'
 import { linkPreviewOf } from './link-preview.ts'
 import { Message } from './message.ts'
-import { AppRoute } from './route.ts'
-import { initialModel, update } from './update.ts'
+import { update } from './update.ts'
+import { inLab } from './test-kit.ts'
 import { placingOf, type Model } from './model.ts'
 import { dockItems } from './reveal.ts'
-
-const inLab = (): Model => {
-  const model = initialModel()
-  return { ...model, route: AppRoute.Company(), board: { ...model.board, game: newGame() } }
-}
 
 describe('the first step after founding', () => {
   test('asks for the Payments revenue first, then the App Server upgrade', () => {

@@ -15,11 +15,9 @@ export const inspectorLog: Messages['inspectorLog'] = {
   messagesStayAfterTheyAreRead:
     'メッセージは読まれた後も残るので、コンシューマーはデータベースに触れずに、新しいインデックスや2つ目のワーカーへ再生できます。保持期間より遅れたコンシューマーは最も古いイベントを失います。',
   inbound: '流入',
-  s: (p0) => `${p0}/s`,
   lag: 'ラグ',
   behind: '遅延中',
   caughtUp: '追随済み',
-  s2: (p0) => `${p0}秒`,
   replicas: 'レプリカ',
   burn: '支出',
   aProducerWaitsForTheAppend: (multiple) =>

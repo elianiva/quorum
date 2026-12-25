@@ -3,6 +3,7 @@ import { Html } from 'effect/ui/html'
 import { Check, RotateCcw, X } from 'lucide'
 import { css, cx } from '@quorum/styled-system/css'
 import { Effect, Schema } from 'effect'
+import { Locale } from '../i18n/locale.ts'
 import { recordAnswer } from './missed.ts'
 import { icon } from './icon.ts'
 
@@ -37,7 +38,7 @@ const QuizNoDeps = Html.component({
     options: Schema.String,
     answer: Schema.String,
     explain: Schema.String,
-    locale: Schema.Literals(['en', 'es', 'ja']),
+    locale: Locale,
   }),
   model: QuizModel,
   message: QuizMessage,

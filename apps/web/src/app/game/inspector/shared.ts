@@ -16,18 +16,26 @@ import {
   type BuildGroup,
   type RuntimeId,
 } from '@quorum/simulation/catalog'
-import { GROUP_SHAPES, STACK_LOGOS, type StackLogoId } from '@quorum/ui/game/icons'
+import {
+  CHIP_PINS,
+  GLYPH_SCALE,
+  GROUP_SHAPES,
+  STACK_LOGOS,
+  type GroupShape,
+  type StackLogoId,
+} from '@quorum/ui/game/icons'
 import { openRegions } from '@quorum/simulation/regions'
 import type { Ledger, NodeLedger } from '@quorum/simulation/ledger'
 import { engineOf, has, ramOf } from '@quorum/simulation/lookups'
-import type { DbEngine, Game, GameLink, GameNode, PmMode, Service } from '@quorum/simulation/state'
+import type { DbEngine, Game, GameLink, GameNode, PmMode } from '@quorum/simulation/state'
 import { serviceOfNode, settingUp } from '@quorum/simulation/work'
 import { Message } from '@/game/message.ts'
 import { POOL_SLIDER_STEPS, poolFromSlider, sliderFromPool } from '@/game/pool-scale.ts'
 import type { Model } from '@/game/model.ts'
-import { EYEBROW, FIGURE, WELL_STYLE } from '@quorum/ui/game/bits'
+import { EYEBROW, FIGURE, GROUP_TEXT, WELL_STYLE, toneText, type Tone } from '@quorum/ui/game/bits'
 import { icon } from '../../ui/icon.ts'
 import { buttonClass, type ButtonSize, type ButtonVariant } from '../../ui/button-styles.ts'
+import { serviceName } from '../names.ts'
 import { codeFromService, frameworkPickerView, runtimePickerView } from './stack-picker.ts'
 
 export type Child = View.Input<Message>
@@ -334,17 +342,12 @@ export const smallButton = (
     icon(h, glyph, css({ width: '3.5', height: '3.5' })),
   )
 
-export const serviceNameIn = (t: Messages, service: Service): string =>
-  service.id === 'monolith' ? t.inspectorShared.monolith : service.name
-
 export const sizeLabelIn = (t: Messages, node: GameNode, size = node.size): string =>
   COMPONENTS[node.type].sized
     ? SIZES[size]
       ? t.nodeList.sizes[SIZES[size].name]
       : ''
     : t.nodeList.sizeStep(size)
-
-export const percent = (value: number) => `${Math.round(value * 100)}%`
 
 export const percentNumber = (value: number) => Math.round(value * 100)
 
@@ -556,18 +559,7 @@ export const stack = (
     section(
       h,
       t.inspectorShared.runtime,
-      [
-        runtimePickerView(model, node, h, reviewingRuntime),
-        h.p
-          .class(
-            css({
-              fontSize: 'type.12',
-              lineHeight: 'snug',
-              color: 'mutedForeground',
-            }),
-          )
-          .children(runtime.blurb),
-      ],
+      [runtimePickerView(model, node, h, reviewingRuntime), prose(h, runtime.blurb)],
       reviewingRuntime !== null,
     ),
     ...(pool && runtime.pool
@@ -579,15 +571,7 @@ export const stack = (
             .class(css({ fontSize: 'type.12-5', fontWeight: 'medium' }))
             .children(t.catalog.frameworks[node.framework].name)
         : frameworkPickerView(model, node, h),
-      h.p
-        .class(
-          css({
-            fontSize: 'type.12',
-            lineHeight: 'snug',
-            color: 'mutedForeground',
-          }),
-        )
-        .children(t.catalog.frameworks[node.framework].blurb),
+      prose(h, t.catalog.frameworks[node.framework].blurb),
     ]),
     ...(node.runtime === 'php_fpm'
       ? [
@@ -617,15 +601,7 @@ export const stack = (
               node.recycle,
               (recycle) => Message.RecycleChosen({ nodeId: node.id, recycle }),
             ),
-            h.p
-              .class(
-                css({
-                  fontSize: 'type.12',
-                  lineHeight: 'snug',
-                  color: 'mutedForeground',
-                }),
-              )
-              .children(t.inspectorShared.pmMaxRequestsAndWorkerKillers),
+            prose(h, t.inspectorShared.pmMaxRequestsAndWorkerKillers),
           ]),
         ]
       : []),
@@ -672,7 +648,7 @@ export const serviceOwnership = (
                     (service) =>
                       !settingUp(game, service.id) || service.id === serviceOfNode(game, node)?.id,
                   )
-                  .map((service) => [service.id, serviceNameIn(t, service)] as const),
+                  .map((service) => [service.id, serviceName(t, service)] as const),
               ],
               serviceOfNode(game, node)?.id ?? '',
               (serviceId) => Message.ServiceAssigned({ nodeId: node.id, serviceId }),
@@ -743,6 +719,11 @@ export const caption = (h: H<Message>, text: string): Content =>
         color: 'mutedForeground',
       }),
     )
+    .children(text)
+
+export const prose = (h: H<Message>, text: string): Content =>
+  h.p
+    .class(css({ fontSize: 'type.12', lineHeight: 'snug', color: 'mutedForeground' }))
     .children(text)
 
 export const engine = (node: GameNode, h: H<Message>): Content => {
@@ -882,16 +863,6 @@ export const callout = (
     )
     .children(h.span.children(text), ...(action ? [action] : []))
 
-export type Tone = 'plain' | 'ok' | 'warn' | 'danger'
-
-export const toneText = (tone: Tone): string =>
-  ({
-    plain: css({ color: 'foreground' }),
-    ok: css({ color: 'ok' }),
-    warn: css({ color: 'warn' }),
-    danger: css({ color: 'danger' }),
-  })[tone]
-
 export const row = (h: H<Message>, name: string, value: string, tone: Tone): Content =>
   h.div
     .key(name)
@@ -952,29 +923,6 @@ export const meter = (h: H<Message>, share: number, fill: string): Content =>
         })
         .children(),
     )
-
-const GROUP_TEXT: Record<BuildGroup, string> = {
-  edge: css({ color: 'groupEdge' }),
-  compute: css({ color: 'groupCompute' }),
-  data: css({ color: 'groupData' }),
-  ops: css({ color: 'groupOps' }),
-}
-
-const GLYPH_SCALE: Record<'hexagon' | 'chip' | 'disc' | 'diamond', number> = {
-  hexagon: 0.5,
-  chip: 0.48,
-  disc: 0.52,
-  diamond: 0.42,
-}
-
-const CHIP_PINS = [7.5, 12, 16.5].flatMap((at) => [
-  [0.5, at - 0.9, 3.5, 1.8],
-  [20, at - 0.9, 3.5, 1.8],
-  [at - 0.9, 0.5, 1.8, 3.5],
-  [at - 0.9, 20, 1.8, 3.5],
-])
-
-type GroupShape = 'hexagon' | 'chip' | 'disc' | 'diamond'
 
 const shapeOf = (shape: GroupShape, h: H<Message>): ReadonlyArray<Content> => {
   const soft = {

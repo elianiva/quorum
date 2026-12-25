@@ -1,27 +1,10 @@
 import type { View } from 'effect/ui'
 import type { H } from 'effect/ui/html/Html'
-import { KINDS, type EraDef, type RequestKind } from '@quorum/simulation/catalog'
+import { type EraDef, type RequestKind } from '@quorum/simulation/catalog'
 import { css, cx } from '@quorum/styled-system/css'
+import { FIGURE } from '@quorum/ui/game/bits'
 import { percent, type Lang } from './shared.ts'
-
-/** The figure style, shared with the game. */
-export const FIGURE = css({
-  fontFamily: 'mono',
-  fontVariantNumeric: 'tabular-nums',
-  letterSpacing: 'subtle',
-})
-
-/** The eyebrow style, shared with the game. */
-export const EYEBROW = css({
-  fontFamily: 'mono',
-  fontSize: 'type.10-5',
-  fontWeight: 'medium',
-  textTransform: 'uppercase',
-  letterSpacing: 'eyebrow',
-  color: 'mutedForeground',
-})
-
-const colorOf = (kind: RequestKind): string => `#${KINDS[kind].color.toString(16).padStart(6, '0')}`
+import { packetColor } from '@quorum/ui/game/packets'
 
 export const mixBar = <Msg>(
   l: Lang,
@@ -70,7 +53,7 @@ export const mixBar = <Msg>(
             h.span
               .key(kind)
               .attr('title', `${names[kind].label} ${percent(share)}`)
-              .style({ width: percent(share), background: colorOf(kind) })
+              .style({ width: percent(share), background: packetColor(kind) })
               .children(),
           ),
         ),
@@ -106,7 +89,7 @@ export const mixBar = <Msg>(
                             borderRadius: 'sm',
                           }),
                         )
-                        .style({ background: colorOf(kind) })
+                        .style({ background: packetColor(kind) })
                         .children(),
                       names[kind].label,
                       h.span

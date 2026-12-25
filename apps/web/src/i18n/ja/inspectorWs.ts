@@ -18,7 +18,6 @@ export const inspectorWs: Messages['inspectorWs'] = {
     '1台がすべての接続を引き受けます。大きいサイズは支出を増やすだけで、余地は増えません。',
   connections: '接続',
   messages: 'メッセージ',
-  s: (p0) => `${p0}/s`,
   latency: 'レイテンシ',
   dropped: '破棄',
   burn: '支出',

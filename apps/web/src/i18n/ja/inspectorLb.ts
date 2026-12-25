@@ -14,7 +14,6 @@ export const inspectorLb: Messages['inspectorLb'] = {
   off: 'オフ',
   on: 'オン',
   healthChecks: 'ヘルスチェック',
-  s: (p0) => `${p0}秒`,
   shallow: '簡易',
   deep: '詳細',
   stickyHolds:

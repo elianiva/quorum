@@ -5,19 +5,12 @@
 import { preseedGame } from '@quorum/simulation/company'
 import type { GameNode } from '@quorum/simulation/state'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 import { BoardController } from './controller.ts'
 import type { BoardEvents } from './types.ts'
 
 const RUNS = 60
 const MOVES = 120
-
-const random = (seed: number) => () => {
-  seed = (seed + 0x6d2b79f5) | 0
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-  return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
-}
 
 type Target = 'empty' | 'node' | 'footer' | 'port'
 type View = { held: boolean; lifted: boolean; root: object; setHold(): void; celebrate(): void }
@@ -131,7 +124,7 @@ const board = () => {
 }
 
 const run = (seed: number) => {
-  const next = random(seed)
+  const next = seeded(seed)
   const { c, hit, seen, views, send, advanceHold } = board()
   // The fingers down, in the order they went down.
   let down: number[] = []

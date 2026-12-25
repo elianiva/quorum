@@ -11,12 +11,11 @@ import { SANDBOX_IDS, type SandboxId } from '@quorum/simulation/sandbox-ids'
 import { GUIDED_SUMMARY } from '@quorum/simulation/sandbox-summary'
 import { BY_INCIDENT } from '@quorum/simulation/term-links'
 import { css, cx } from '@quorum/styled-system/css'
+import { FIGURE } from '@quorum/ui/game/bits'
 import { duration } from '@quorum/ui/game/format'
 import { proseStyle } from '../../prose-style.ts'
-import { linksFrom } from '../content.ts'
 import type { Page } from '../page.ts'
 import { prose } from '../prose.ts'
-import { FIGURE } from './eras-visuals.ts'
 import {
   authored,
   eraName,
@@ -25,7 +24,6 @@ import {
   headingsFor,
   link,
   linkList,
-  page,
   paragraph,
   researchLink,
   section,
@@ -33,18 +31,8 @@ import {
   termsSection,
   type Lang,
 } from './shared.ts'
-import { componentList } from './systems-links.ts'
-
-export const incidentPath = (id: IncidentDef['id']): string => `/incidents/${id}`
-
-/**
- * `page` fills in the defaults a generated page shares, but its fields are
- * typed for one message type. The pages here carry their own.
- */
-const pageOf = <Msg>(
-  l: Lang,
-  fields: Partial<Page<Msg>> & Pick<Page<Msg>, 'kind' | 'path' | 'title' | 'summary'>,
-): Page<Msg> => page(l, fields as never) as Page<Msg>
+import { pageOf } from './components-page.ts'
+import { componentLinks, componentList, incidentPath } from './systems-links.ts'
 
 const PRODUCTION: Partial<Record<IncidentDef['id'], string>> = {
   config: '/patterns/one-control-plane-73-hours',
@@ -78,10 +66,6 @@ const severityChip = <Msg>(severity: 1 | 2 | 3, h: H<Msg>): View.Content<Msg> =>
       ),
     )
     .children(`SEV${severity}`)
-
-const componentLinks = new Map(
-  COMPONENT_IDS.map((id) => [id, linksFrom(`/components/${id}`)] as const),
-)
 
 const componentsHitBy = (incident: IncidentId): ReadonlyArray<ComponentId> =>
   COMPONENT_IDS.filter((id) => componentLinks.get(id)?.paths.has(`/incidents/${incident}`))

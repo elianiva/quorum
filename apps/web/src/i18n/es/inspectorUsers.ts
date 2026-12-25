@@ -7,7 +7,6 @@ export const inspectorUsers: Messages['inspectorUsers'] = {
   sOk: (p0: string | number | null, p1: string | number | null, p2: string | number | null) =>
     `${p0}/s · ${p1} ok${p2}`,
   errorsByCause: 'Errores por causa',
-  s: (p0: string | number | null) => `${p0}/s`,
   users: 'Usuarios',
   market: 'Mercado',
   apdexNow: 'Apdex ahora',

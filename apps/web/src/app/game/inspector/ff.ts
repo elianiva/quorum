@@ -2,12 +2,13 @@ import { css } from '@quorum/styled-system/css'
 import { copy } from '@/i18n/messages.ts'
 import type { H } from 'effect/ui/html/Html'
 import { BAD_DEPLOY_ERRORS, ROLLOUT_STEPS } from '@quorum/simulation/catalog'
-import { badDeployShareOf, blastService, rolloutOf } from '@quorum/simulation/team'
-import { liveFeatures } from '@quorum/simulation/features'
+import { badDeployShareOf, blastService } from '@quorum/simulation/team'
+import { liveFeatures, rolloutOf } from '@quorum/simulation/features'
 import { burnOf } from '@quorum/simulation/lookups'
 import type { Game, GameNode } from '@quorum/simulation/state'
-import { money } from '@quorum/ui/game/format'
+import { money, percent } from '@quorum/ui/game/format'
 import { Message } from '@/game/message.ts'
+import { serviceName } from '../names.ts'
 import {
   type Content,
   type Panel,
@@ -17,7 +18,7 @@ import {
   row,
   section,
   segmented,
-  serviceNameIn,
+  prose,
 } from './shared.ts'
 
 const flags = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Content> => {
@@ -64,47 +65,30 @@ const flags = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Content
                                 textAlign: 'center',
                               }),
                             )
-                            .children(
-                              share <= 0 ? t.inspectorFf.off : `${Math.round(share * 100)}%`,
-                            ),
+                            .children(share <= 0 ? t.inspectorFf.off : percent(share)),
                         ],
                         share <= 0
                           ? t.inspectorFf.offNoUserHasTheFeature
-                          : t.inspectorFf.aBadDeployOfItReaches(Math.round(share * 100)),
+                          : t.inspectorFf.aBadDeployOfItReaches(percentNumber(share)),
                       ),
                     ),
                   ),
                 ),
             )),
-        h.p
-          .class(
-            css({
-              fontSize: 'type.12',
-              lineHeight: 'snug',
-              color: 'mutedForeground',
-            }),
-          )
-          .children(
-            t.inspectorFf.aBadDeployFails(
-              percentNumber(BAD_DEPLOY_ERRORS),
-              serviceNameIn(t, service),
-              batch.length,
-              percentNumber(badDeployShareOf(game, service)),
-            ),
+        prose(
+          h,
+          t.inspectorFf.aBadDeployFails(
+            percentNumber(BAD_DEPLOY_ERRORS),
+            serviceName(t, service),
+            batch.length,
+            percentNumber(badDeployShareOf(game, service)),
           ),
+        ),
       ],
       true,
     ),
     section(h, t.inspectorFf.flagsAreAShield, [
-      h.p
-        .class(
-          css({
-            fontSize: 'type.12',
-            lineHeight: 'snug',
-            color: 'mutedForeground',
-          }),
-        )
-        .children(t.inspectorFf.aFeatureAt5OfUsers),
+      prose(h, t.inspectorFf.aFeatureAt5OfUsers),
       caption(h, t.inspectorFf.notBuiltTheHoldoutGroupThat),
     ]),
   ]
@@ -119,7 +103,7 @@ export const ffPanel: Panel = {
     const rolled = batch.filter((feature) => rolloutOf(game, feature) < 1)
     const blast = badDeployShareOf(game, service)
     return [
-      row(h, t.inspectorFf.service, serviceNameIn(t, service), 'plain'),
+      row(h, t.inspectorFf.service, serviceName(t, service), 'plain'),
       row(h, t.inspectorFf.inTheBatch, `${batch.length}`, 'plain'),
       row(h, t.inspectorFf.behindAFlag, `${rolled.length}`, rolled.length > 0 ? 'ok' : 'plain'),
       row(
@@ -128,7 +112,7 @@ export const ffPanel: Panel = {
         t.inspectorFf.upToOfItsTraffic(percentNumber(blast)),
         blast >= 0.4 ? 'warn' : blast <= 0.1 ? 'ok' : 'plain',
       ),
-      row(h, t.inspectorFf.burn, t.inspectorFf.s(money(burnOf(game, node))), 'plain'),
+      row(h, t.inspectorFf.burn, t.units.perSecond(money(burnOf(game, node))), 'plain'),
     ]
   },
   body: ({ game, node, h }) => [...flags(game, node, h)],

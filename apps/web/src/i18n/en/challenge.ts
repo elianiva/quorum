@@ -1,12 +1,10 @@
 export const challenge = {
   cost: 'Cost',
-  s: (p0: string | number | null) => `${p0}/s`,
   tail: 'Tail',
   complexity: 'Complexity',
   margin: 'Margin',
   devHours: 'Dev Hours',
   errors: 'Errors',
-  dH: (p0: string | number | null) => `${p0} DH`,
   run: 'Run',
   finish: 'Finish',
   rebuild: 'Rebuild',

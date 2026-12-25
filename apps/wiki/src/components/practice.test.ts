@@ -73,7 +73,7 @@ test('wire: linking the Load Balancers in a circle shows the loop refusal and fi
   p = run(p, PracticeEvent.Link({ from: second, to: first }))
   expect(p.note?.text).toBe('That link would make a loop.')
   expect(p.game.links).toHaveLength(4)
-  expect(goals(p).at(-1)).toEqual({ label: 'Read the loop refusal', done: true })
+  expect(goals(p).at(-1)).toEqual({ key: 'readLoop', done: true })
   expect(complete(p)).toBe(true)
 })
 

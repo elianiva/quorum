@@ -24,28 +24,22 @@ const bool = (value: unknown): boolean | null => (typeof value === 'boolean' ? v
 
 const listOf = (value: unknown): ReadonlyArray<unknown> => (Array.isArray(value) ? value : [])
 
-const addedOf = (data: Record<string, unknown>): ReadonlyArray<Record<string, unknown>> =>
-  listOf(record(data.diff)?.added).flatMap((node) => {
-    const entry = record(node)
-    return entry === null ? [] : [entry]
+const recordsOf = (value: unknown): ReadonlyArray<Record<string, unknown>> =>
+  listOf(value).flatMap((entry) => {
+    const found = record(entry)
+    return found === null ? [] : [found]
   })
 
-const linkedOf = (data: Record<string, unknown>): ReadonlyArray<string> =>
-  listOf(record(data.diff)?.linked).flatMap((link) => {
-    const key = text(link)
-    return key === null ? [] : [key]
+const textsOf = (value: unknown): ReadonlyArray<string> =>
+  listOf(value).flatMap((entry) => {
+    const found = text(entry)
+    return found === null ? [] : [found]
   })
 
 const eraOf = (data: Record<string, unknown>): number | null => count(record(data.context)?.stage)
 
-const changedOf = (data: Record<string, unknown>): ReadonlyArray<Record<string, unknown>> =>
-  listOf(record(data.diff)?.changed).flatMap((change) => {
-    const entry = record(change)
-    return entry === null ? [] : [entry]
-  })
-
 const sizedOf = (data: Record<string, unknown>): ReadonlyArray<Record<string, unknown>> =>
-  changedOf(data).filter((change) => change['field'] === 'size')
+  recordsOf(record(data.diff)?.changed).filter((change) => change['field'] === 'size')
 
 const nestedTag = (data: Record<string, unknown>): string | null => text(record(data.message)?._tag)
 
@@ -88,7 +82,7 @@ export const eventsOf = (
           event: 'company:founded',
           properties: {
             venture: text(data.venture),
-            mutators: listOf(data.mutators).flatMap((id) => (text(id) === null ? [] : [text(id)])),
+            mutators: textsOf(data.mutators),
             mutator_count: listOf(data.mutators).length,
             is_first_company: bool(data.first) ?? false,
             era: count(data.stage) ?? 0,
@@ -220,7 +214,7 @@ export const eventsOf = (
         break
 
       case 'ResearchCompleted': {
-        const ids = listOf(data.ids).flatMap((id) => (text(id) === null ? [] : [text(id)]))
+        const ids = textsOf(data.ids)
         for (const id of ids)
           events.push({
             event: 'research:completed',
@@ -270,7 +264,7 @@ export const eventsOf = (
 
       case 'NodePlaced':
       case 'NodesPasted':
-        for (const node of addedOf(data)) {
+        for (const node of recordsOf(record(data.diff)?.added)) {
           const type = text(node.type)
           if (type === null) continue
           const first = !context.seenComponents.has(type)
@@ -292,7 +286,7 @@ export const eventsOf = (
         break
 
       case 'LinkRequested':
-        for (const key of linkedOf(data)) {
+        for (const key of textsOf(record(data.diff)?.linked)) {
           const [from, to] = key.split('>')
           if (from === undefined || to === undefined) continue
           const source = context.game.nodes.find((node) => node.id === from)

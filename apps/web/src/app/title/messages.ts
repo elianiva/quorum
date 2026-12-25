@@ -3,9 +3,9 @@ import { PERK_IDS } from '@quorum/simulation/catalog'
 import { Founder } from '@quorum/simulation/founder'
 import { Game, LanguageId, MutatorId, VentureId } from '@quorum/simulation/state'
 import { Schema } from 'effect'
-import { Locale } from '../../i18n/index.ts'
 import { LogoId } from '../../game/logos.ts'
 import { MENU_PAGES } from '../../game/menu-pages.ts'
+import { PrefsMessage } from '../../game/prefs.ts'
 import { Prefs } from '../../game/prefs-schema.ts'
 import { SaveIndex } from '../../game/saves.ts'
 import { SandboxId } from '../../game/session-machine.ts'
@@ -59,18 +59,7 @@ export const TitleMessage = UiSchema.TaggedEnum({
 
   SandboxThemeChosen: { theme: Schema.String },
 
-  LocaleChosen: { locale: Locale },
-  MuteToggled: {},
-  VolumeChanged: { volume: Schema.Finite },
-  MusicChanged: { music: Schema.Finite },
-  AutoPauseToggled: {},
-  BlurPauseToggled: {},
-  EasyModeToggled: {},
-  AgentAccessToggled: {},
-  MotionToggled: {},
-  AnalyticsToggled: {},
-  TextToggled: {},
-  ThemeToggled: {},
+  PrefsChanged: { message: PrefsMessage },
 
   SaveExported: {},
   SaveDownloaded: {},

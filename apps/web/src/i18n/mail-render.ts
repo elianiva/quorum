@@ -3,25 +3,10 @@ import { StudyStall } from '@quorum/simulation/studies'
 import type { FeatureId, InsightPool, StudyShapeKind } from '@quorum/simulation/catalog'
 import { LANGUAGES, type LanguageId } from '@quorum/simulation/catalog'
 import { stallReasonIn } from './format.ts'
-import { copyIn, type Messages } from './messages.ts'
-
-type Name = (t: Messages) => string
+import { catalogNames, copyIn, type Messages } from './messages.ts'
 
 const names = (() => {
-  const index = new Map<string, Name>()
-  const catalog = copyIn('en').catalog as unknown as Readonly<
-    Record<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>
-  >
-  for (const [table, entries] of Object.entries(catalog))
-    for (const [id, fields] of Object.entries(entries))
-      for (const field of ['name', 'label'])
-        if (typeof fields?.[field] === 'string' && !index.has(fields[field] as string))
-          index.set(fields[field] as string, (t) => {
-            const entry = (
-              t.catalog as unknown as Record<string, Record<string, Record<string, string>>>
-            )[table]?.[id]
-            return entry?.[field] ?? (fields[field] as string)
-          })
+  const index = catalogNames()
   const words = copyIn('en').mailWords as unknown as Readonly<Record<string, unknown>>
   for (const group of ['causes', 'blocked', 'severities', 'phrases'] as const) {
     const entries = words[group] as Readonly<Record<string, string>>

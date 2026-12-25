@@ -14,12 +14,10 @@ export const inspectorPki: Messages['inspectorPki'] = {
   theKeysLiveHereNotIn:
     'Las claves viven aquí, no en el código. La investigación de Gestión de secretos también las mantiene fuera de una página de phishing.',
   lifetime: 'Vida útil',
-  d: (p0: string | number | null) => `${p0} d`,
   expires: 'Caduca',
   notIssuedYet: 'aún no emitido',
   expired: 'caducado',
   inD: (p0: string | number | null) => `en ${p0} d`,
   renewsAt: 'Renueva a los',
   burn: 'Gasto',
-  s: (p0: string | number | null) => `${p0}/s`,
 }

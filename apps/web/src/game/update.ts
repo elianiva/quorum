@@ -23,7 +23,7 @@ import { emptyFounder } from '@quorum/simulation/founder'
 import { freshBoard, milestones, sync, withOverlay, type UpdateResult } from './update/shared.ts'
 import { isExited } from './company-machine.ts'
 import { isSending, isSent } from './survey-machine.ts'
-import { ledgerOf, Model, halted, EMPTY_PALETTE, EMPTY_ROOM, EMPTY_SURVEY } from './model.ts'
+import { ledgerOf, Model, clockPaused, EMPTY_PALETTE, EMPTY_ROOM, EMPTY_SURVEY } from './model.ts'
 import { nameOf } from '../platform/room-socket.ts'
 import { newGame } from '@quorum/simulation/company'
 import { type Ledger } from '@quorum/simulation/ledger'
@@ -234,7 +234,7 @@ const boardChanged = (before: Model, after: Model): boolean =>
   before.board.flow !== after.board.flow ||
   before.board.clipboard !== after.board.clipboard ||
   before.board.nodeHistory !== after.board.nodeHistory ||
-  halted(before) !== halted(after) ||
+  clockPaused(before) !== clockPaused(after) ||
   (before.panel === 'research') !== (after.panel === 'research') ||
   cueNode(before) !== cueNode(after) ||
   (onBoard(after.route) && !onBoard(before.route))

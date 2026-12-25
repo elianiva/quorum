@@ -2,13 +2,13 @@ import { Founder, emptyFounder } from '@quorum/simulation/founder'
 import { Game } from '@quorum/simulation/state'
 import { Schema } from 'effect'
 import { ConfirmDelete } from '../../game/confirm-delete-machine.ts'
+import { today } from '../../game/founder-store.ts'
 import { DEFAULT_LOGO, LogoId } from '../../game/logos.ts'
 import { Prefs } from '../../game/prefs-schema.ts'
 import { PwaInstall } from '../../game/pwa-machine.ts'
 import { SavesState } from '../../game/saves-machine.ts'
 import { CompanyFile } from '../../game/saves.ts'
 import { SandboxId } from '../../game/session-machine.ts'
-import { today } from './data.ts'
 
 export const FoundStep = Schema.Literals(['company', 'venture', 'language', 'mutators'])
 export type FoundStep = typeof FoundStep.Type

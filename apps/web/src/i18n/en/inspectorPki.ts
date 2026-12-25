@@ -12,12 +12,10 @@ export const inspectorPki = {
   theKeysLiveHereNotIn:
     'The keys live here, not in the code. Secrets management research keeps them off a phishing page too.',
   lifetime: 'Lifetime',
-  d: (p0: string | number | null) => `${p0} d`,
   expires: 'Expires',
   notIssuedYet: 'not issued yet',
   expired: 'expired',
   inD: (p0: string | number | null) => `in ${p0} d`,
   renewsAt: 'Renews at',
   burn: 'Burn',
-  s: (p0: string | number | null) => `${p0}/s`,
 }

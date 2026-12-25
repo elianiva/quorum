@@ -73,7 +73,6 @@ export const mirror = {
   drift: 'Drift',
   everyPlan: 'Every plan',
   recordedState: 'Recorded state',
-  min: (p0: string | number | null) => `${p0} min`,
   alchemyDriftRepair: 'alchemy drift, repair',
   fieldSize: 'Size',
   deepCheck: 'Deep check',

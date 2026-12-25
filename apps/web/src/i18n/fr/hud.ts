@@ -3,7 +3,6 @@ import type { Messages } from '../messages.ts'
 export const hud: Messages['hud'] = {
   aboutInsight: 'À propos des connaissances',
   close: 'Fermer',
-  closeEsc: 'Fermer (Échap)',
   s: (p0) => `+${p0}/s`,
   insight: 'Connaissances',
   vitals: 'Indicateurs',
@@ -115,7 +114,6 @@ export const hud: Messages['hud'] = {
     "Ce trafic n'atteint aucune sonde Analytics. Il ne rapporte aucun Insight et vous ne voyez pas ce qu'il est. Reliez une sonde à ce chemin.",
   bridgeOffered: 'Prêt-relais proposé',
   outOfCash: 'Trésorerie épuisée',
-  runwayMonths: (months) => `${months} mois`,
   cashShortBridge:
     'La trésorerie est à sec : le prêt-relais des investisseurs attend dans la ligne Entreprise',
   cashAndNet: 'La trésorerie et sa variation nette ; l’autonomie en mois de 30 jours',

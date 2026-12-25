@@ -15,7 +15,7 @@ import { nodeLabelOf } from '@quorum/simulation/labels'
 import type { Game, GameNode, RegionId } from '@quorum/simulation/state'
 import { provisioned, type SlotKind } from '@quorum/simulation/parts'
 import { COMPONENT_VIEWS } from '../components/index.ts'
-import { ms, priceLabel, rate } from '../game/format.ts'
+import { ms, percent, priceLabel, rate } from '../game/format.ts'
 import { layoutOf } from './geometry.ts'
 import { placementRows } from './layouts.ts'
 import { POOLER_MODES } from '../components/pooler.ts'
@@ -24,19 +24,18 @@ import {
   ROW_ICONS,
   membersOf,
   outRate,
-  pct,
   type Footer,
   type Row,
   type RowTone,
 } from '../components/shared.ts'
 
-export { FOOT_ICONS, POOLER_MODES, ROW_ICONS, membersOf, outRate, pct }
+export { FOOT_ICONS, POOLER_MODES, ROW_ICONS, membersOf, outRate }
 export type { Footer, Row, RowTone }
 
 const limitText = (own: Ledger['nodes'][string]): string => {
   const { cpuCores, ramGb, slots, networkKbps } = own.resources
   const share = (gauge: { used: number; total: number } | null): string =>
-    gauge !== null && gauge.total > 0 ? pct(gauge.used / gauge.total) : ''
+    gauge !== null && gauge.total > 0 ? percent(gauge.used / gauge.total) : ''
   switch (own.limit) {
     case 'cpu':
       return `CPU ${share(cpuCores)}`
@@ -120,7 +119,7 @@ const baseRowsOf = (
     name: 'Load',
     value:
       own.inbound > 0
-        ? `${pct(Math.min(own.utilization, 9.99))} of ${rate(own.capacity)}/s`
+        ? `${percent(Math.min(own.utilization, 9.99))} of ${rate(own.capacity)}/s`
         : 'idle',
     tone: own.utilization >= 0.9 ? 'danger' : own.utilization >= 0.7 ? 'warn' : 'plain',
     bar: Math.min(own.utilization, 1),

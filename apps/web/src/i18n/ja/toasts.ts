@@ -195,7 +195,6 @@ export const toasts: Messages['toasts'] = {
   rolledBack: 'ロールバックしました。機能は次回のデプロイでまた出荷されます。',
   listed: (legacy) => `上場しました。+${legacy}レガシー。`,
   ipoFailed: 'IPOは成立しませんでした。',
-  noBridge: 'ブリッジの提案はありません。',
   bridgeTaken: (grant, share) => `ブリッジ: ${grant}で株式${share}%。`,
   perkBought: (name) => `${name}を購入しました。`,
   noSaveHere: 'サンドボックスとチャレンジにはセーブがありません。',

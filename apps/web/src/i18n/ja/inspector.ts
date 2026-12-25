@@ -5,7 +5,6 @@ export const inspector: Messages['inspector'] = {
   replace: '交換',
   everyClientIsReconnectingAtOnce:
     'すべてのクライアントが一斉に再接続しています。ハブは受けきれない分を拒否します。',
-  throttleConnects: '接続を制限',
   aHeavyLoginHashBlocksThis:
     '重いログインハッシュがこのイベントループを塞ぎ、その後ろの種別はすべて待たされます。',
   moveLogin: 'ログインを移す',
@@ -21,7 +20,6 @@ export const inspector: Messages['inspector'] = {
   outOfCPUCreditsThrottledTo: 'CPUクレジットが尽きました：CPUは20%に制限されています。',
   theWorkingSetDoesNotFit: 'ワーキングセットがRAMに収まりません：読み取りがディスクに当たります。',
   memoryGrowsGBLeaked: (p0) => `メモリが増えています：${p0} GBのリーク。`,
-  restart: '再起動',
   upgradeClustersDH: (p0) => `クラスターをアップグレード · ${p0} DH`,
   theProviderIsForcingAnUpgrade:
     'プロバイダがアップグレードを強制しています。削除されたAPIを使うポッドはクラッシュします。',
@@ -55,7 +53,6 @@ export const inspector: Messages['inspector'] = {
   addIndex: 'インデックスを追加',
   inbound: '流入',
   outbound: '流出',
-  s: (p0) => `${p0}/s`,
   load: '負荷',
   ofS: (p0, p1) => `${p0} / ${p1}/s`,
   idle: 'アイドル',
@@ -100,7 +97,6 @@ export const inspector: Messages['inspector'] = {
   region: 'リージョン',
   region2: 'リージョン',
   calls: '呼び出し',
-  s2: (p0) => `${p0}秒`,
   noRetries: 'リトライなし',
   retry3: 'リトライ3×',
   backoff: 'バックオフ',

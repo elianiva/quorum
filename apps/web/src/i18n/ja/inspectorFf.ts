@@ -18,7 +18,6 @@ export const inspectorFf: Messages['inspectorFf'] = {
   behindAFlag: 'フラグの内側',
   badDeploy: '不正なデプロイ',
   burn: '支出',
-  s: (p0) => `${p0}/s`,
   aBadDeployFails: (failing, service, features, ceiling) =>
     `不正なデプロイは、バッチが出した機能ごとにリクエストの${failing}%を失敗させ、フラグはそれを到達したユーザー割合まで削ります。${service}の直近のデプロイは${features}件の機能を出したので、上限は${ceiling}%です。壊れるのはそのサービスのトラフィックだけです。`,
   upToOfItsTraffic: (share) => `そのトラフィックの最大${share}%`,

@@ -3,7 +3,6 @@ import type { Messages } from '../messages.ts'
 export const hud: Messages['hud'] = {
   aboutInsight: '关于洞察',
   close: '关闭',
-  closeEsc: '关闭（Esc）',
   s: (p0) => `+${p0}/秒`,
   insight: '洞察',
   vitals: '指标',
@@ -111,7 +110,6 @@ export const hud: Messages['hud'] = {
     '这些流量没有到达任何 Analytics 采集点。它不产出洞察，你也看不出它是什么。请在该路径上接入一个采集点。',
   bridgeOffered: '已提供过桥融资',
   outOfCash: '现金耗尽',
-  runwayMonths: (months) => `${months} 个月`,
   cashShortBridge: '现金不足：投资人的过桥融资在“公司”行中等待',
   cashAndNet: '现金及其净变化；资金可维持时间以 30 天为一个月',
   slaCredits: (credit, slo) => `SLA 赔付：本周低于 ${slo} 期间，创业方向每期向客户退还 ${credit}`,

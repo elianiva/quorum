@@ -64,14 +64,13 @@ import { siGithub } from 'simple-icons'
 import { WallClock } from './Splash.ts'
 import { localized, type Messages } from '../../i18n/messages.ts'
 import * as S from '../../game/title-styles.ts'
-import { PrefsMessage } from '../../game/prefs.ts'
 import { settingsSections, type SettingMessages } from '../../game/settings.ts'
 import { settingsDevice } from '../ui/settings.ts'
 import { buttonClass } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
 import { kbdClass } from '@quorum/ui/primitives/kbd'
 import { TitleMessage, type MenuChoice, type MenuPage } from './messages.ts'
-import type { FoundStep, TitleModel } from './model.ts'
+import { FoundStep, type TitleModel } from './model.ts'
 
 export type Page = MenuPage | 'main' | 'save'
 
@@ -975,21 +974,7 @@ const meter = (h: H<TitleMessage>, { count, goal }: Tally): View.Content<TitleMe
 /* Settings */
 
 const settingMessages: SettingMessages<TitleMessage> = {
-  pref: (message) =>
-    PrefsMessage.match(message, {
-      LocaleChosen: ({ locale }) => TitleMessage.LocaleChosen({ locale }),
-      MuteToggled: () => TitleMessage.MuteToggled(),
-      VolumeChanged: ({ volume }) => TitleMessage.VolumeChanged({ volume }),
-      MusicChanged: ({ music }) => TitleMessage.MusicChanged({ music }),
-      AutoPauseToggled: () => TitleMessage.AutoPauseToggled(),
-      BlurPauseToggled: () => TitleMessage.BlurPauseToggled(),
-      EasyModeToggled: () => TitleMessage.EasyModeToggled(),
-      AgentAccessToggled: () => TitleMessage.AgentAccessToggled(),
-      MotionToggled: () => TitleMessage.MotionToggled(),
-      AnalyticsToggled: () => TitleMessage.AnalyticsToggled(),
-      TextToggled: () => TitleMessage.TextToggled(),
-      ThemeToggled: () => TitleMessage.ThemeToggled(),
-    }),
+  pref: (message) => TitleMessage.PrefsChanged({ message }),
   privacy: TitleMessage.PrivacyOpened(),
   saveExported: TitleMessage.SaveExported(),
   saveDownloaded: TitleMessage.SaveDownloaded(),
@@ -1028,8 +1013,6 @@ const settingsBody = (
 ]
 
 /* New company */
-
-const FOUND_STEPS: ReadonlyArray<FoundStep> = ['company', 'venture', 'language', 'mutators']
 
 const inputClass = css({
   backgroundColor: 'well',
@@ -1207,7 +1190,7 @@ const foundStages = (
   model: TitleModel,
   t: Messages,
 ): View.Content<TitleMessage> => {
-  const at = FOUND_STEPS.indexOf(model.foundStep)
+  const at = FoundStep.literals.indexOf(model.foundStep)
   const founding = foundingOf(model.founder)
   const venture = localized(VENTURES[founding.venture], t.catalog.ventures[founding.venture])
   const picked = founding.mutators.map((id) => t.catalog.mutators[id].name)
@@ -1231,7 +1214,7 @@ const foundStages = (
     .class(S.PHASES)
     .attr('aria-label', t.title.newCompany)
     .children(
-      ...FOUND_STEPS.map((step, index) => {
+      ...FoundStep.literals.map((step, index) => {
         const open = index === at
         const done = index < at
         const head = [
@@ -1465,16 +1448,18 @@ export const subPage = (
   )
 }
 
+/* Every stop the arrow keys visit. */
+export const NAV =
+  '[data-nav], .qm-panel :is([role="switch"], [role="slider"], [role="radio"], button)'
+
 /* The focus lands on the first choice of a column when it appears, or on the
    open founding station's first field. */
 export const FocusFirst = Mount.make('TitleFocusFirst', {}, (node: HTMLElement) =>
   Effect.sync(() => {
     if (node.querySelector('[data-nav]:focus')) return
-    const stops = [
-      ...node.querySelectorAll<HTMLElement>(
-        '[data-nav], .qm-panel :is([role="switch"], [role="slider"], [role="radio"], button)',
-      ),
-    ].filter((stop) => stop.getClientRects().length > 0)
+    const stops = [...node.querySelectorAll<HTMLElement>(NAV)].filter(
+      (stop) => stop.getClientRects().length > 0,
+    )
     const target =
       stops.find((stop) => stop.hasAttribute('data-first')) ??
       stops.find((stop) => stop.getAttribute('aria-checked') === 'true') ??

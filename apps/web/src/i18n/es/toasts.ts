@@ -203,7 +203,6 @@ export const toasts: Messages['toasts'] = {
   rolledBack: 'Revertido. Las funcionalidades se publican de nuevo en el próximo despliegue.',
   listed: (legacy: Value) => `Cotizada. +${legacy} de legado.`,
   ipoFailed: 'La IPO no salió adelante.',
-  noBridge: 'No hay ningún puente sobre la mesa.',
   bridgeTaken: (grant: Value, share: Value) =>
     `Puente: ${grant} por el ${share}% de la participación.`,
   perkBought: (name: Value) => `Compra realizada: ${name}.`,

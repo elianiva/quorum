@@ -6,10 +6,8 @@ export const inspectorCi: Messages['inspectorCi'] = {
   deploysADayAtThisBuild: (p0) => `按此构建与策略，每天部署 ${p0} 次。`,
   deploys: '部署次数',
   deployTime: '部署耗时',
-  min: (p0) => `${p0} 分钟`,
   blastRadius: '影响范围',
   upTo: (p0) => `最多 ${p0}`,
   burn: '支出',
-  s: (p0) => `${p0}/秒`,
   perDay: (count) => `${count}/天`,
 }

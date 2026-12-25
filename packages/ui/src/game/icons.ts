@@ -52,6 +52,20 @@ export const GROUP_SHAPES: Record<BuildGroup, GroupShape> = {
   ops: 'diamond',
 }
 
+export const GLYPH_SCALE: Record<GroupShape, number> = {
+  hexagon: 0.5,
+  chip: 0.48,
+  disc: 0.52,
+  diamond: 0.42,
+}
+
+export const CHIP_PINS = [7.5, 12, 16.5].flatMap((at) => [
+  [0.5, at - 0.9, 3.5, 1.8],
+  [20, at - 0.9, 3.5, 1.8],
+  [at - 0.9, 0.5, 1.8, 3.5],
+  [at - 0.9, 20, 1.8, 3.5],
+])
+
 export type StackLogoId = LanguageId | Exclude<FrameworkId, 'none'>
 
 export const STACK_LOGOS: Record<StackLogoId, Readonly<{ path: string; color: string | null }>> = {

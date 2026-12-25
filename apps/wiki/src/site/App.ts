@@ -11,7 +11,7 @@ import {
   withLocale,
   type Locale,
 } from '../i18n/locale.ts'
-import { WIKI_ORIGIN } from '../site.ts'
+import { markdownPath, WIKI_ORIGIN } from '../site.ts'
 import { Article, NotFound } from './Article.ts'
 import { GetProse } from './GetProse.ts'
 import { Header } from './Header.ts'
@@ -177,7 +177,7 @@ const pageHead = (path: string, locale: Locale) => {
                 HtmlHead.link({
                   rel: 'alternate',
                   type: 'text/markdown',
-                  href: `${WIKI_ORIGIN}${page.path === '/' ? '/index.md' : `${page.path}.md`}`,
+                  href: `${WIKI_ORIGIN}${markdownPath(page.path)}`,
                 }),
               ]
             : []),

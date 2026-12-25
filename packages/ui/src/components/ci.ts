@@ -1,6 +1,7 @@
+import { percent } from '../game/format.ts'
 import { DEPLOY_STRATEGIES } from '@quorum/simulation/catalog'
 import { deploysPerDay } from '@quorum/simulation/team'
-import { pct, type ComponentView } from './shared.ts'
+import { type ComponentView } from './shared.ts'
 
 export const ci: ComponentView = {
   rows: ({ game, node }) => {
@@ -11,7 +12,7 @@ export const ci: ComponentView = {
       {
         glyph: 'cost',
         name: 'Blast',
-        value: pct(strategy.blast),
+        value: percent(strategy.blast),
         tone: strategy.blast >= 1 ? 'danger' : strategy.blast <= 0.05 ? 'ok' : 'plain',
       },
     ]

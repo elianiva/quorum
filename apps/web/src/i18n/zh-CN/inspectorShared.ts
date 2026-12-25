@@ -30,7 +30,6 @@ export const inspectorShared: Messages['inspectorShared'] = {
   hotKeys: '热点键',
   oneShard: '单分片',
   split: '拆分',
-  monolith: '单体应用',
   openNode: (name) => `打开 ${name}`,
   kindShort: {
     page: '页面',

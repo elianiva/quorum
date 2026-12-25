@@ -18,6 +18,7 @@ import { placingOf, type Model } from '@/game/model.ts'
 import { partOf, type Part } from '@/game/parts.ts'
 import { dockGroups, dockItems } from '@/game/reveal.ts'
 import { icon } from '../ui/icon.ts'
+import { kbd } from '../ui/kbd.ts'
 import { groupBadge } from './inspector/shared.ts'
 
 type Content = View.Content<Message>
@@ -46,29 +47,6 @@ const DOCK_ICONS: Record<DockGroup, IconNode> = {
   insight: ChartLine,
   managed: Plug,
 }
-
-const KBD = css({
-  layerStyle: 'raised',
-  boxShadow: 'raised',
-  color: 'color-mix(in oklab, var(--foreground) 75%, transparent)',
-  height: '5',
-  width: 'fit-content',
-  minWidth: '5',
-  gap: '1',
-  borderRadius: 'sm',
-  paddingInline: '1.5',
-  fontFamily: 'mono',
-  fontSize: 'type.10-5',
-  fontWeight: 'medium',
-  pointerEvents: 'none',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  userSelect: 'none',
-})
-
-const kbd = (h: H<Message>, label: string): Content =>
-  h.kbd.attr('data-slot', 'kbd').class(KBD).children(label)
 
 const detail = (part: Part, h: H<Message>): Child => {
   if (part.locked !== null)

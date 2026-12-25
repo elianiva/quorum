@@ -22,7 +22,7 @@ import {
   blockIndexAt,
   startOf,
 } from '@/game/history.ts'
-import { isPhone } from '@/game/viewport.ts'
+import { isPhone } from '@quorum/ui/game/viewport'
 import { Message } from '@/game/message.ts'
 import { nextOf, readingOf } from '@/game/scaling.ts'
 import {
@@ -42,7 +42,6 @@ import {
   DEVICES,
   ERAS,
   INCIDENTS,
-  KINDS,
   LAYOFF_MORALE,
   PROFILES,
   REGION_INFO,
@@ -58,6 +57,7 @@ import {
 import { churnOf, type RegionChurn } from '@quorum/simulation/churn'
 import { ackAtOf, signalAtOf } from '@quorum/simulation/incident-machine'
 import { ERROR_CAUSES } from '@quorum/simulation/distribution'
+import { AlertRule } from '@quorum/simulation/events'
 import { dilutionOf, grantOf } from '@quorum/simulation/founding'
 import type { KindLedger, Ledger, NodeLedger } from '@quorum/simulation/ledger'
 import { bootingOf, has } from '@quorum/simulation/lookups'
@@ -76,10 +76,14 @@ import {
 import { ignored } from '@quorum/simulation/step'
 import { autoscalerViewOf } from '@quorum/simulation/scaling'
 import { teamOutputs } from '@quorum/simulation/team'
-import { compact, money, rate as rateText } from '@quorum/ui/game/format'
+import { compact, money, rate as rateText, hhmm } from '@quorum/ui/game/format'
 import { EYEBROW, FIGURE, FIGURE_STYLE, PANEL, SCROLL, WELL } from '@quorum/ui/game/bits'
 import { icon } from '../ui/icon.ts'
+import { packetColor } from '@quorum/ui/game/packets'
+import { hitGroups } from '@quorum/ui/primitives/hit-groups'
 import { button } from './inspector/shared.ts'
+import { keyedLazy, type LazyView } from './lazy.ts'
+import { perMinute, serviceName, teamName } from './names.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
@@ -131,20 +135,6 @@ const niceTickValues = (min: number, max: number, count = 5): ReadonlyArray<numb
   const end = Math.ceil(max / step) * step
   const length = Math.round((end - start) / step) + 1
   return Array.from({ length }, (_, index) => Number((start + step * index).toPrecision(12)))
-}
-
-const MAX_HIT_TARGETS = 240
-
-type HitGroup = Readonly<{ from: number; to: number; index: number }>
-
-const hitGroups = (count: number, most = MAX_HIT_TARGETS): ReadonlyArray<HitGroup> => {
-  const stride = Math.max(1, Math.ceil(count / most))
-  const groups: Array<HitGroup> = []
-  for (let from = 0; from < count; from += stride) {
-    const to = Math.min(count - 1, from + stride - 1)
-    groups.push({ from, to, index: from + Math.floor((to - from) / 2) })
-  }
-  return groups
 }
 
 const formatPathNumber = (value: number): string => String(Math.round(value * 1000) / 1000)
@@ -876,11 +866,6 @@ const levelOf = (value: number, thresholds: Thresholds): Level =>
         ? 'warn'
         : 'ok'
 
-const hhmm = (time: number): string => {
-  const { hour, minute } = clockOf(time)
-  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
-}
-
 const percent = (share: number, digits = 0): string => `${(share * 100).toFixed(digits)}%`
 
 const sloText = (slo: number): string => `${Number((slo * 100).toFixed(3))}%`
@@ -1134,11 +1119,6 @@ const teamKindOf = (
   data: t.dashboard.data,
   security: t.dashboard.security,
 })
-
-const dhPerMinute = (rate: number): string => {
-  const value = rate * 60
-  return value < 10 ? value.toFixed(1) : String(Math.round(value))
-}
 
 const minutesText = (t: Messages, seconds: number): string =>
   t.units.minShort(Math.round(Math.max(0, seconds)))
@@ -1573,8 +1553,6 @@ let lastAnnotations: Readonly<{
   marks: ReadonlyArray<Annotation>
 }> | null = null
 
-type LazyView = Readonly<{ args: ReadonlyArray<unknown>; view: Content }>
-
 const lazy = (): (<A extends ReadonlyArray<unknown>>(
   view: (...args: A) => Content,
   args: A,
@@ -1589,26 +1567,6 @@ const lazy = (): (<A extends ReadonlyArray<unknown>>(
       return kept.view
     const built = view(...args)
     kept = { args, view: built }
-    return built
-  }
-}
-
-const keyedLazy = (): (<A extends ReadonlyArray<unknown>>(
-  key: string,
-  view: (...args: A) => Content,
-  args: A,
-) => Content) => {
-  const kept = new Map<string, LazyView>()
-  return (key, view, args) => {
-    const last = kept.get(key)
-    if (
-      last !== undefined &&
-      last.args.length === args.length &&
-      last.args.every((value, index) => value === args[index])
-    )
-      return last.view
-    const built = view(...args)
-    kept.set(key, { args, view: built })
     return built
   }
 }
@@ -1990,21 +1948,7 @@ const seriesTable = (
           }),
         )
         .children(
-          h.caption
-            .class(
-              css({
-                position: 'absolute',
-                width: '1px',
-                height: '1px',
-                padding: '0',
-                margin: '-1px',
-                overflow: 'hidden',
-                clip: 'rect(0, 0, 0, 0)',
-                whiteSpace: 'nowrap',
-                borderWidth: '0',
-              }),
-            )
-            .children(`${spec.title} · ${spec.unit}`),
+          h.caption.class(css({ srOnly: true })).children(`${spec.title} · ${spec.unit}`),
           h.thead.children(
             h.tr
               .class(
@@ -2869,8 +2813,6 @@ const stateTimelineView = (
   )
 }
 
-const kindColor = (kind: Kind): string => `#${KINDS[kind].color.toString(16).padStart(6, '0')}`
-
 const mix = (ledger: Ledger, shown: (kind: RequestKind) => boolean, h: H<Message>): Content => {
   const t = copy(h)
 
@@ -2920,7 +2862,7 @@ const mix = (ledger: Ledger, shown: (kind: RequestKind) => boolean, h: H<Message
                   outerRadius: '96%',
                   paddingAngle: 2,
                   stroke: 'var(--card)',
-                  colors: kinds.map(([kind]) => kindColor(kind)),
+                  colors: kinds.map(([kind]) => packetColor(kind)),
                 },
                 h,
               ),
@@ -2960,7 +2902,7 @@ const mix = (ledger: Ledger, shown: (kind: RequestKind) => boolean, h: H<Message
                                   borderRadius: '2xs',
                                 }),
                               )
-                              .style({ background: kindColor(kind) })
+                              .style({ background: packetColor(kind) })
                               .children(),
                             h.span
                               .class(
@@ -2982,7 +2924,7 @@ const mix = (ledger: Ledger, shown: (kind: RequestKind) => boolean, h: H<Message
                           }),
                         ),
                       )
-                      .children(t.dashboard.s(compact(entry.rate))),
+                      .children(t.units.perSecond(compact(entry.rate))),
                     h.td
                       .class(
                         cx(
@@ -3104,7 +3046,7 @@ const causes = (ledger: Ledger, h: H<Message>): Content => {
                           }),
                         ),
                       )
-                      .children(t.dashboard.s(compact(rate))),
+                      .children(t.units.perSecond(compact(rate))),
                   ),
               ),
         ),
@@ -3245,7 +3187,7 @@ const nodeRow = (id: string, name: string, own: NodeLedger | undefined, h: H<Mes
             }),
           ),
         )
-        .children(t.dashboard.s(compact(own?.inbound ?? 0))),
+        .children(t.units.perSecond(compact(own?.inbound ?? 0))),
       h.td
         .class(
           cx(
@@ -3257,7 +3199,7 @@ const nodeRow = (id: string, name: string, own: NodeLedger | undefined, h: H<Mes
             }),
           ),
         )
-        .children(t.dashboard.s(compact(own?.capacity ?? 0))),
+        .children(t.units.perSecond(compact(own?.capacity ?? 0))),
       h.td.class(cell).children(
         h.div
           .class(
@@ -3323,7 +3265,7 @@ const nodeRow = (id: string, name: string, own: NodeLedger | undefined, h: H<Mes
                 }),
           ),
         )
-        .children(t.dashboard.s(compact(own?.dropped ?? 0))),
+        .children(t.units.perSecond(compact(own?.dropped ?? 0))),
       h.td
         .class(
           cx(
@@ -3844,18 +3786,6 @@ const cashSpark = (rows: ReadonlyArray<Row>, h: H<Message>): Content => {
     )
 }
 
-const teamName = (t: Messages, team: Game['teams'][number]): string => {
-  if (team.id === 'core' && team.name === 'Core') return t.team.coreTeam
-  const numbered = /^Team (\d+)$/.exec(team.name)
-  return numbered ? t.team.teamN(Number(numbered[1])) : team.name
-}
-
-const serviceName = (t: Messages, service: Game['services'][number]): string => {
-  if (service.id === 'monolith' && service.name === 'Monolith') return t.team.monolith
-  const numbered = /^Service (\d+)$/.exec(service.name)
-  return numbered ? t.team.serviceN(Number(numbered[1])) : service.name
-}
-
 const companyPanels = (
   model: Model,
   ledger: Ledger,
@@ -3876,10 +3806,10 @@ const companyPanels = (
   const credits = slaCreditsOf(game, ledger)
   const moneyRows: ReadonlyArray<readonly [string, string, Message?]> = [
     [t.dashboard.cash, money(game.cash)],
-    [t.dashboard.revenue, t.dashboard.s(money(ledger.revenue))],
-    [t.dashboard.burn, t.dashboard.s(money(ledger.burn))],
+    [t.dashboard.revenue, t.units.perSecond(money(ledger.revenue))],
+    [t.dashboard.burn, t.units.perSecond(money(ledger.burn))],
     [t.dashboard.net, t.dashboard.s2(net >= 0 ? '+' : '', money(net))],
-    [t.dashboard.payroll, t.dashboard.s(money(ledger.salaries))],
+    [t.dashboard.payroll, t.units.perSecond(money(ledger.salaries))],
     [t.dashboard.equity, percent(game.equity)],
     [t.dashboard.runway, runwayText(t, runway)],
     ...(credits > 0
@@ -3939,7 +3869,7 @@ const companyPanels = (
           { text: String(entry.headcount) },
           { text: entry.effective.toFixed(1) },
           { text: `×${entry.velocity.toFixed(2)}` },
-          { text: dhPerMinute(entry.devHoursPerSecond) },
+          { text: perMinute(entry.devHoursPerSecond) },
         ],
       })),
       h,
@@ -4390,9 +4320,7 @@ const incidentPanels = (
   ]
 }
 
-const RULES = ['errors', 'latency', 'saturation', 'queue', 'budget'] as const
-type Rule = (typeof RULES)[number]
-const ruleNameOf = (t: Messages): Record<Rule, string> => ({
+const ruleNameOf = (t: Messages): Record<AlertRule, string> => ({
   errors: t.dashboard.errorRate,
   latency: t.dashboard.latency,
   saturation: t.dashboard.saturation,
@@ -4410,7 +4338,7 @@ const alertStateCopy = (
   ignored: { color: MUTED, label: t.dashboard.ignoredState },
 })
 
-const alertStateOf = (game: Game, rule: Rule): AlertState =>
+const alertStateOf = (game: Game, rule: AlertRule): AlertState =>
   ignored(game, rule)
     ? 'ignored'
     : game.alarms[rule] >= ALERT_RULES[rule].seconds
@@ -4419,7 +4347,7 @@ const alertStateOf = (game: Game, rule: Rule): AlertState =>
         ? 'pending'
         : 'ok'
 
-const watchedOf = (game: Game, ledger: Ledger): Record<Rule, number> => {
+const watchedOf = (game: Game, ledger: Ledger): Record<AlertRule, number> => {
   const slowest = Object.entries(ledger.kinds).reduce(
     (most, [kind, entry]) =>
       entry === undefined ? most : Math.max(most, entry.p99 / PROFILES[kind as RequestKind].apdex),
@@ -4444,12 +4372,12 @@ const watchedOf = (game: Game, ledger: Ledger): Record<Rule, number> => {
   }
 }
 
-const asRule = (value: string | undefined): Rule | null =>
-  (RULES as ReadonlyArray<string>).includes(value ?? '') ? (value as Rule) : null
+const asRule = (value: string | undefined): AlertRule | null =>
+  (AlertRule.literals as ReadonlyArray<string>).includes(value ?? '') ? (value as AlertRule) : null
 
 const alertMarks = (
   model: Model,
-): ReadonlyArray<Readonly<{ rule: Rule; at: number; ignored: boolean }>> =>
+): ReadonlyArray<Readonly<{ rule: AlertRule; at: number; ignored: boolean }>> =>
   model.board.inbox.mail.flatMap((mail) => {
     const [, topic, about] = keyParts(mail)
     if (topic !== 'alert' && topic !== 'alert-ignored') return []
@@ -4468,7 +4396,7 @@ const alertTimeline = (model: Model, rows: ReadonlyArray<Row>, h: H<Message>): C
   const game = model.board.game
   const marks = alertMarks(model)
   const last = rows.length - 1
-  const lanes = RULES.map((rule) => {
+  const lanes = AlertRule.literals.map((rule) => {
     const given = ignored(game, rule)
     const states = rows.map(() => 'ok' as AlertState)
     for (const mark of marks) {
@@ -4506,14 +4434,14 @@ const alertTimeline = (model: Model, rows: ReadonlyArray<Row>, h: H<Message>): C
   )
 }
 
-const thresholdPicker = (rule: Rule, chosen: number, h: H<Message>): Content => {
+const thresholdPicker = (rule: AlertRule, chosen: number, h: H<Message>): Content => {
   const t = copy(h)
 
   const label = (threshold: number): string =>
     rule === 'latency' || rule === 'budget'
       ? `${threshold}×`
       : rule === 'queue'
-        ? t.dashboard.s3(threshold)
+        ? t.units.s(threshold)
         : `${Math.round(threshold * 1000) / 10}%`
   return h.div
     .class(
@@ -4565,23 +4493,23 @@ const alertTable = (game: Game, ledger: Ledger, h: H<Message>): Content => {
   const t = copy(h)
 
   const watched = watchedOf(game, ledger)
-  const limit = (rule: Rule): string =>
+  const limit = (rule: AlertRule): string =>
     rule === 'errors'
       ? percent(game.alertRules.errors, 1)
       : rule === 'latency'
         ? `${game.alertRules.latency}× T`
         : rule === 'queue'
-          ? t.dashboard.s3(game.alertRules.queue)
+          ? t.units.s(game.alertRules.queue)
           : rule === 'budget'
             ? `${game.alertRules.budget}×`
             : percent(game.alertRules.saturation)
-  const seen = (rule: Rule): string =>
+  const seen = (rule: AlertRule): string =>
     rule === 'errors'
       ? percent(watched.errors, 2)
       : rule === 'latency'
         ? `${watched.latency.toFixed(1)}× T`
         : rule === 'queue'
-          ? t.dashboard.s3(Math.round(watched.queue))
+          ? t.units.s(Math.round(watched.queue))
           : rule === 'budget'
             ? `${watched.budget.toFixed(1)}×`
             : percent(watched.saturation)
@@ -4591,7 +4519,7 @@ const alertTable = (game: Game, ledger: Ledger, h: H<Message>): Content => {
     t.dashboard.alertRules,
     t.dashboard.thePagersConditions,
     [t.dashboard.rule, t.dashboard.threshold, t.dashboard.now, t.dashboard.held, t.dashboard.state],
-    RULES.map((rule) => {
+    AlertRule.literals.map((rule) => {
       const state = alertStateCopy(t)[alertStateOf(game, rule)]
       return {
         key: rule,
@@ -4645,7 +4573,7 @@ const servicesTable = (
         key: kind,
         cells: [
           { text: t.catalog.kinds[kind].label },
-          { text: t.dashboard.s(rateText(entry.rate)) },
+          { text: t.units.perSecond(rateText(entry.rate)) },
           { text: percent(total > 0 ? entry.rate / total : 0) },
           { text: percent(failed, failed < 0.1 ? 2 : 1), color: failed > 0.01 ? RED : undefined },
           { text: formats(t).ms(entry.mean) },
@@ -4686,7 +4614,7 @@ const serviceTable = (game: Game, ledger: Ledger, only: string | null, h: H<Mess
         key: service.id,
         cells: [
           { text: serviceName(t, service) },
-          { text: t.dashboard.s(rateText(entry.rate)) },
+          { text: t.units.perSecond(rateText(entry.rate)) },
           { text: percent(total > 0 ? entry.rate / total : 0) },
           { text: percent(failed, failed < 0.1 ? 2 : 1), color: failed > 0.01 ? RED : undefined },
           { text: formats(t).ms(entry.mean) },
@@ -4704,18 +4632,6 @@ const waterfallTable = (game: Game, ledger: Ledger, kind: RequestKind, h: H<Mess
   const names = namesOf(t, game.nodes)
   const byId = new Map(game.nodes.map((node) => [node.id, node] as const))
   const pressured = ledger.bottleneckByKind[kind] ?? null
-  const limitName = (limit: Limit): string =>
-    ({
-      cpu: 'CPU',
-      credits: t.dashboard.cPUCredits,
-      memory: t.dashboard.memory,
-      workers: t.dashboard.workers,
-      connections: t.dashboard.connections,
-      network: t.dashboard.network,
-      disk: t.dashboard.disk,
-      throughput: t.dashboard.throughput,
-      none: t.dashboard.noLimit,
-    })[limit]
   const carriesKind = (id: string): boolean => (ledger.nodes[id]?.traffic[kind] ?? 0) > 0
   const incoming = new Set(
     ledger.links.filter((link) => (link.traffic[kind] ?? 0) > 0).map((link) => link.to),
@@ -4753,7 +4669,7 @@ const waterfallTable = (game: Game, ledger: Ledger, kind: RequestKind, h: H<Mess
             { text: formats(t).ms(hop) },
             { text: wait > 0 ? formats(t).queueWait(wait) : '—' },
             {
-              text: id === pressured ? limitName(own.limit) : '',
+              text: id === pressured ? limitNameOf(t)[own.limit] : '',
               color: id === pressured ? RED : undefined,
             },
           ],
@@ -4920,7 +4836,7 @@ const loadBalancer = (nodes: Game['nodes'], ledger: Ledger, h: H<Message>): Cont
             ? `${names.get(link.from) ?? link.from} → ${names.get(link.to) ?? link.to}`
             : (names.get(link.to) ?? link.to),
         value: link.rate,
-        text: t.dashboard.s(rateText(link.rate)),
+        text: t.units.perSecond(rateText(link.rate)),
       })),
   )
   return barList(
@@ -5061,9 +4977,9 @@ const databases = (nodes: Game['nodes'], ledger: Ledger, h: H<Message>): Content
                   text: `${Math.round(connections.used)}/${Math.round(connections.max)}`,
                   bar: { share, color: LEVEL_COLOR[levelOf(share, UTILIZATION)] },
                 },
-            { text: t.dashboard.s(compact(own?.inbound ?? 0)) },
+            { text: t.units.perSecond(compact(own?.inbound ?? 0)) },
             {
-              text: refused > 0.0005 ? t.dashboard.s(compact(refused)) : '—',
+              text: refused > 0.0005 ? t.units.perSecond(compact(refused)) : '—',
               color: refused > 0.0005 ? RED : undefined,
             },
             { text: lag === null ? '—' : formats(t).ms(lag) },
@@ -5092,7 +5008,7 @@ const evictions = (game: Game, ledger: Ledger, h: H<Message>): Content => {
           key: node.id,
           name: names.get(node.id) ?? t.catalog.components[node.type].name,
           value: share,
-          text: t.dashboard.s(compact(Math.round(own?.evictions ?? 0))),
+          text: t.units.perSecond(compact(Math.round(own?.evictions ?? 0))),
           color: PINK,
         }
       }),
@@ -5171,7 +5087,7 @@ const queues = (nodes: Game['nodes'], ledger: Ledger, h: H<Message>): Content =>
             { text: names.get(node.id) ?? t.catalog.components[node.type].name },
             { text: compact(node.depth) },
             { text: formats(t).queueWait(age) },
-            { text: t.dashboard.s(compact(drained)) },
+            { text: t.units.perSecond(compact(drained)) },
             { text: label, fill: LEVEL_COLOR[level] },
           ],
         }
@@ -5209,8 +5125,8 @@ const managed = (nodes: Game['nodes'], ledger: Ledger, h: H<Message>): Content =
           key: node.id,
           cells: [
             { text: names.get(node.id) ?? t.catalog.components[node.type].name },
-            { text: t.dashboard.s(compact(own?.inbound ?? 0)) },
-            { text: sent > 0 ? t.dashboard.s(compact(sent)) : '—' },
+            { text: t.units.perSecond(compact(own?.inbound ?? 0)) },
+            { text: sent > 0 ? t.units.perSecond(compact(sent)) : '—' },
             { text: formats(t).ms(own?.latency ?? 0) },
             {
               text: down ? t.dashboard.down : throttled ? t.dashboard.throttled : t.dashboard.up,
@@ -5461,7 +5377,7 @@ const topBar = (model: Model, h: H<Message>): Content => {
               className: css({
                 color: 'mutedForeground',
               }),
-              attributes: { 'aria-label': t.dashboard.closeEsc },
+              attributes: { 'aria-label': t.panels.closeEsc },
             },
             icon(
               h,
@@ -5937,7 +5853,7 @@ export const dashboardPanel = (
               { key: 'served', name: t.dashboard.served, color: TEAL, fill: true },
               { key: 'demand', name: t.dashboard.demand, color: MUTED, dashed: true },
             ],
-            format: (value) => t.dashboard.s(compact(value)),
+            format: (value) => t.units.perSecond(compact(value)),
             compare: 'served',
             ...(has(game, 'anomaly-detection')
               ? {

@@ -6,7 +6,6 @@ export const inspector: Messages['inspector'] = {
   replace: 'Reemplazar',
   everyClientIsReconnectingAtOnce:
     'Todos los clientes se reconectan a la vez. El Hub rechaza lo que no puede atender.',
-  throttleConnects: 'Limitar conexiones',
   aHeavyLoginHashBlocksThis:
     'Un hash de login pesado bloquea este bucle de eventos, y cada tipo que hay detrás espera.',
   moveLogin: 'Mover el login',
@@ -23,7 +22,6 @@ export const inspector: Messages['inspector'] = {
   outOfCPUCreditsThrottledTo: 'Sin créditos de CPU: limitado al 20% de CPU.',
   theWorkingSetDoesNotFit: 'El conjunto de trabajo no cabe en RAM: las lecturas van a disco.',
   memoryGrowsGBLeaked: (p0) => `La memoria crece: ${p0} GB de fuga.`,
-  restart: 'Reiniciar',
   upgradeClustersDH: (p0) => `Actualizar clústeres · ${p0} DH`,
   theProviderIsForcingAnUpgrade:
     'El proveedor está forzando una actualización. Los pods que usan APIs eliminadas se caen.',
@@ -57,7 +55,6 @@ export const inspector: Messages['inspector'] = {
   addIndex: 'Añadir índice',
   inbound: 'Entrante',
   outbound: 'Saliente',
-  s: (p0) => `${p0}/s`,
   load: 'Carga',
   ofS: (p0, p1) => `${p0} de ${p1}/s`,
   idle: 'inactivo',
@@ -101,7 +98,6 @@ export const inspector: Messages['inspector'] = {
   region: 'Región',
   region2: 'región',
   calls: 'Llamadas',
-  s2: (p0) => `${p0} s`,
   noRetries: 'Sin reintentos',
   retry3: 'Reintentar 3×',
   backoff: 'Backoff',

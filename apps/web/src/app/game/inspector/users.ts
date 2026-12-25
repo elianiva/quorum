@@ -8,11 +8,11 @@ import type { ErrorCause } from '@quorum/simulation/distribution'
 import type { Ledger } from '@quorum/simulation/ledger'
 import { eraOf, has } from '@quorum/simulation/lookups'
 import type { Game } from '@quorum/simulation/state'
-import { compact, rate } from '@quorum/ui/game/format'
+import { compact, rate, percent } from '@quorum/ui/game/format'
 import { Message } from '@/game/message.ts'
 import { packetColor, packetShapeOf } from '@quorum/ui/game/packets'
 import { FIGURE, NESTED } from '@quorum/ui/game/bits'
-import { type Content, type Panel, percent, row, section } from './shared.ts'
+import { type Content, type Panel, row, section } from './shared.ts'
 
 const packetMark = (kind: Kind, size: number, h: H<Message>): Content => {
   const shape = packetShapeOf(kind)
@@ -149,7 +149,7 @@ const traffic = (game: Game, ledger: Ledger, h: H<Message>): ReadonlyArray<Conte
                 row(
                   h,
                   t.inspectorUsers.causes[cause],
-                  t.inspectorUsers.s(rate(value)),
+                  t.units.perSecond(rate(value)),
                   value > 0.01 ? 'danger' : 'plain',
                 ),
             ),
@@ -173,7 +173,7 @@ export const usersPanel: Panel = {
         'plain',
       ),
       row(h, t.inspectorUsers.market, compact(ledger.market), 'plain'),
-      row(h, t.inspectorUsers.requests, t.inspectorUsers.s(rate(ledger.demand)), 'plain'),
+      row(h, t.inspectorUsers.requests, t.units.perSecond(rate(ledger.demand)), 'plain'),
       row(
         h,
         t.inspectorUsers.apdexNow,

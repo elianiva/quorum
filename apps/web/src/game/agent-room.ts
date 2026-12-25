@@ -10,13 +10,12 @@ import { AGENT_ROOMS_KEY, readStored, writeStored } from './storage.ts'
 
 const INTERVAL_MS = 5_000
 
-type RoomRecord = Readonly<{ writeKey: string; roomId: string; epoch: string }>
-
 const RoomRecord = Schema.Struct({
   writeKey: Schema.String,
   roomId: Schema.String,
   epoch: Schema.String,
 })
+type RoomRecord = typeof RoomRecord.Type
 const Rooms = Schema.Record(Schema.String, RoomRecord)
 const decodeRooms = Schema.decodeUnknownOption(Schema.fromJsonString(Rooms))
 

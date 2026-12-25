@@ -630,11 +630,12 @@ export const optionsHandlers = (model: Model): MessageCases<UpdateResult, Option
     const pick = Object.fromEntries(
       Object.entries(change).filter(([, value]) => value !== undefined),
     )
-    return model.board.game.sandbox
-      ? act(model, 'Search Engine set', Actions.setSearchOptions(model.board.game, nodeId, pick), {
-          undoable: true,
-        })
-      : act(model, 'Search Engine set', Actions.setSearchOptions(model.board.game, nodeId, pick))
+    return act(
+      model,
+      'Search Engine set',
+      Actions.setSearchOptions(model.board.game, nodeId, pick),
+      { undoable: model.board.game.sandbox },
+    )
   },
 
   StoreVariantChosen: ({ nodeId, storeVariant }) =>

@@ -30,7 +30,6 @@ export const inbox: Messages['inbox'] = {
   spam: 'スパム',
   trash: 'ゴミ箱',
   esc: 'Esc',
-  closeEsc: '閉じる (Esc)',
   labels: 'ラベル',
   all: 'すべて',
   mail: 'メール',

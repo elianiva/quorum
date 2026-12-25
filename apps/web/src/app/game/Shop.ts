@@ -21,7 +21,8 @@ import {
   presetPlan,
   type SlotKind,
 } from '@quorum/simulation/parts'
-import type { GameNode, IopsClass } from '@quorum/simulation/state'
+import type { Game, GameNode, IopsClass } from '@quorum/simulation/state'
+import { EYEBROW, FIGURE } from '@quorum/ui/game/bits'
 import { money } from '@quorum/ui/game/format'
 import {
   ArrowDown,
@@ -40,38 +41,14 @@ import { Message } from '../../game/message.ts'
 import type { Model, ShopMode, ShopSort } from '../../game/model.ts'
 import { buttonClass } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
+import { searchable } from './inspector/stack-picker.ts'
 import { shell } from './shell.ts'
 
-/* The eyebrow and figure type styles come from @quorum/ui/game/bits, which
-   imports the shared UI. The same Panda calls here produce the same classes. */
-const EYEBROW = css({
-  fontFamily: 'mono',
-  fontSize: 'type.10-5',
-  fontWeight: 'medium',
-  textTransform: 'uppercase',
-  letterSpacing: 'eyebrow',
-  color: 'mutedForeground',
-})
-
-const FIGURE = css({
-  fontFamily: 'mono',
-  fontVariantNumeric: 'tabular-nums',
-  letterSpacing: 'subtle',
-})
+const SORTS: ReadonlyArray<ShopSort> = ['recommended', 'price-asc', 'price-desc', 'capacity']
 
 const SLOT_ORDER: ReadonlyArray<SlotKind> = ['cpu', 'ram', 'disk']
 const SLOT_ICON = { cpu: Cpu, ram: MemoryStick, disk: HardDrive } as const
 const WEEK_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const
-
-const searchable = (text: string): string =>
-  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-
-const SORTS: ReadonlyArray<readonly [ShopSort, string]> = [
-  ['recommended', 'Recommended'],
-  ['price-asc', 'Price: low to high'],
-  ['price-desc', 'Price: high to low'],
-  ['capacity', 'Capacity'],
-]
 
 type PartCard = Readonly<{
   key: string
@@ -596,6 +573,11 @@ const INSTANCE_BODY = css({
 
 const PANEL_WIDTH = css({ maxWidth: 'calc(980px * var(--type-scale))' })
 
+const armPortDh = (game: Game, node: GameNode, family: FamilyId): number =>
+  family === 'arm' && node.type === 'server' && node.family !== 'arm' && !game.sandbox
+    ? LANGUAGES[RUNTIMES[node.runtime].language].armPortDh
+    : 0
+
 const instancePanel = (h: H<Message>, model: Model, node: GameNode, t: Messages) => {
   const game = model.board.game
   const family = model.shopFamily
@@ -608,10 +590,7 @@ const instancePanel = (h: H<Message>, model: Model, node: GameNode, t: Messages)
   const cards: ReadonlyArray<PartCard> = sizes.map(({ size, index }) => {
     const vcpu = size.vcpu
     const gb = Math.round(vcpu * kit.ramPerVcpu)
-    const port =
-      family === 'arm' && node.type === 'server' && node.family !== 'arm' && !game.sandbox
-        ? LANGUAGES[RUNTIMES[node.runtime].language].armPortDh
-        : 0
+    const port = armPortDh(game, node, family)
     const plan = unlocked ? presetPlan(game, node, family, index) : null
     const price = unlocked ? (plan?.price ?? 0) : instanceSwitchPrice(game, node, index)
     const projected = {
@@ -1068,10 +1047,7 @@ const partsPanel = (h: H<Message>, model: Model, node: GameNode, t: Messages) =>
             const gb = cpuReady ? Math.round((SIZES[node.size]?.vcpu ?? 0) * kit.ramPerVcpu) : 0
             const price = prices.ram(family)
             const locked = family === 'arm' && !has(game, 'arm-instances')
-            const port =
-              family === 'arm' && node.type === 'server' && node.family !== 'arm' && !game.sandbox
-                ? LANGUAGES[RUNTIMES[node.runtime].language].armPortDh
-                : 0
+            const port = armPortDh(game, node, family)
             return {
               key: `shop-ram-${family}`,
               title: t.catalog.families[family].name,
@@ -1168,11 +1144,11 @@ const partsPanel = (h: H<Message>, model: Model, node: GameNode, t: Messages) =>
       .on('change', ({ value }) => Message.ShopSortChosen({ sort: value as ShopSort }))
       .class(SORT_SELECT)
       .children(
-        SORTS.map(([value, label]) =>
+        SORTS.map((value) =>
           h.option
             .attr('value', value)
             .selected(value === model.shopSort)
-            .children(sorts[value] ?? label),
+            .children(sorts[value]),
         ),
       ),
   )

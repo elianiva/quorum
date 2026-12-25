@@ -1,12 +1,18 @@
-import { css } from '@quorum/styled-system/css'
 import { formats } from '@/i18n/format.ts'
 import { copy, nodeTitle } from '@/i18n/messages.ts'
 import type { H } from 'effect/ui/html/Html'
 import { burnOf } from '@quorum/simulation/lookups'
 import type { Game, GameNode } from '@quorum/simulation/state'
-import { money, rate } from '@quorum/ui/game/format'
+import { money, rate, percent } from '@quorum/ui/game/format'
 import { Message } from '@/game/message.ts'
-import { type Content, type Panel, caption, percent, row, section } from './shared.ts'
+import { type Content, type Panel, caption, row, section, prose } from './shared.ts'
+
+const streamOf = (game: Game, node: GameNode): GameNode | undefined =>
+  game.nodes.find(
+    (entry) =>
+      entry.type === 'log' &&
+      game.links.some((link) => link.from === node.id && link.to === entry.id),
+  )
 
 const changes = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Content> => {
   const t = copy(h)
@@ -16,25 +22,13 @@ const changes = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Conte
       entry.type === 'database' &&
       game.links.some((link) => link.from === entry.id && link.to === node.id),
   )
-  const stream = game.nodes.find(
-    (entry) =>
-      entry.type === 'log' &&
-      game.links.some((link) => link.from === node.id && link.to === entry.id),
-  )
+  const stream = streamOf(game, node)
   return [
     section(
       h,
       t.inspectorCdc.changeStream,
       [
-        h.p
-          .class(
-            css({
-              fontSize: 'type.12',
-              lineHeight: 'snug',
-              color: 'mutedForeground',
-            }),
-          )
-          .children(t.inspectorCdc.itReadsEveryWriteOffThe),
+        prose(h, t.inspectorCdc.itReadsEveryWriteOffThe),
         caption(
           h,
           source === undefined || stream === undefined
@@ -44,15 +38,7 @@ const changes = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Conte
                 nodeTitle(t, game, stream),
               ),
         ),
-        h.p
-          .class(
-            css({
-              fontSize: 'type.12',
-              lineHeight: 'snug',
-              color: 'mutedForeground',
-            }),
-          )
-          .children(t.inspectorCdc.itAddsLagAConsumerReads),
+        prose(h, t.inspectorCdc.itAddsLagAConsumerReads),
         caption(h, t.inspectorCdc.notBuiltTheDualWriteInconsistency),
       ],
       true,
@@ -64,16 +50,12 @@ export const cdcPanel: Panel = {
   stats: ({ game, node, ledger, own, h }) => {
     const t = copy(h)
 
-    const stream = game.nodes.find(
-      (entry) =>
-        entry.type === 'log' &&
-        game.links.some((link) => link.from === node.id && link.to === entry.id),
-    )
+    const stream = streamOf(game, node)
     const backlog = stream?.depth ?? 0
     const read = stream ? (ledger.nodes[stream.id]?.out.task ?? 0) : 0
     const behind = read > 0 ? backlog / read : 0
     return [
-      row(h, t.inspectorCdc.changes, t.inspectorCdc.s(rate(own.inbound)), 'plain'),
+      row(h, t.inspectorCdc.changes, t.units.perSecond(rate(own.inbound)), 'plain'),
       row(
         h,
         t.inspectorCdc.load,
@@ -92,9 +74,9 @@ export const cdcPanel: Panel = {
           : t.inspectorCdc.noStream,
         stream === undefined ? 'warn' : behind > stream.retain ? 'danger' : 'plain',
       ),
-      row(h, t.inspectorCdc.published, t.inspectorCdc.s(rate(own.out.task ?? 0)), 'plain'),
+      row(h, t.inspectorCdc.published, t.units.perSecond(rate(own.out.task ?? 0)), 'plain'),
       row(h, t.inspectorCdc.latency, formats(t).ms(own.latency), 'plain'),
-      row(h, t.inspectorCdc.burn, t.inspectorCdc.s(money(burnOf(game, node))), 'plain'),
+      row(h, t.inspectorCdc.burn, t.units.perSecond(money(burnOf(game, node))), 'plain'),
     ]
   },
   body: ({ game, node, h }) => [...changes(game, node, h)],

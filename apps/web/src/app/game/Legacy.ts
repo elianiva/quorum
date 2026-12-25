@@ -20,11 +20,11 @@ import { Message } from '@/game/message.ts'
 import { confirmSellOf, ledgerOf, stampedClip, type Model } from '@/game/model.ts'
 import { SurveyMessage } from '@/game/survey.ts'
 import { isSending, isSent, isSkipped } from '@/game/survey-machine.ts'
-import { EYEBROW, FIGURE, FIGURE_STYLE, FLOAT, NESTED, SCROLL, WELL } from '@quorum/ui/game/bits'
+import { EYEBROW, FIGURE, FIGURE_STYLE, FLOAT, NESTED, SCROLL } from '@quorum/ui/game/bits'
 import { icon } from '../ui/icon.ts'
 import { storySection } from './Story.ts'
 import { button } from './inspector/shared.ts'
-import { shell } from './shell.ts'
+import { shell, stat, stats } from './shell.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
@@ -134,42 +134,6 @@ const textarea = (
       editable,
     )
 }
-
-const stat = (h: H<Message>, name: string, value: string): Content =>
-  h.div
-    .key(name)
-    .class(
-      css({
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '1',
-        paddingInline: '4',
-        paddingBlock: '3',
-      }),
-    )
-    .children(
-      h.span.class(EYEBROW).children(name),
-      h.span.class(cx(FIGURE, css({ fontSize: 'type.18' }))).children(value),
-    )
-
-const stats = (h: H<Message>, columns: string, children: ReadonlyArray<Child>): Content =>
-  h.div
-    .class(
-      cx(
-        css({
-          display: 'grid',
-          width: '100%',
-          '& > :not(:last-child)': {
-            borderRightWidth: '1px',
-            borderRightStyle: 'solid',
-            borderColor: 'hairline',
-          },
-        }),
-        WELL,
-        columns,
-      ),
-    )
-    .children(...children)
 
 const footer = (h: H<Message>, children: ReadonlyArray<Child>): Content =>
   h.div

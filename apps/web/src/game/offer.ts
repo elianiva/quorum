@@ -1,7 +1,8 @@
 import { RESEARCH, type ResearchId } from '@quorum/simulation/catalog'
 import type { Refusal } from '@quorum/simulation/actions'
+import type { Board } from './model.ts'
 
-export type ResearchOffer = Readonly<{ id: ResearchId; what: string }>
+export type ResearchOffer = NonNullable<Board['researchOffer']>
 
 const named = (name: string): ResearchId | null =>
   (Object.keys(RESEARCH) as Array<ResearchId>).find((id) => RESEARCH[id].name === name) ?? null

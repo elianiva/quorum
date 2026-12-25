@@ -3,6 +3,7 @@ import { type SlotKind } from '@quorum/simulation/parts'
 import { type Ledger } from '@quorum/simulation/ledger'
 import { type Game, type RegionId } from '@quorum/simulation/state'
 import { type SeatActivity } from '@quorum/simulation/room'
+import { type RestartReason } from './renderer.ts'
 
 export type BoardSound = 'pull' | 'lift' | 'detent' | 'snap' | 'release'
 
@@ -21,7 +22,7 @@ export type BoardStart = Readonly<{
   /** An earlier board drew through the page's renderer, and reported how it started. */
   reused: boolean
   /** Why the board started over, or null for its first start. */
-  restart: 'context' | 'fonts' | null
+  restart: RestartReason | null
 }>
 
 export type BoardEvents = Readonly<{

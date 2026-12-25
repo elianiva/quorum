@@ -2,7 +2,6 @@ import type { Messages } from '../messages.ts'
 
 export const nodeList: Messages['nodeList'] = {
   nodes: 'Nœuds',
-  s: (p0) => `${p0}/s`,
   sizes: {
     nano: 'nano',
     micro: 'micro',

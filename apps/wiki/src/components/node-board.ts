@@ -2,16 +2,8 @@ import { HOME_REGION, type ComponentId } from '@quorum/simulation/catalog'
 import { nodeOrdinals } from '@quorum/simulation/labels'
 import { solveFlow } from '@quorum/simulation/solve'
 import { wired } from './node-sample.ts'
-import {
-  attachBoard,
-  fitBoard,
-  setBoard,
-  watchBoardTheme,
-  type BoardState,
-} from '@quorum/ui/board/board'
-
-const NOOP = () => {}
-watchBoardTheme()
+import type { BoardState } from '@quorum/ui/board/board'
+import { mountStillBoard } from './still-board.ts'
 
 export const drawNodeCard = (key: string, type: ComponentId, host: HTMLElement): (() => void) => {
   const { game: full, node } = wired(type)
@@ -37,24 +29,5 @@ export const drawNodeCard = (key: string, type: ComponentId, host: HTMLElement):
     inset: { top: 16, bottom: 16, left: 0 },
     pad: 8,
   }
-  setBoard(key, state)
-  const detach = attachBoard(key, host, {
-    onSlot: NOOP,
-    onNodeTap: NOOP,
-    onNodeMove: NOOP,
-    onFooter: NOOP,
-    onLink: NOOP,
-    onUnlink: NOOP,
-    onPlace: NOOP,
-    onEmptyTap: NOOP,
-    onNodeToggle: NOOP,
-    onBox: NOOP,
-  })
-  const frame = requestAnimationFrame(() => fitBoard(key))
-  const fitTimer = setTimeout(() => fitBoard(key), 400)
-  return () => {
-    cancelAnimationFrame(frame)
-    clearTimeout(fitTimer)
-    detach()
-  }
+  return mountStillBoard(key, host, state)
 }

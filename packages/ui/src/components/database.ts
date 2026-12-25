@@ -1,10 +1,9 @@
 import { DB_ENGINES, DB_RETENTIONS, STORAGE_IOPS } from '@quorum/simulation/catalog'
 import { dataGroupOf, leaderOfGroup, topologyOfGroup } from '@quorum/simulation/lookups'
-import { type ComponentView } from './shared.ts'
+import { connectionsRow, type ComponentView } from './shared.ts'
 
 export const database: ComponentView = {
   rows: ({ game, node, own, inbound, capacity, latency }) => {
-    const pool = own.connections
     const engine = DB_ENGINES[node.dbEngine]
     const shards = Math.max(1, Math.floor(node.shards))
     const topology = topologyOfGroup(game, dataGroupOf(game, node))
@@ -27,17 +26,7 @@ export const database: ComponentView = {
         value: STORAGE_IOPS[node.iops].name,
         tone: node.iops === 'provisioned' ? 'plain' : 'muted',
       },
-      {
-        glyph: 'connections',
-        name: 'Connections',
-        value: pool ? `${Math.round(pool.used)} / ${pool.max}` : '—',
-        tone:
-          pool && pool.used > pool.max
-            ? 'danger'
-            : pool && pool.used > pool.max * 0.8
-              ? 'warn'
-              : 'plain',
-      },
+      connectionsRow(own),
       ...(node.keep === 'keep'
         ? []
         : [

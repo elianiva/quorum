@@ -1,7 +1,7 @@
 import { Component, Mount } from 'effect/ui'
 import type { H } from 'effect/ui/html/Html'
 import { css, cx } from '@quorum/styled-system/css'
-import { FLOAT } from '@quorum/ui/game/bits'
+import { EYEBROW, FIGURE, FLOAT, WELL } from '@quorum/ui/game/bits'
 import { Effect } from 'effect'
 import { X } from 'lucide'
 import { Message } from '../../game/message.ts'
@@ -162,3 +162,39 @@ export const shell = (
           ...body,
         ),
     )
+
+export const stat = (h: H<Message>, name: string, value: string): Content =>
+  h.div
+    .key(name)
+    .class(
+      css({
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '1',
+        paddingInline: '4',
+        paddingBlock: '3',
+      }),
+    )
+    .children(
+      h.span.class(EYEBROW).children(name),
+      h.span.class(cx(FIGURE, css({ fontSize: 'type.18' }))).children(value),
+    )
+
+export const stats = (h: H<Message>, columns: string, children: ReadonlyArray<Child>): Content =>
+  h.div
+    .class(
+      cx(
+        css({
+          display: 'grid',
+          width: '100%',
+          '& > :not(:last-child)': {
+            borderRightWidth: '1px',
+            borderRightStyle: 'solid',
+            borderColor: 'hairline',
+          },
+        }),
+        WELL,
+        columns,
+      ),
+    )
+    .children(...children)

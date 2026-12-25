@@ -34,7 +34,6 @@ export const inbox: Messages['inbox'] = {
   spam: 'Spam',
   trash: 'Papelera',
   esc: 'Esc',
-  closeEsc: 'Cerrar (Esc)',
   labels: 'Etiquetas',
   all: 'Todo',
   mail: 'Correo',

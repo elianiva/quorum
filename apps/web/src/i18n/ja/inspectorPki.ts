@@ -14,12 +14,10 @@ export const inspectorPki: Messages['inspectorPki'] = {
   theKeysLiveHereNotIn:
     '鍵はコードではなくここにあります。シークレット管理のリサーチは、鍵をフィッシングページからも遠ざけます。',
   lifetime: '有効期間',
-  d: (p0) => `${p0}日`,
   expires: '失効',
   notIssuedYet: '未発行',
   expired: '期限切れ',
   inD: (p0) => `${p0}日後`,
   renewsAt: '更新',
   burn: '支出',
-  s: (p0) => `${p0}/s`,
 }

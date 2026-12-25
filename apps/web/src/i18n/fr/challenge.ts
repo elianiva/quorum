@@ -2,13 +2,11 @@ import type { Messages } from '../messages.ts'
 
 export const challenge: Messages['challenge'] = {
   cost: 'Coût',
-  s: (p0) => `${p0}/s`,
   tail: 'Latence p99',
   complexity: 'Complexité',
   margin: 'Marge',
   devHours: 'Heures de développement',
   errors: 'Erreurs',
-  dH: (p0) => `${p0} DH`,
   run: 'Lancer',
   finish: 'Terminer',
   rebuild: 'Reconstruire',

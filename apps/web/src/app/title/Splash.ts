@@ -6,19 +6,7 @@ import { Locale } from '../../i18n/index.ts'
 import { splashWords } from '../../i18n/splash/index.ts'
 import * as S from '../../game/title-styles.ts'
 
-const HIDDEN = css({
-  position: 'absolute',
-  width: '1px',
-  height: '1px',
-  padding: '0',
-  margin: '-1px',
-  overflow: 'hidden',
-  clip: 'rect(0, 0, 0, 0)',
-  whiteSpace: 'nowrap',
-  borderWidth: '0',
-})
-
-const STAGE = css({
+export const SCREEN = css({
   height: '100dvh',
   width: '100%',
   overflow: 'hidden',
@@ -70,13 +58,13 @@ export type SplashProps<Msg> = Readonly<{
    reader steps back for the menu. */
 export const splash = <Msg>(h: H<Msg>, props: SplashProps<Msg>) => {
   const t = splashWords(props.locale)
-  return h.div.class(STAGE).children(
+  return h.div.class(SCREEN).children(
     h.main.class(cx('title-screen', S.ROOT)).children(
       h.div
         .key('splash')
         .class(S.SPLASH)
         .children(
-          h.h1.class(HIDDEN).children('Quorum'),
+          h.h1.class(css({ srOnly: true })).children('Quorum'),
           h.div.class(cx(S.READER, props.clocking && 'is-in')).children(
             h.div.class(S.READER_BODY).children(
               ...['is-tl', 'is-tr', 'is-bl', 'is-br'].map((at) =>

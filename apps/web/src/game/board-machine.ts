@@ -1,7 +1,7 @@
 import { Machine } from '@typeonce/effect-machine'
 import { Schema } from 'effect'
 import { ComponentId } from '@quorum/simulation/state'
-import { planState } from './machine.ts'
+import { planState } from '@quorum/simulation/machine'
 
 export const BoardFlow = Schema.TaggedUnion({
   Idle: {},

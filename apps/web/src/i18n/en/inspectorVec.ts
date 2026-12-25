@@ -13,7 +13,6 @@ export const inspectorVec = {
   nothingAnswersPromptsThroughItYet:
     'Nothing answers prompts through it yet. Link an App Server into it.',
   lookups: 'Lookups',
-  s: (p0: string | number | null) => `${p0}/s`,
   load: 'Load',
   ofS: (p0: string | number | null, p1: string | number | null) => `${p0} of ${p1}/s`,
   idle: 'idle',

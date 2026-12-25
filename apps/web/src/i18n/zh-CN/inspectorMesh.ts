@@ -11,7 +11,6 @@ export const inspectorMesh: Messages['inspectorMesh'] = {
   platform: '平台',
   engineers: (p0) => `${p0} 名工程师`,
   burn: '支出',
-  s: (p0) => `${p0}/秒`,
   eachSidecarRetries: (insight, hop, overhead) =>
     `每个边车都会重试并熔断其节点发出的链路，监视这些链路以获取洞察（+${insight}%），为每一跳增加 ${hop}，并占用机器 ${overhead}% 的 CPU。每个成员的支出要为它的边车买单，每个网格还会占用平台开发工时。`,
 }

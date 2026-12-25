@@ -2,16 +2,16 @@ import type { View } from 'effect/ui'
 import type { H } from 'effect/ui/html/Html'
 import { CVE_TERMS, GLOSSARY_CATEGORIES, type GlossaryEntry } from '@quorum/simulation/catalog'
 import { css, cx } from '@quorum/styled-system/css'
+import { EYEBROW } from '@quorum/ui/game/bits'
+import { langOf } from '../../i18n/lang.ts'
 import { proseStyle } from '../../prose-style.ts'
 import type { Page } from '../page.ts'
 import { prose } from '../prose.ts'
-import { EYEBROW } from './eras-visuals.ts'
 import {
   authored,
   headingsFor,
   link,
   linkList,
-  page,
   paragraph,
   section,
   termName,
@@ -19,30 +19,11 @@ import {
   titleOf,
   type Lang,
 } from './shared.ts'
+import { pageOf } from './components-page.ts'
 
 export { termPath }
 
-/**
- * `page` fills in the defaults a generated page shares, but its fields are
- * typed for one message type. The pages here carry their own.
- */
-const pageOf = <Msg>(
-  l: Lang,
-  fields: Partial<Page<Msg>> & Pick<Page<Msg>, 'kind' | 'path' | 'title' | 'summary'>,
-): Page<Msg> => page(l, fields as never) as Page<Msg>
-
-const CATEGORY_NAMES: Readonly<Record<(typeof GLOSSARY_CATEGORIES)[number], string>> = {
-  performance: 'Performance',
-  reliability: 'Reliability',
-  observability: 'Observability',
-  data: 'Data',
-  runtimes: 'Runtimes',
-  network: 'Network',
-  security: 'Security',
-  delivery: 'Delivery',
-  team: 'Team',
-  business: 'Business',
-}
+const CATEGORY_NAMES = langOf('en').t.reference.categories
 
 const entity = <Msg>(l: Lang, entry: GlossaryEntry, order: number): Page<Msg> => {
   const path = termPath(entry.id)

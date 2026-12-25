@@ -30,7 +30,6 @@ export const inbox: Messages['inbox'] = {
   spam: '垃圾邮件',
   trash: '回收站',
   esc: 'Esc',
-  closeEsc: '关闭（Esc）',
   labels: '标签',
   all: '全部',
   mail: '邮件',

@@ -18,7 +18,6 @@ export const inspectorWs: Messages['inspectorWs'] = {
     'Una sola máquina recibe todas las conexiones: los tamaños mayores añaden gasto y ninguna capacidad.',
   connections: 'Conexiones',
   messages: 'Mensajes',
-  s: (p0: string | number | null) => `${p0}/s`,
   latency: 'Latencia',
   dropped: 'Descartados',
   burn: 'Gasto',

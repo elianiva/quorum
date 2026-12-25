@@ -31,7 +31,6 @@ export const inspectorShared = {
   hotKeys: 'Hot keys',
   oneShard: 'One shard',
   split: 'Split',
-  monolith: 'Monolith',
   openNode: (name: string) => `Open ${name}`,
   kindShort: {
     page: 'Page',

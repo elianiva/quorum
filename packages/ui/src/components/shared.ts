@@ -99,8 +99,6 @@ export type Footer = Readonly<{
   tone: 'accent' | 'ok' | 'muted' | 'danger'
 }>
 
-export const pct = (value: number): string => `${Math.round(value * 100)}%`
-
 export const outRate = (ledger: Ledger, id: string): number =>
   ledger.links.reduce((sum, link) => (link.from === id ? sum + link.rate : sum), 0)
 
@@ -108,6 +106,21 @@ export const membersOf = (game: Game, node: GameNode): ReadonlyArray<GameNode> =
   game.nodes.filter((entry) =>
     game.links.some((link) => link.from === entry.id && link.to === node.id),
   )
+
+export const connectionsRow = (own: Ledger['nodes'][string]): Row => {
+  const pool = own.connections
+  return {
+    glyph: 'connections',
+    name: 'Connections',
+    value: pool ? `${Math.round(pool.used)} / ${pool.max}` : '—',
+    tone:
+      pool && pool.used > pool.max
+        ? 'danger'
+        : pool && pool.used > pool.max * 0.8
+          ? 'warn'
+          : 'plain',
+  }
+}
 
 export type Layout = Readonly<{
   rows: number

@@ -125,12 +125,12 @@ const toolFactsOf = (
   ],
   pulumi: [
     [t.mirror.plan, t.mirror.recordedState],
-    [t.mirror.apply2, t.mirror.min(MIRROR_TIME_MINUTES)],
+    [t.mirror.apply2, t.units.min(MIRROR_TIME_MINUTES)],
     [t.mirror.drift, 'pulumi refresh'],
   ],
   alchemy: [
     [t.mirror.plan, t.mirror.recordedState],
-    [t.mirror.apply2, t.mirror.min(MIRROR_TIME_MINUTES)],
+    [t.mirror.apply2, t.units.min(MIRROR_TIME_MINUTES)],
     [t.mirror.drift, t.mirror.alchemyDriftRepair],
   ],
 })

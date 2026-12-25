@@ -19,7 +19,6 @@ export const inspectorSearch: Messages['inspectorSearch'] = {
   theJVMHeapHoldsCachesWithout:
     'El heap de la JVM guarda las cachés sin quitarle memoria a la caché del sistema de archivos.',
   refresh: 'Refresco',
-  s: (p0: string | number | null) => `${p0} s`,
   aNewDocumentIsSearchableWithin:
     'Un documento nuevo se puede buscar en un segundo, a cambio de CPU de indexación.',
   aNewDocumentWaitsUpTo: (p0: string | number | null) =>

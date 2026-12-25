@@ -16,27 +16,20 @@ export const paymentsPanel: Panel = {
       ),
       row(h, t.inspectorPayments.drawerSize, money(drawerSize(game, ledger.revenue)), 'plain'),
       row(h, t.inspectorPayments.spilled, money(game.spilled), game.spilled > 0 ? 'warn' : 'plain'),
-      row(h, t.inspectorPayments.revenue, t.inspectorPayments.s(money(ledger.revenue)), 'ok'),
+      row(h, t.inspectorPayments.revenue, t.units.perSecond(money(ledger.revenue)), 'ok'),
       ...(ledger.subscriptions > 0
         ? [
             row(
               h,
               t.inspectorPayments.subscriptions,
-              t.inspectorPayments.s(money(ledger.subscriptions)),
+              t.units.perSecond(money(ledger.subscriptions)),
               'ok',
             ),
           ]
         : []),
-      row(h, t.inspectorPayments.burn, t.inspectorPayments.s(money(ledger.burn)), 'plain'),
+      row(h, t.inspectorPayments.burn, t.units.perSecond(money(ledger.burn)), 'plain'),
       ...(ledger.salaries > 0
-        ? [
-            row(
-              h,
-              t.inspectorPayments.salaries,
-              t.inspectorPayments.s(money(ledger.salaries)),
-              'plain',
-            ),
-          ]
+        ? [row(h, t.inspectorPayments.salaries, t.units.perSecond(money(ledger.salaries)), 'plain')]
         : []),
     ]
   },

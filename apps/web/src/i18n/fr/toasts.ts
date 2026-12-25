@@ -203,7 +203,6 @@ export const toasts: Messages['toasts'] = {
     'Retour arrière. Les fonctionnalités seront livrées de nouveau au prochain déploiement.',
   listed: (legacy) => `Introduction en bourse réussie. +${legacy} points d’héritage.`,
   ipoFailed: 'L’introduction en bourse n’a pas abouti.',
-  noBridge: 'Aucun prêt-relais n’est sur la table.',
   bridgeTaken: (grant, share) => `Prêt-relais : ${grant} pour ${share} % du capital.`,
   perkBought: (name) => `${name} acheté.`,
   noSaveHere: 'Un bac à sable ou un défi n’a pas de sauvegarde.',

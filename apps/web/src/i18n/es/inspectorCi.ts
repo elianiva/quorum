@@ -8,10 +8,8 @@ export const inspectorCi: Messages['inspectorCi'] = {
     `${p0} despliegues al día con esta build y estrategia.`,
   deploys: 'Despliegues',
   deployTime: 'Tiempo de despliegue',
-  min: (p0: string | number | null) => `${p0} min`,
   blastRadius: 'Radio de impacto',
   upTo: (p0: string | number | null) => `hasta ${p0}`,
   burn: 'Gasto',
-  s: (p0: string | number | null) => `${p0}/s`,
   perDay: (count: string | number) => `${count}/día`,
 }

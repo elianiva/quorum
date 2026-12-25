@@ -6,21 +6,13 @@ import { css, cx } from '@quorum/styled-system/css'
 import { Effect, Schema, Stream } from 'effect'
 import {
   ArrowUpRight,
-  BookOpen,
   Check,
   ChevronDown,
-  FileText,
-  Gamepad2,
   Globe,
-  GraduationCap,
-  Info,
-  Lightbulb,
   Menu,
   Moon,
-  NotebookPen,
   Search as SearchIcon,
   Sun,
-  Wrench,
   X,
 } from 'lucide'
 import { langOf } from '../i18n/lang.ts'
@@ -30,6 +22,7 @@ import { indexUrl, loadIndex, search, type Hit, type Index } from '../search.ts'
 import { GAME_ORIGIN, REPOSITORY } from '../site.ts'
 import { githubMark } from './github.ts'
 import { icon } from './icon.ts'
+import { QUADRANTS } from './quadrant.ts'
 
 const indexes: Partial<Record<Locale, Index>> = {}
 
@@ -362,26 +355,6 @@ const languageSwitcher = (
     )
 }
 
-const iconButton = css({
-  width: '8',
-  height: '8',
-  flexShrink: '0',
-  placeItems: 'center',
-  borderRadius: 'md',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border',
-  color: 'mutedForeground',
-  transitionProperty:
-    'color, background-color, border-color, outline-color, text-decoration-color, fill, stroke',
-  transitionDuration: 'fast',
-  transitionTimingFunction: 'default',
-  _hover: {
-    borderColor: 'color-mix(in oklab, var(--foreground) 30%, transparent)',
-    color: 'foreground',
-  },
-})
-
 const searchView = (
   h: H<HeaderMessage>,
   model: HeaderModel,
@@ -467,9 +440,7 @@ const searchView = (
       .attr('data-search-trigger', '')
       .attr('data-needs-hydration', 'search-trigger')
       .on('click', HeaderMessage.SearchPanelOpened())
-      .class(
-        cx(iconButton, css({ display: model.panel ? 'none' : 'grid', sm: { display: 'none' } })),
-      )
+      .class(cx(tool, css({ display: model.panel ? 'none' : 'grid', sm: { display: 'none' } })))
       .children(icon(h, SearchIcon, css({ width: '4', height: '4' }))),
     h.div
       .class(css({ display: 'flex', width: '100%', alignItems: 'center', gap: '2' }))
@@ -536,7 +507,7 @@ const searchView = (
             .attr('type', 'button')
             .attr('aria-label', t.close)
             .on('click', HeaderMessage.SearchClosed())
-            .class(cx(iconButton, css({ display: 'grid', sm: { display: 'none' } })))
+            .class(cx(tool, css({ display: 'grid', sm: { display: 'none' } })))
             .children(icon(h, X, css({ width: '4', height: '4' }))),
       ),
     model.open &&
@@ -694,7 +665,7 @@ const sections = (
                 ),
               )
               .children(
-                icon(h, sectionIcon(section), css({ width: '4', height: '4' })),
+                icon(h, QUADRANTS[section].icon, css({ width: '4', height: '4' })),
                 l.t.quadrants[section].label,
               ),
           ]
@@ -702,19 +673,6 @@ const sections = (
       ),
   )
 }
-
-const SECTION_ICONS = {
-  play: Gamepad2,
-  tutorials: GraduationCap,
-  guides: Wrench,
-  explanation: Lightbulb,
-  patterns: NotebookPen,
-  reference: BookOpen,
-  design: FileText,
-  about: Info,
-} as const
-
-const sectionIcon = (section: (typeof SECTION_ORDER)[number]) => SECTION_ICONS[section]
 
 export const Header = Html.component({
   name: 'Header',

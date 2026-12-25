@@ -31,7 +31,16 @@ const PASSES = 4
 const HOP = 7
 export const SURFACE_MIN_PX = 22
 
-const keyOf = (link: RoutedLink): string => `${link.from}>${link.to}`
+const keys = new WeakMap<object, string>()
+
+export const linkKey = (link: RoutedLink): string => {
+  let key = keys.get(link)
+  if (key === undefined) {
+    key = `${link.from}>${link.to}`
+    keys.set(link, key)
+  }
+  return key
+}
 
 type Rect = Readonly<{ x0: number; y0: number; x1: number; y1: number }>
 
@@ -235,7 +244,7 @@ export const routeLinks = (
   }
 
   const history = new Float64Array(count * 2)
-  const order = [...ends].sort((a, b) => (keyOf(a.link) < keyOf(b.link) ? -1 : 1))
+  const order = [...ends].sort((a, b) => (linkKey(a.link) < linkKey(b.link) ? -1 : 1))
   let trees = new Map<string, Tree>()
   let paths = new Map<string, Array<number>>()
   const g = new Float64Array(count * 4)
@@ -347,7 +356,7 @@ export const routeLinks = (
       t.starts.add(start)
       const vertices = own.map((state) => state >> 2)
       for (let v = t.next.get(found >> 2) ?? -1; v >= 0; v = t.next.get(v) ?? -1) vertices.push(v)
-      paths.set(keyOf(end.link), vertices)
+      paths.set(linkKey(end.link), vertices)
     }
     let over = false
     for (let e = 0; e < count * 2; e += 1) {
@@ -476,7 +485,7 @@ export const routeLinks = (
 
   const corners = new Map<string, Array<Pt>>()
   for (const end of order) {
-    const key = keyOf(end.link)
+    const key = linkKey(end.link)
     const vertices = paths.get(key)
     if (!vertices) continue
     const bundle = end.link.to

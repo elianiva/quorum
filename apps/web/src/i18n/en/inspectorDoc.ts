@@ -9,7 +9,6 @@ export const inspectorDoc = {
   theTeamPanelChargesTheDev:
     'The Team panel charges the Dev Hours. The Database is the other side of this trade: joins and schemas, at the price of migrations.',
   inbound: 'Inbound',
-  s: (p0: string | number | null) => `${p0}/s`,
   load: 'Load',
   idle: 'idle',
   joins: 'Joins',

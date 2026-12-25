@@ -28,7 +28,6 @@ import {
   headingsFor,
   link,
   linkList,
-  page,
   paragraph,
   percent,
   researchLink,
@@ -36,17 +35,14 @@ import {
   table,
   type Lang,
 } from './shared.ts'
+import { pageOf } from './components-page.ts'
 import { GAME_ORIGIN } from '../../site.ts'
 import { componentList, componentsPlacing, incidentPath, sandboxPath } from './systems-links.ts'
-
-/** `page` keeps the shared defaults but its body is typed for `never`; these bodies send no message. */
-const definePage = <Msg>(l: Lang, fields: Parameters<typeof page>[1]): Page<Msg> =>
-  page(l, fields) as Page<Msg>
 
 const team = <Msg>(l: Lang): Page<Msg> => {
   const t = l.t.reference.team
   const { POLICIES, FEATURES, TASKS } = l.cat
-  return definePage<Msg>(l, {
+  return pageOf<Msg>(l, {
     kind: 'system',
     path: '/team',
     title: t.title,
@@ -141,7 +137,7 @@ const team = <Msg>(l: Lang): Page<Msg> => {
 const infrastructure = <Msg>(l: Lang): Page<Msg> => {
   const t = l.t.reference.infrastructure
   const { FAMILIES, REGION_INFO } = l.cat
-  return definePage<Msg>(l, {
+  return pageOf<Msg>(l, {
     kind: 'system',
     path: '/infrastructure',
     title: t.title,
@@ -259,7 +255,7 @@ const infrastructure = <Msg>(l: Lang): Page<Msg> => {
 const prestige = <Msg>(l: Lang): Page<Msg> => {
   const t = l.t.reference.prestige
   const { EXITS, PERKS, VENTURES, MUTATORS, ACHIEVEMENTS } = l.cat
-  return definePage<Msg>(l, {
+  return pageOf<Msg>(l, {
     kind: 'system',
     path: '/prestige',
     title: t.title,
@@ -393,7 +389,7 @@ const sandbox = <Msg>(l: Lang, def: GuidedSummary): Page<Msg> => {
   const incidents = [
     ...new Set(def.objectives.flatMap((objective) => objective.incident?.kind ?? [])),
   ]
-  return definePage<Msg>(l, {
+  return pageOf<Msg>(l, {
     kind: 'system',
     path,
     title: def.name,
@@ -502,7 +498,7 @@ export const systemPages = <Msg>(l: Lang): ReadonlyArray<Page<Msg>> => {
     id: theme.key,
     text: t.themes[theme.key],
   }))
-  const sandboxHub = definePage<Msg>(l, {
+  const sandboxHub = pageOf<Msg>(l, {
     kind: 'system',
     path: '/sandboxes',
     title: t.title,

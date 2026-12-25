@@ -13,7 +13,6 @@ export const inspectorMesh: Messages['inspectorMesh'] = {
   platform: 'プラットフォーム',
   engineers: (p0) => `エンジニア${p0}人`,
   burn: '支出',
-  s: (p0) => `${p0}/s`,
   eachSidecarRetries: (insight, hop, overhead) =>
     `各サイドカーはリトライし、自分のノードのリンクを遮断し、インサイトのために監視し（+${insight}%）、ホップごとに${hop}を足し、ボックスのCPUを${overhead}%使います。メンバーごとの支出がそのサイドカーを払い、メッシュごとにプラットフォームの開発時間がかかります。`,
 }

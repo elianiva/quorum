@@ -4,13 +4,13 @@ import type { H } from 'effect/ui/html/Html'
 import { css, cx } from '@quorum/styled-system/css'
 import { Effect, Schema, Stream } from 'effect'
 import { langOf, type Lang } from '../i18n/lang.ts'
-import type { Locale } from '../i18n/locale.ts'
+import { Locale } from '../i18n/locale.ts'
 
 const IDS = ['place', 'wire', 'rearrange'] as const
 
 const MountPractice = Mount.makeStream(
   'MountPractice',
-  { args: { id: Schema.Literals(IDS), locale: Schema.Literals(['en', 'es', 'ja']) } },
+  { args: { id: Schema.Literals(IDS), locale: Locale } },
   (node: HTMLElement, { id, locale }) =>
     Stream.callback<never>(() =>
       Effect.acquireRelease(

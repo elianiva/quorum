@@ -1,6 +1,6 @@
 import { Machine } from '@typeonce/effect-machine'
 import { Schema } from 'effect'
-import { planState } from './machine.ts'
+import { planState } from '@quorum/simulation/machine'
 import { Reveal as RevealSchema, type Reveal } from './machine-state.ts'
 
 const CUE_TICKS = 120

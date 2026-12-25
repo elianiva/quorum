@@ -81,7 +81,7 @@ const row = (h: H<Message>, line: Line, value: number, total: number): Content =
             }),
           ),
         )
-        .children(t.cost.s(money(value))),
+        .children(t.units.perSecond(money(value))),
       h.span
         .class(
           cx(
@@ -247,7 +247,7 @@ export const costPanel = (h: H<Message>, model: Model): View.Input<Message> => {
                     }),
                   ),
                 )
-                .children(t.cost.s(money(total))),
+                .children(t.units.perSecond(money(total))),
               localized.span
                 .class(
                   css({
@@ -276,7 +276,7 @@ export const costPanel = (h: H<Message>, model: Model): View.Input<Message> => {
                     }),
                   ),
                 )
-                .children(t.cost.s(money(revenue))),
+                .children(t.units.perSecond(money(revenue))),
               localized.span
                 .class(
                   css({
@@ -396,7 +396,7 @@ export const costPanel = (h: H<Message>, model: Model): View.Input<Message> => {
                   return figureRow(
                     localized,
                     `${service?.name ?? id} (${team?.name ?? 'core'})`,
-                    t.cost.s(money(cost)),
+                    t.units.perSecond(money(cost)),
                   )
                 }),
               ),

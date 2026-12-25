@@ -4,7 +4,6 @@ export const inspectorGw: Messages['inspectorGw'] = {
   routes: 'Routes',
   rateLimit: 'Limite de débit',
   off: 'Désactivé',
-  s: (p0) => `${p0}/s`,
   pastRequestsASecondTheyFail: (p0) =>
     `Au-delà de ${p0} requêtes par seconde, elles échouent en throttled.`,
   noLimitEveryRequestGoesOn: 'Aucune limite : chaque requête passe aux services.',

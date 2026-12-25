@@ -68,9 +68,6 @@ const out = (research: Research, outMessage: ResearchOutMessage): ResearchReturn
   outMessage,
 })
 
-export const queueIndex = (fromIndex: number, dropIndex: number): number =>
-  dropIndex > fromIndex ? dropIndex - 1 : dropIndex
-
 export const speedFactorOf = (speed: number): string =>
   Number.isInteger(speed) ? `${speed}` : `${Number(speed.toFixed(2))}`
 
@@ -86,7 +83,7 @@ const dragged = (research: Research, message: Drag.Message): ResearchReturn => {
     drop.toContainerId !== STUDY_QUEUE
   )
     return moved
-  const index = queueIndex(drop.fromIndex, drop.toIndex)
+  const index = Drag.queueIndex(drop.fromIndex, drop.toIndex)
   return index === drop.fromIndex
     ? moved
     : {

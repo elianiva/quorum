@@ -94,7 +94,7 @@ const searchRefresh = (node: GameNode, h: H<Message>): Content => {
     picker(
       h,
       'refresh',
-      SEARCH_REFRESH.map((entry) => [entry.seconds, t.inspectorSearch.s(entry.seconds)] as const),
+      SEARCH_REFRESH.map((entry) => [entry.seconds, t.units.s(entry.seconds)] as const),
       node.refresh,
       (refresh) => Message.SearchRefreshChosen({ nodeId: node.id, refresh }),
     ),

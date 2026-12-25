@@ -5,35 +5,7 @@ const first = (name: string | number | null | undefined): string => String(name)
 
 const SEVERITY = { critical: '危急', high: '高危', medium: '中危', low: '低危' } as const
 
-const ADVISORY: Readonly<Record<string, { readonly title: string; readonly what: string }>> = {
-  'CVE-2026-1337': {
-    title: 'HTTP 代理请求走私',
-    what: '精心构造的请求把第二个请求藏在第一个里面，代理将两者一并转发。于是，你的服务器回答了一个前门守卫根本没看见有人问过的问题。',
-  },
-  'CVE-2026-0451': {
-    title: '框架对任何 cookie 照单反序列化',
-    what: '框架会把收到的任何 cookie 直接还原成活生生的对象，不问来历。访客可以烤制一块 cookie，让它在进门时就执行代码。',
-  },
-  'CVE-2026-2718': {
-    title: '数据库在认证前执行远程代码',
-    what: '数据库引擎会在检查密码之前，执行握手期间收到的代码。它非常有礼貌：先让陌生人进门，再问对方是谁。',
-  },
-  'CVE-2026-0042': {
-    title: '深层依赖包在报错时泄露堆内存',
-    what: '藏在七层依赖之下的某个包，会把一块块堆内存贴进错误信息。没人选过这个包。没人知道它在那儿。',
-  },
-  'CVE-2026-3141': {
-    title: '校验器中的正则表达式拒绝服务漏洞',
-    what: '邮箱校验器遇到一个精心挑选的超长地址，就会无休止地回溯。只需一个注册表单，就能让 CPU 忙到宇宙热寂，或者下次部署，哪个先到算哪个。',
-  },
-  'CVE-2026-1024': {
-    title: '日志库记录什么就执行什么',
-    what: '日志记录器把某些字符串当作指令，还会热心地执行。任何能把文本写进日志行的人，比如写入一个用户名，都能在你的服务器上运行代码。',
-  },
-}
-
-const advisory = (v: LetterVars): { readonly title: string; readonly what: string } =>
-  ADVISORY[String(v['id'])] ?? { title: String(v['title']), what: String(v['what']) }
+const advisory = (v: LetterVars) => ({ title: String(v['title']), what: String(v['what']) })
 
 const score = (v: LetterVars): string => Number(v['score']).toFixed(1)
 

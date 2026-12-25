@@ -12,7 +12,6 @@ export const inspectorCdc: Messages['inspectorCdc'] = {
   notBuiltTheDualWriteInconsistency:
     '未構築：これが取り除く二重書き込みの不整合。ビルドが二度書くことはないからです。',
   changes: '変更',
-  s: (p0) => `${p0}/s`,
   load: '負荷',
   ofS: (p0, p1) => `${p0} / ${p1}/s`,
   idle: 'アイドル',

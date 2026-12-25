@@ -86,7 +86,7 @@ const loadBalancer = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<
       picker(
         h,
         'check-every',
-        CHECK_INTERVALS.map((seconds) => [seconds, t.inspectorLb.s(seconds)] as const),
+        CHECK_INTERVALS.map((seconds) => [seconds, t.units.s(seconds)] as const),
         node.checkEvery,
         (checkEvery) => Message.HealthCheckChosen({ nodeId: node.id, checkEvery }),
         (seconds) => checked || seconds === 10,

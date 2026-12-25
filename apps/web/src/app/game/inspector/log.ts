@@ -1,4 +1,3 @@
-import { css } from '@quorum/styled-system/css'
 import { copy, type Messages } from '@/i18n/messages.ts'
 import type { H } from 'effect/ui/html/Html'
 import {
@@ -12,7 +11,16 @@ import { burnOf, logLoss, logReplicas } from '@quorum/simulation/lookups'
 import type { Acks, GameNode } from '@quorum/simulation/state'
 import { compact, money, rate } from '@quorum/ui/game/format'
 import { Message } from '@/game/message.ts'
-import { type Content, type Panel, caption, percentNumber, picker, row, section } from './shared.ts'
+import {
+  type Content,
+  type Panel,
+  caption,
+  percentNumber,
+  picker,
+  row,
+  section,
+  prose,
+} from './shared.ts'
 
 const retentionLabel = (t: Messages, seconds: number): string =>
   seconds >= 1_440
@@ -91,15 +99,7 @@ const events = (node: GameNode, h: H<Message>): ReadonlyArray<Content> => {
         node.retain,
         (retain) => Message.LogOptionsChosen({ nodeId: node.id, retain }),
       ),
-      h.p
-        .class(
-          css({
-            fontSize: 'type.12',
-            lineHeight: 'snug',
-            color: 'mutedForeground',
-          }),
-        )
-        .children(t.inspectorLog.messagesStayAfterTheyAreRead),
+      prose(h, t.inspectorLog.messagesStayAfterTheyAreRead),
     ]),
   ]
 }
@@ -110,7 +110,7 @@ export const logPanel: Panel = {
 
     const lag = node.depth / Math.max(1, own.capacity)
     return [
-      row(h, t.inspectorLog.inbound, t.inspectorLog.s(rate(own.inbound)), 'plain'),
+      row(h, t.inspectorLog.inbound, t.units.perSecond(rate(own.inbound)), 'plain'),
       row(
         h,
         t.inspectorLog.lag,
@@ -120,7 +120,7 @@ export const logPanel: Panel = {
       row(
         h,
         t.inspectorLog.behind,
-        node.depth < 1 ? t.inspectorLog.caughtUp : t.inspectorLog.s2(Math.round(lag)),
+        node.depth < 1 ? t.inspectorLog.caughtUp : t.units.s(Math.round(lag)),
         lag > node.retain ? 'danger' : lag > node.retain / 2 ? 'warn' : 'plain',
       ),
       row(
@@ -136,7 +136,7 @@ export const logPanel: Panel = {
         t.inspectorLog.replicasAndAcks(logReplicas(node), t.catalog.logAcks[node.acks].name),
         'plain',
       ),
-      row(h, t.inspectorLog.burn, t.inspectorLog.s(money(burnOf(game, node))), 'plain'),
+      row(h, t.inspectorLog.burn, t.units.perSecond(money(burnOf(game, node))), 'plain'),
     ]
   },
   body: ({ node, h }) => [...events(node, h)],

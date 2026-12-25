@@ -877,7 +877,6 @@ export const setCeremony = (run: (() => number | undefined) | undefined): void =
 }
 
 /* Collecting in a streak climbs the scale to the octave, and resets after a pause. */
-const STREAK = [0, 2, 4, 7, 9, 12]
 const STREAK_GAP_MS = 1600
 let streak = 0
 let streakAt = -Infinity
@@ -890,9 +889,9 @@ export const play = (sound: Sound, pitch = 1, spatial = false): void => {
   lastPlayed.set(sound, now)
   let shifted = pitch
   if (sound === 'coin') {
-    streak = now - streakAt < STREAK_GAP_MS ? Math.min(streak + 1, STREAK.length - 1) : 0
+    streak = now - streakAt < STREAK_GAP_MS ? Math.min(streak + 1, PENTATONIC.length - 1) : 0
     streakAt = now
-    shifted *= 2 ** (STREAK[streak]! / 12)
+    shifted *= 2 ** (PENTATONIC[streak]! / 12)
   }
   /* With the music on, the round and the Era are one ceremony on the downbeat;
      the fanfare's latch and thump land with its first chord. */

@@ -24,20 +24,18 @@ import { badge } from '../ui/badge.ts'
 import { icon } from '../ui/icon.ts'
 import { compact } from '@quorum/ui/game/format'
 import { recipeOf } from '@quorum/ui/game/pools'
-import { EYEBROW, FIGURE, toneText, type Tone } from '@quorum/ui/game/bits'
+import { EYEBROW, FIGURE } from '@quorum/ui/game/bits'
 import { POOL_ICONS, poolColor } from '@quorum/ui/game/pool-visuals'
 import { button, closeButton } from './inspector/shared.ts'
 
 type Content = View.Content<Message>
 
 /* The Insight cost chip `@quorum/ui/game/bits` drew, hand-written for Effect UI. */
-const insightChip = (
+export const insightChip = (
   h: H<Message>,
   pool: InsightPool,
   figure: string,
   name: string,
-  grey = false,
-  tone: Tone = 'plain',
 ): Content =>
   h.span
     .attr('title', `${name} ${figure}`)
@@ -60,7 +58,7 @@ const insightChip = (
             display: 'inline-flex',
           }),
         )
-        .style({ color: grey ? 'var(--muted-foreground)' : poolColor(pool) })
+        .style({ color: poolColor(pool) })
         .children(
           icon(
             h,
@@ -72,18 +70,7 @@ const insightChip = (
             }),
           ),
         ),
-      h.span
-        .attr('aria-hidden', 'true')
-        .class(
-          grey
-            ? css({
-                color: 'mutedForeground',
-              })
-            : tone === 'plain'
-              ? ''
-              : toneText(tone),
-        )
-        .children(figure),
+      h.span.attr('aria-hidden', 'true').children(figure),
     )
 
 const ALARM = cx(

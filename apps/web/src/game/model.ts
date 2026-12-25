@@ -12,6 +12,7 @@ import {
   RESEARCH_TRACKS,
   type DockGroup,
 } from '@quorum/simulation/catalog'
+import { AlertRule } from '@quorum/simulation/events'
 import type { Ledger } from '@quorum/simulation/ledger'
 import { solveFlow } from '@quorum/simulation/solve'
 import { exitOffers } from '@quorum/simulation/exit'
@@ -320,7 +321,7 @@ export const Board = Schema.Struct({
   nodeSample: Schema.NullOr(Schema.Struct({ nodeId: Schema.String, time: Schema.Finite })),
   inbox: Inbox,
   dashboard: Dashboard,
-  alertQuiet: Schema.Array(Schema.Literals(['errors', 'latency', 'saturation', 'queue', 'budget'])),
+  alertQuiet: Schema.Array(AlertRule),
   researchOffer: Schema.NullOr(Schema.Struct({ id: ResearchId, what: Schema.String })),
   lastGoal: Schema.String,
   lastBottleneck: Schema.String,
@@ -451,9 +452,6 @@ export const exitLegacy = (model: Model): number | null => {
   const offers = exitOffers(model.board.game, ledgerOf(model))
   return offers.length === 0 ? null : Math.max(...offers.map((offer) => offer.legacy))
 }
-
-export const halted = (model: Model): boolean =>
-  !roomLive(model) && clockPausedOf(model.board.clock.mode)
 
 export const clockPaused = (model: Model): boolean =>
   !roomLive(model) && clockPausedOf(model.board.clock.mode)

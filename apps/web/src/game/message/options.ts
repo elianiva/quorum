@@ -1,3 +1,4 @@
+import { AlertRule } from '@quorum/simulation/events'
 import {
   Acks,
   Backup,
@@ -77,7 +78,7 @@ export const optionsCases = {
     kinds: Schema.NullOr(Schema.Array(RequestKind)),
   },
   AlertRuleChosen: {
-    rule: Schema.Literals(['errors', 'latency', 'saturation', 'queue', 'budget']),
+    rule: AlertRule,
     threshold: Schema.Finite,
   },
   SampleChosen: { nodeId: Schema.String, sampleRate: Schema.Finite },

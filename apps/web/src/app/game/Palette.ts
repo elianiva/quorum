@@ -16,6 +16,7 @@ import {
 } from '@/game/palette.ts'
 import type { Model } from '@/game/model.ts'
 import { icon } from '../ui/icon.ts'
+import { kbd } from '../ui/kbd.ts'
 import { partCells } from './Dock.ts'
 
 type Content = View.Content<Message>
@@ -58,29 +59,6 @@ const PaletteFocus = Mount.make('PaletteFocus', {}, (element: HTMLElement) =>
     }),
   ).pipe(Effect.as(Component.noop)),
 )
-
-const KBD = css({
-  layerStyle: 'raised',
-  boxShadow: 'raised',
-  color: 'color-mix(in oklab, var(--foreground) 75%, transparent)',
-  height: '5',
-  width: 'fit-content',
-  minWidth: '5',
-  gap: '1',
-  borderRadius: 'sm',
-  paddingInline: '1.5',
-  fontFamily: 'mono',
-  fontSize: 'type.10-5',
-  fontWeight: 'medium',
-  pointerEvents: 'none',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  userSelect: 'none',
-})
-
-const kbd = (h: H<Message>, label: string, className = ''): Content =>
-  h.kbd.attr('data-slot', 'kbd').class(cx(KBD, className)).children(label)
 
 const shortcut = (command: PaletteCommand, h: H<Message>): Child =>
   command.keys === undefined

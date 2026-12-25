@@ -80,8 +80,6 @@ import {
   topologyOfGroup,
 } from './lookups.ts'
 import { awaitingFeatures, liveFeatures, rolloutOf } from './features.ts'
-
-export { rolloutOf }
 import { budgetVelocity } from './slo.ts'
 import {
   CORE_TEAM,

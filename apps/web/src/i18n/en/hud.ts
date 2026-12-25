@@ -1,7 +1,6 @@
 export const hud = {
   aboutInsight: 'About Insight',
   close: 'Close',
-  closeEsc: 'Close (Esc)',
   s: (p0: string | number | null) => `+${p0}/s`,
   insight: 'Insight',
   vitals: 'Vitals',
@@ -116,7 +115,6 @@ export const hud = {
     'This traffic reaches no Analytics tap. It earns no Insight, and you cannot see what it is. Link a tap to that path.',
   bridgeOffered: 'Bridge offered',
   outOfCash: 'Out of Cash',
-  runwayMonths: (months: string | number) => `${months} mo`,
   cashShortBridge: 'Cash is short: the investors’ bridge waits in the Company row',
   cashAndNet: 'Cash and its net change; runway in 30-day months',
   slaCredits: (credit: string | number, slo: string | number) =>

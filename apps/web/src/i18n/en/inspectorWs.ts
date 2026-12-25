@@ -15,7 +15,6 @@ export const inspectorWs = {
     'One box takes every connection: larger sizes add Burn and no room.',
   connections: 'Connections',
   messages: 'Messages',
-  s: (p0: string | number | null) => `${p0}/s`,
   latency: 'Latency',
   dropped: 'Dropped',
   burn: 'Burn',

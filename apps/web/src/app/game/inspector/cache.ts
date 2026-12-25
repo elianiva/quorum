@@ -42,10 +42,6 @@ const cache = (game: Game, node: GameNode, h: H<Message>): Content => {
             node.coalesce,
             (coalesce) => Message.CacheGuardChosen({ nodeId: node.id, coalesce }),
           ),
-        ]
-      : []),
-    ...(has(game, 'stampede-protection')
-      ? [
           picker(
             h,
             'early-expiry',

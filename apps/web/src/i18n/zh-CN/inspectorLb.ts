@@ -13,7 +13,6 @@ export const inspectorLb: Messages['inspectorLb'] = {
   off: '关闭',
   on: '开启',
   healthChecks: '健康检查',
-  s: (p0) => `${p0} 秒`,
   shallow: '浅层',
   deep: '深层',
   stickyHolds:

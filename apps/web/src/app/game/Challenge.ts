@@ -148,7 +148,7 @@ const figures = (model: Model, challenge: Challenge, ledger: Ledger, h: H<Messag
       figureRow(
         t.challenge.cost,
         Wallet,
-        t.challenge.s(money(ledger.burn)),
+        t.units.perSecond(money(ledger.burn)),
         targets.cost !== undefined && ledger.burn > targets.cost ? 'danger' : 'plain',
         h,
       ),
@@ -334,7 +334,7 @@ const fixes = (model: Model, h: H<Message>): Child => {
                   }),
                 ),
               )
-              .children(t.challenge.dH(TASKS[fix].dh)),
+              .children(t.units.devHours(TASKS[fix].dh)),
           )
       }),
     )

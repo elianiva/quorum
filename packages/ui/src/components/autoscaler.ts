@@ -1,5 +1,6 @@
+import { percent } from '../game/format.ts'
 import { autoscalerViewOf } from '@quorum/simulation/scaling'
-import { pct, type ComponentView } from './shared.ts'
+import { type ComponentView } from './shared.ts'
 
 const signalName = (signal: 'cpu' | 'load' | 'rps' | 'queue'): string =>
   signal === 'cpu' ? 'CPU' : signal === 'load' ? 'Load' : signal === 'rps' ? 'Requests' : 'Queue'
@@ -44,11 +45,11 @@ export const autoscaler: ComponentView = {
       {
         glyph: 'load',
         name: 'Now',
-        value: view.members.length === 0 ? '—' : `${signalName(signal)} ${pct(reading)}`,
+        value: view.members.length === 0 ? '—' : `${signalName(signal)} ${percent(reading)}`,
         tone: reading >= 1.2 ? 'danger' : reading >= target ? 'warn' : 'plain',
         bar: Math.min(reading, 1),
       },
-      { glyph: 'policy', name: 'Target', value: view.members.length === 0 ? '—' : pct(target) },
+      { glyph: 'policy', name: 'Target', value: view.members.length === 0 ? '—' : percent(target) },
       {
         glyph: 'policy',
         name: 'Range',

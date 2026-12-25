@@ -10,7 +10,6 @@ export const inspectorVec: Messages['inspectorVec'] = {
   nothingAnswersPromptsThroughItYet:
     'まだ何もこれを通してプロンプトに答えていません。アプリサーバーをリンクしてください。',
   lookups: '検索回数',
-  s: (p0) => `${p0}/s`,
   load: '負荷',
   ofS: (p0, p1) => `${p0} / ${p1}/s`,
   idle: 'アイドル',

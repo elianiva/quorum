@@ -1,6 +1,7 @@
 import type { AutoscalerView, ScaleState } from '@quorum/simulation/scaling'
 import type { ScaleSignal } from '@quorum/simulation/state'
 import type { Messages } from '@/i18n/messages.ts'
+import { percent } from '@quorum/ui/game/format'
 
 export const signalLabelOf = (t: Messages, signal: ScaleSignal): string =>
   signal === 'cpu'
@@ -26,22 +27,28 @@ export const readingOf = (
 ): string =>
   t.inspectorAutoscaler.readingTarget(
     signalLabelOf(t, state.signal),
-    `${Math.round(state.reading * 100)}%`,
-    `${Math.round(state.target * 100)}%`,
+    percent(state.reading),
+    percent(state.target),
   )
+
+const scalingOf = (
+  t: Messages,
+  { phase, wanted, copies, cooldown }: AutoscalerView | ScaleState,
+): string | null =>
+  phase === 'up'
+    ? cooldown > 0
+      ? t.inspectorAutoscaler.addCopies(wanted - copies, Math.ceil(cooldown))
+      : t.inspectorAutoscaler.addNow(wanted - copies)
+    : phase === 'down'
+      ? cooldown > 0
+        ? t.inspectorAutoscaler.removeCopies(1, Math.ceil(cooldown))
+        : t.inspectorAutoscaler.removeNow(1)
+      : null
 
 export const nextOf = (t: Messages, state: ScaleState): string => {
   if (state.phase === 'booting') return t.inspectorAutoscaler.readyIn(Math.ceil(state.readyIn))
-  if (state.phase === 'up') {
-    const copies = state.wanted - state.copies
-    return state.cooldown > 0
-      ? t.inspectorAutoscaler.addCopies(copies, Math.ceil(state.cooldown))
-      : t.inspectorAutoscaler.addNow(copies)
-  }
-  if (state.phase === 'down')
-    return state.cooldown > 0
-      ? t.inspectorAutoscaler.removeCopies(1, Math.ceil(state.cooldown))
-      : t.inspectorAutoscaler.removeNow(1)
+  const scaling = scalingOf(t, state)
+  if (scaling !== null) return scaling
   if (state.phase === 'paused') return t.inspectorAutoscaler.paused
   if (state.atLimit === 'max') return t.inspectorAutoscaler.atMax
   if (state.atLimit === 'min') return t.inspectorAutoscaler.atMin
@@ -52,16 +59,8 @@ export const viewNextOf = (t: Messages, view: AutoscalerView): string => {
   if (view.members.length === 0) return '—'
   if (view.phase === 'paused') return t.inspectorAutoscaler.paused
   if (view.phase === 'booting') return t.inspectorAutoscaler.scalingTo(view.wanted)
-  if (view.phase === 'up') {
-    const copies = view.wanted - view.copies
-    return view.cooldown > 0
-      ? t.inspectorAutoscaler.addCopies(copies, Math.ceil(view.cooldown))
-      : t.inspectorAutoscaler.addNow(copies)
-  }
-  if (view.phase === 'down')
-    return view.cooldown > 0
-      ? t.inspectorAutoscaler.removeCopies(1, Math.ceil(view.cooldown))
-      : t.inspectorAutoscaler.removeNow(1)
+  const scaling = scalingOf(t, view)
+  if (scaling !== null) return scaling
   if (view.members.some((member) => member.atLimit === 'max')) return t.inspectorAutoscaler.atMax
   return view.members.every((member) => member.atLimit === 'min')
     ? t.inspectorAutoscaler.atMin

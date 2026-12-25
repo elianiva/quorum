@@ -1,7 +1,6 @@
 import type { Messages } from '../messages.ts'
 
 export const cost: Messages['cost'] = {
-  s: (p0) => `${p0}/秒`,
   burn: '支出',
   revenue: '收入',
   margin: '利润率',

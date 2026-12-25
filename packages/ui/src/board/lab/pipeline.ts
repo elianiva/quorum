@@ -1,16 +1,6 @@
 import { COMPONENTS, COMPONENT_IDS, DOCK_OF } from '@quorum/simulation/catalog'
-import {
-  CARD_W,
-  CARD_CLEARANCE_PX,
-  heightOf,
-  layoutOf,
-  rowMid,
-  type Placed,
-  type Pt,
-} from '../geometry.ts'
-
-export type LabNode = Placed & Readonly<{ id: string; group: string }>
-export type LabLink = Readonly<{ from: string; to: string }>
+import { CARD_W, CARD_CLEARANCE_PX, heightOf, layoutOf, rowMid, type Pt } from '../geometry.ts'
+import type { LabLink, LabNode } from './measure.ts'
 
 export type Variant = Readonly<{
   name: string
@@ -32,7 +22,7 @@ export type Variant = Readonly<{
   key?: 'median' | 'mean'
 }>
 
-export const defaults: Variant = {
+export const defaults = {
   name: 'current',
   layering: 'longest',
   packing: 'push',
@@ -45,12 +35,10 @@ export const defaults: Variant = {
   patience: 4,
   initial: 'input',
   key: 'median',
-}
+} satisfies Variant
 
 const LANE_GAP = CARD_CLEARANCE_PX / 2
 const PITCH = CARD_W + CARD_CLEARANCE_PX * 3
-const MAX_SWEEPS = 24
-const PATIENCE = 4
 const ASPECT = 16 / 9
 
 type Item = Readonly<{ id: string | null; col: number; h: number; start: number }>
@@ -259,9 +247,9 @@ export const layout = (
   const clusterOf = (_node: LabNode, at: number) => clusterName[at]!
   const CLUSTERS: ReadonlyArray<string> =
     options.lanes === 'dynamic'
-      ? ['edge', 'compute', 'bridge', 'data']
+      ? LANE_NAMES
       : options.lanes === 'bridge'
-        ? ['edge', 'compute', 'bridge', 'data', 'ops']
+        ? BRIDGE_NAMES
         : ['edge', 'compute', 'data', 'ops']
 
   const discovery = byId.map(() => -1)
@@ -415,9 +403,7 @@ export const layout = (
     if (options.order === 'median')
       for (
         let sweep = 0;
-        sweep < (options.sweeps ?? MAX_SWEEPS) &&
-        idle < (options.patience ?? PATIENCE) &&
-        fewest > 0;
+        sweep < options.sweeps && idle < options.patience && fewest > 0;
         sweep += 1
       ) {
         const rightward = sweep % 2 === 0

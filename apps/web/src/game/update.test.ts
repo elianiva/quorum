@@ -47,6 +47,7 @@ import {
 } from './model.ts'
 import { TICK_MS, init, initialModel, update } from './update.ts'
 import { AppRoute } from './route.ts'
+import { inLab, send, tick } from './test-kit.ts'
 import { loadLocale } from '../i18n/messages.ts'
 import { CHALLENGES } from '@quorum/simulation/challenges'
 import { boxOf, crowds } from '@quorum/ui/board/geometry'
@@ -70,22 +71,13 @@ const storedWith = (
   return { index: JSON.stringify({ lastPlayed: file.id, companies: [file] }), id: file.id }
 }
 
-const tick = (model: Model, times = 1): Model => {
-  let current = model
-  for (let index = 0; index < times; index += 1)
-    current = update(current, Message.Ticked({ elapsedMs: TICK_MS })).model
-  return current
-}
+type Named = Readonly<{ name: string; args: Record<string, unknown> }>
+const names = (commands: ReadonlyArray<unknown> | undefined): ReadonlyArray<Named> =>
+  (commands ?? []) as ReadonlyArray<Named>
 
 const at = (path: string) => ({ pathname: path, search: '' })
 
 const answerOf = (mail?: Mail) => (mail?.phase._tag === 'Answered' ? mail.phase.answer : null)
-
-const inLab = (): Model => ({
-  ...initialModel(),
-  route: AppRoute.Company(),
-  board: { ...initialModel().board, game: newGame() },
-})
 
 test('dropping an engineer on another team moves them', () => {
   const game = preseedGame()
@@ -355,8 +347,6 @@ test('Research suspends board rendering without holding the clock, and closing i
 })
 
 describe('copy, cut, paste, and select all', () => {
-  const send = (model: Model, ...messages: ReadonlyArray<Message>): Model =>
-    messages.reduce((current, message) => update(current, message).model, model)
   const key = (value: string) => Message.KeyPressed({ key: value })
   const start = (): Model => {
     const model = { ...inLab(), board: { ...inLab().board, game: { ...preseedGame(), cash: 1e6 } } }
@@ -579,8 +569,6 @@ describe('the clock', () => {
 })
 
 describe('collecting the Payments drawer', () => {
-  const send = (model: Model, ...messages: ReadonlyArray<Message>): Model =>
-    messages.reduce((current, message) => update(current, message).model, model)
   const withPending = (): Model => {
     const model = inLab()
     return { ...model, board: { ...model.board, game: { ...model.board.game, pending: 42 } } }
@@ -640,8 +628,6 @@ describe('Tradeoff cards', () => {
       },
     },
   })
-  const send = (model: Model, ...messages: ReadonlyArray<Message>): Model =>
-    messages.reduce((current, message) => update(current, message).model, model)
 
   test('hovering asks the worker for a preview; leaving closes; the Game does not change', () => {
     const start = ready()
@@ -870,9 +856,6 @@ describe('Tradeoff cards', () => {
 })
 
 describe('Exit', () => {
-  const send = (model: Model, ...messages: ReadonlyArray<Message>): Model =>
-    messages.reduce((current, message) => update(current, message).model, model)
-
   test('an Exit pays Legacy, writes history, and the next company starts fresh with the record', () => {
     const game = { ...preseedGame(), stage: 4, users: 200_000, cash: 1e8 }
     const exited = send(
@@ -993,8 +976,6 @@ describe('Exit', () => {
 })
 
 describe('Challenges', () => {
-  const send = (model: Model, ...messages: ReadonlyArray<Message>): Model =>
-    messages.reduce((current, message) => update(current, message).model, model)
   const solved = (model: Model): Model =>
     send(
       model,
@@ -1092,9 +1073,6 @@ describe('Challenges', () => {
 })
 
 describe('M9: sound, achievements, keys', () => {
-  type Named = Readonly<{ name: string; args: Record<string, unknown> }>
-  const names = (commands: ReadonlyArray<unknown> | undefined): ReadonlyArray<Named> =>
-    (commands ?? []) as ReadonlyArray<Named>
   const incidentDue = (change: Partial<Model> = {}): Model => {
     const game = preseedGame()
     return {
@@ -1227,29 +1205,14 @@ describe('M9: sound, achievements, keys', () => {
 })
 
 describe('URL routing', () => {
-  type Named = Readonly<{ name: string; args: Record<string, unknown> }>
-  const named = (commands: ReadonlyArray<unknown> | undefined) =>
-    (commands ?? []) as ReadonlyArray<Named>
   const pushed = (commands: ReadonlyArray<unknown> | undefined) =>
-    named(commands)
+    names(commands)
       .filter((command) => command.name === 'PushUrl' || command.name === 'ReplaceUrl')
       .map((command) => `${command.name} ${String(command.args['url'])}`)
   const loads = (commands: ReadonlyArray<unknown> | undefined) =>
-    named(commands)
+    names(commands)
       .filter((command) => command.name === 'LoadCompany')
       .map((command) => command.args)
-  const stored = () => {
-    const game = { ...preseedGame() }
-    const file = fileFor({
-      id: 'c-one',
-      name: 'Stored Co',
-      logo: 'signal',
-      founding: game.founding,
-      game,
-      now: 1_000,
-    })
-    return { game, index: { lastPlayed: file.id, companies: [file] } }
-  }
   const founder = () => {
     const record = { ...initialModel().founder, deviceId: 'device' }
     return { record, json: JSON.stringify(record) }
@@ -1260,11 +1223,9 @@ describe('URL routing', () => {
     expect(fresh.model.route).toEqual(AppRoute.Company())
     expect(fresh.model.boot._tag).toBe('Ready')
     expect(pushed(fresh.commands)).toEqual([])
-    const { index, game } = stored()
-    const waiting = update(
-      fresh.model,
-      Message.SavesLoaded({ index: JSON.stringify(index), now: 2_000 }),
-    )
+    const game = preseedGame()
+    const { index } = storedWith(game)
+    const waiting = update(fresh.model, Message.SavesLoaded({ index, now: 2_000 }))
     expect(loads(waiting.commands)).toEqual([{ id: 'c-one', open: true }])
     const open = update(
       waiting.model,
@@ -1280,11 +1241,8 @@ describe('URL routing', () => {
     const none = update(fresh.model, Message.SavesLoaded({ index: null, now: 0 }))
     expect(none.model.route).toEqual(AppRoute.Title())
     expect(pushed(none.commands)).toEqual(['ReplaceUrl /'])
-    const { index } = stored()
-    const waiting = update(
-      fresh.model,
-      Message.SavesLoaded({ index: JSON.stringify(index), now: 0 }),
-    )
+    const { index } = storedWith(preseedGame())
+    const waiting = update(fresh.model, Message.SavesLoaded({ index, now: 0 }))
     const missing = update(
       waiting.model,
       Message.CompanyLoaded({ id: 'c-one', open: true, json: null }),
@@ -1306,7 +1264,8 @@ describe('URL routing', () => {
   })
 
   test('a Company that loads behind an open Sandbox waits aside', () => {
-    const { index, game } = stored()
+    const game = preseedGame()
+    const { index } = storedWith(game)
     const fresh = init(at('/sandbox/free'))
     const sandbox = update(
       fresh.model,
@@ -1314,10 +1273,7 @@ describe('URL routing', () => {
         json: JSON.stringify({ passed: [], free: preseedGame(99) }),
       }),
     ).model
-    const waiting = update(
-      sandbox,
-      Message.SavesLoaded({ index: JSON.stringify(index), now: 2_000 }),
-    ).model
+    const waiting = update(sandbox, Message.SavesLoaded({ index, now: 2_000 })).model
     const after = update(
       waiting,
       Message.CompanyLoaded({ id: 'c-one', open: false, json: saveOf(game) }),
@@ -1387,8 +1343,6 @@ describe('URL routing', () => {
 })
 
 describe('progressive disclosure', () => {
-  const send = (model: Model, ...messages: ReadonlyArray<Message>): Model =>
-    messages.reduce((current, message) => update(current, message).model, model)
   const founded = (): Model => {
     const connecting = send(initialModel(), Message.CompanyFounded())
     expect(connecting.boot._tag).toBe('Connecting')
@@ -2278,14 +2232,18 @@ const withCustom = (game: ReturnType<typeof preseedGame>) => ({
   researched: [...game.researched, 'custom-instances' as const],
 })
 
+const placedNode = (type: 'server' | 'database', custom: boolean) => {
+  const game = { ...preseedGame(), cash: 1e9 }
+  const base = { ...inLab(), board: { ...inLab().board, game: custom ? withCustom(game) : game } }
+  const picking = update(base, Message.PlacingChosen({ type }))
+  const model = update(picking.model, Message.NodePlaced({ x: 400, y: 300 })).model
+  const id = model.board.game.nodes.at(-1)?.id ?? ''
+  const node = (at: Model) => at.board.game.nodes.find((entry) => entry.id === id)
+  return { model, id, node }
+}
+
 test('buying ten sizes grows a Node once, and Max reaches the largest size', () => {
-  const base = {
-    ...inLab(),
-    board: { ...inLab().board, game: withCustom({ ...preseedGame(), cash: 1e9 }) },
-  }
-  const picking = update(base, Message.PlacingChosen({ type: 'server' }))
-  const dropped = update(picking.model, Message.NodePlaced({ x: 400, y: 300 })).model
-  const id = dropped.board.game.nodes.at(-1)?.id ?? ''
+  const { model: dropped, id } = placedNode('server', true)
   const placed = [
     Message.InstallCpu({ nodeId: id, size: 1 }),
     Message.InstallRam({ nodeId: id, family: 'general' }),
@@ -2301,14 +2259,7 @@ test('buying ten sizes grows a Node once, and Max reaches the largest size', () 
 })
 
 test('before Custom instances, a new App Server starts as a bundle and its Slots open the instance catalog', () => {
-  const base = {
-    ...inLab(),
-    board: { ...inLab().board, game: { ...preseedGame(), cash: 1e9 } },
-  }
-  const picking = update(base, Message.PlacingChosen({ type: 'server' }))
-  const placed = update(picking.model, Message.NodePlaced({ x: 400, y: 300 })).model
-  const id = placed.board.game.nodes.at(-1)?.id ?? ''
-  const server = (model: typeof placed) => model.board.game.nodes.find((node) => node.id === id)
+  const { model: placed, id, node: server } = placedNode('server', false)
 
   expect(server(placed)?.parts).toEqual({ cpu: true, ram: true, disk: true })
   const opened = update(placed, Message.ShopOpened({ nodeId: id, slot: 'cpu' })).model
@@ -2323,14 +2274,7 @@ test('before Custom instances, a new App Server starts as a bundle and its Slots
 })
 
 test('the instance catalog switches a bundle to another size and family', () => {
-  const base = {
-    ...inLab(),
-    board: { ...inLab().board, game: { ...preseedGame(), cash: 1e9 } },
-  }
-  const picking = update(base, Message.PlacingChosen({ type: 'server' }))
-  const placed = update(picking.model, Message.NodePlaced({ x: 400, y: 300 })).model
-  const id = placed.board.game.nodes.at(-1)?.id ?? ''
-  const server = (model: typeof placed) => model.board.game.nodes.find((node) => node.id === id)
+  const { model: placed, id, node: server } = placedNode('server', false)
   const opened = update(placed, Message.ShopOpened({ nodeId: id, slot: 'cpu' })).model
   const chosen = update(opened, Message.ShopFamilyChosen({ family: 'compute' })).model
   expect(chosen.shopFamily).toBe('compute')
@@ -2346,14 +2290,7 @@ test('the instance catalog switches a bundle to another size and family', () => 
 })
 
 test('with Custom instances, a new App Server starts empty and its Slots open the Parts shop', () => {
-  const base = {
-    ...inLab(),
-    board: { ...inLab().board, game: withCustom({ ...preseedGame(), cash: 1e9 }) },
-  }
-  const picking = update(base, Message.PlacingChosen({ type: 'server' }))
-  const placed = update(picking.model, Message.NodePlaced({ x: 400, y: 300 })).model
-  const id = placed.board.game.nodes.at(-1)?.id ?? ''
-  const server = (model: typeof placed) => model.board.game.nodes.find((node) => node.id === id)
+  const { model: placed, id, node: server } = placedNode('server', true)
 
   expect(server(placed)?.parts).toEqual({ cpu: false, ram: false, disk: false })
   const refused = update(placed, Message.BulkResizeChosen({ nodeId: id, mode: 'ten' })).model
@@ -2373,14 +2310,7 @@ test('with Custom instances, a new App Server starts empty and its Slots open th
 })
 
 test('with Custom instances, a new Database starts with empty Slots and installs its Disk Part', () => {
-  const base = {
-    ...inLab(),
-    board: { ...inLab().board, game: withCustom({ ...preseedGame(), cash: 1e9 }) },
-  }
-  const picking = update(base, Message.PlacingChosen({ type: 'database' }))
-  const placed = update(picking.model, Message.NodePlaced({ x: 400, y: 300 })).model
-  const id = placed.board.game.nodes.at(-1)?.id ?? ''
-  const database = (model: typeof placed) => model.board.game.nodes.find((node) => node.id === id)
+  const { model: placed, id, node: database } = placedNode('database', true)
 
   expect(database(placed)?.parts).toEqual({ cpu: false, ram: false, disk: false })
   const opened = update(placed, Message.ShopOpened({ nodeId: id, slot: 'disk' })).model
@@ -2392,13 +2322,7 @@ test('with Custom instances, a new Database starts with empty Slots and installs
 })
 
 test('with Custom instances, the shop switches between Parts and Instances', () => {
-  const base = {
-    ...inLab(),
-    board: { ...inLab().board, game: withCustom({ ...preseedGame(), cash: 1e9 }) },
-  }
-  const picking = update(base, Message.PlacingChosen({ type: 'server' }))
-  const placed = update(picking.model, Message.NodePlaced({ x: 400, y: 300 })).model
-  const id = placed.board.game.nodes.at(-1)?.id ?? ''
+  const { model: placed, id } = placedNode('server', true)
 
   const opened = update(placed, Message.ShopOpened({ nodeId: id, slot: 'cpu' })).model
   expect(opened.shopMode).toBe('parts')
@@ -2414,14 +2338,7 @@ test('with Custom instances, the shop switches between Parts and Instances', () 
 })
 
 test('with Custom instances, the Instance catalog installs the matching Parts', () => {
-  const base = {
-    ...inLab(),
-    board: { ...inLab().board, game: withCustom({ ...preseedGame(), cash: 1e9 }) },
-  }
-  const picking = update(base, Message.PlacingChosen({ type: 'server' }))
-  const placed = update(picking.model, Message.NodePlaced({ x: 400, y: 300 })).model
-  const id = placed.board.game.nodes.at(-1)?.id ?? ''
-  const server = (model: typeof placed) => model.board.game.nodes.find((node) => node.id === id)
+  const { model: placed, id, node: server } = placedNode('server', true)
 
   const opened = update(
     placed,
@@ -2443,14 +2360,7 @@ test('with Custom instances, the Instance catalog installs the matching Parts', 
 })
 
 test('with Custom instances, a Database preset installs its Disk Part', () => {
-  const base = {
-    ...inLab(),
-    board: { ...inLab().board, game: withCustom({ ...preseedGame(), cash: 1e9 }) },
-  }
-  const picking = update(base, Message.PlacingChosen({ type: 'database' }))
-  const placed = update(picking.model, Message.NodePlaced({ x: 400, y: 300 })).model
-  const id = placed.board.game.nodes.at(-1)?.id ?? ''
-  const database = (model: typeof placed) => model.board.game.nodes.find((node) => node.id === id)
+  const { model: placed, id, node: database } = placedNode('database', true)
 
   const opened = update(
     placed,
@@ -2470,14 +2380,7 @@ test('with Custom instances, a Database preset installs its Disk Part', () => {
 })
 
 test('an instance preset does not downgrade an installed CPU', () => {
-  const base = {
-    ...inLab(),
-    board: { ...inLab().board, game: withCustom({ ...preseedGame(), cash: 1e9 }) },
-  }
-  const picking = update(base, Message.PlacingChosen({ type: 'server' }))
-  const placed = update(picking.model, Message.NodePlaced({ x: 400, y: 300 })).model
-  const id = placed.board.game.nodes.at(-1)?.id ?? ''
-  const server = (model: typeof placed) => model.board.game.nodes.find((node) => node.id === id)
+  const { model: placed, id, node: server } = placedNode('server', true)
   const installed = [
     Message.InstallCpu({ nodeId: id, size: 3 }),
     Message.InstallRam({ nodeId: id, family: 'general' }),
@@ -2546,9 +2449,6 @@ test('upgrade all of a kind is one action with one undo entry and one toast that
 })
 
 describe('Mail actions (GDD 18)', () => {
-  const send = (model: Model, ...messages: ReadonlyArray<Message>): Model =>
-    messages.reduce((current, message) => update(current, message).model, model)
-
   const withMail = (fact: Fact, game: Model['board']['game']): Model => {
     const start = inLab()
     const sent = mailed(EMPTY_INBOX, fact, game.time, false)
@@ -2982,39 +2882,29 @@ test('a Rush says the tech debt and bad-deploy risk it adds', () => {
   expect(pressed.toast?.tone).toBe('warn')
 })
 
+const live = (model: Model, owner: boolean): Model => ({
+  ...model,
+  room: {
+    ...EMPTY_ROOM,
+    phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner },
+  },
+})
+
 test('a live Room does not step the Company on this tab', () => {
-  const model: Model = {
-    ...inLab(),
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: true },
-    },
-  }
+  const model = live(inLab(), true)
   const ticked = tick(model, 8)
   expect(ticked.board.game.time).toBe(model.board.game.time)
   expect(ticked.board.clock.carry).toBe(0)
 })
 
 test('a live Room stays unpaused when the window loses focus', () => {
-  const model: Model = {
-    ...inLab(),
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: true },
-    },
-  }
+  const model = live(inLab(), true)
   const away = update(model, Message.WindowBlurred()).model
   expect(away.board.clock.mode).toEqual({ _tag: 'Running' })
 })
 
 test('a board action in a live Room goes out as the Intent it stands for', () => {
-  const model: Model = {
-    ...inLab(),
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: false },
-    },
-  }
+  const model = live(inLab(), false)
   const node = model.board.game.nodes[0]!
   const moved = act(model, 'Moved', Actions.move(model.board.game, node.id, 45, 60))
   const sent = (moved.commands ?? []).find((command) => command.name === 'SendRoom')
@@ -3026,13 +2916,7 @@ test('a board action in a live Room goes out as the Intent it stands for', () =>
 })
 
 test('a team rename in a live Room goes out as the intent it stands for', () => {
-  const model: Model = {
-    ...inLab(),
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: false },
-    },
-  }
+  const model = live(inLab(), false)
   const team = model.board.game.teams[0]!
   const started = update(
     model,
@@ -3080,26 +2964,14 @@ test('an empty name is not saved, and a name the Room already has changes nothin
 })
 
 test('an action only a vote may take is refused in a live Room', () => {
-  const model: Model = {
-    ...inLab(),
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: false },
-    },
-  }
+  const model = live(inLab(), false)
   const raised = act(model, 'Raised', Actions.raise(model.board.game))
   expect((raised.commands ?? []).some((command) => command.name === 'SendRoom')).toBe(false)
   expect(raised.model.toast?.message).toBe('That is not available in a Room yet.')
 })
 
 test('a funding round in a live Room starts the fund vote', () => {
-  const model: Model = {
-    ...inLab(),
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: false },
-    },
-  }
+  const model = live(inLab(), false)
   const asked = update(model, Message.RoundRaised())
   const sent = (asked.commands ?? []).find((command) => command.name === 'SendRoom')
   expect((sent?.args as Record<string, unknown> | undefined)?.['message']).toEqual({
@@ -3111,13 +2983,7 @@ test('a funding round in a live Room starts the fund vote', () => {
 })
 
 test('declining a funding round in a live Room starts the decline vote', () => {
-  const model: Model = {
-    ...inLab(),
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: false },
-    },
-  }
+  const model = live(inLab(), false)
   const asked = update(model, Message.RoundDeclined())
   const sent = (asked.commands ?? []).filter((command) => command.name === 'SendRoom')
   expect(
@@ -3130,14 +2996,7 @@ test('declining a funding round in a live Room starts the decline vote', () => {
 test('a Load Balancer policy in a live Room goes out as its intent', () => {
   const game = Result.getOrThrow(Actions.place(preseedGame(), 'lb', 300, 100))
   const balancer = game.nodes.find((entry) => entry.type === 'lb')!
-  const model: Model = {
-    ...inLab(),
-    board: { ...inLab().board, game },
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: false },
-    },
-  }
+  const model = live({ ...inLab(), board: { ...inLab().board, game } }, false)
   const changed = update(
     model,
     Message.PolicyChosen({ nodeId: balancer.id, policy: 'round-robin' }),
@@ -3154,13 +3013,7 @@ test('a Load Balancer policy in a live Room goes out as its intent', () => {
 })
 
 test('a bulk upgrade in a live Room goes out as its intent', () => {
-  const model: Model = {
-    ...inLab(),
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: false },
-    },
-  }
+  const model = live(inLab(), false)
   const server = model.board.game.nodes.find((entry) => entry.type === 'server')!
   const upgraded = update(model, Message.UpgradeAllChosen({ nodeId: server.id }))
   const sent = (upgraded.commands ?? []).find((command) => command.name === 'SendRoom')
@@ -3173,14 +3026,7 @@ test('a bulk upgrade in a live Room goes out as its intent', () => {
 })
 
 test('a passed round closes the offer it came from', () => {
-  const model: Model = {
-    ...inLab(),
-    panel: 'offer',
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: false },
-    },
-  }
+  const model = live({ ...inLab(), panel: 'offer' }, false)
   const game = { ...model.board.game, round: { _tag: 'Raised' as const } }
   const painted = update(
     model,
@@ -3210,13 +3056,7 @@ test('a Room frame’s vote is open in the model, and a frame with none closes i
     no: [],
     closesAt: 60,
   }
-  const model: Model = {
-    ...inLab(),
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: true },
-    },
-  }
+  const model = live(inLab(), true)
   const painted = update(
     model,
     Message.RoomReceived({
@@ -3244,14 +3084,7 @@ test('a Room frame’s vote is open in the model, and a frame with none closes i
 })
 
 test('a Seat that joins is announced to the others', () => {
-  const model: Model = {
-    ...inLab(),
-    route: AppRoute.Room({ params: { room: 'ABC234' } }),
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: true },
-    },
-  }
+  const model = live({ ...inLab(), route: AppRoute.Room({ params: { room: 'ABC234' } }) }, true)
   const joined = update(
     model,
     Message.RoomReceived({
@@ -3266,13 +3099,6 @@ test('a Seat that joins is announced to the others', () => {
 })
 
 describe('clock reasons', () => {
-  const live = (model: Model): Model => ({
-    ...model,
-    room: {
-      ...EMPTY_ROOM,
-      phase: { _tag: 'Online', code: 'ABC234', seat: 'tab-1', owner: false },
-    },
-  })
   const frame = (model: Model) =>
     Message.RoomReceived({
       message: {
@@ -3319,7 +3145,7 @@ describe('clock reasons', () => {
   })
 
   test('a Room frame keeps the clock held behind an open menu', () => {
-    const base = live(inLab())
+    const base = live(inLab(), false)
     const opened = update(base, Message.PanelOpened({ panel: 'menu' })).model
     expect(opened.board.clock.mode._tag).toBe('PausedByOverlay')
     const painted = update(opened, frame(opened)).model
@@ -3329,7 +3155,7 @@ describe('clock reasons', () => {
   })
 
   test('leaving a Room with a menu open releases the clock', () => {
-    const base = live(inLab())
+    const base = live(inLab(), false)
     const opened = update(base, Message.PanelOpened({ panel: 'menu' })).model
     expect(opened.board.clock.mode._tag).toBe('PausedByOverlay')
     const left = update(opened, Message.RoomLeaveAsked()).model

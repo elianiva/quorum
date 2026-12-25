@@ -5,19 +5,23 @@ import { newGame } from '@quorum/simulation/company'
 import { emptyFounder } from '@quorum/simulation/founder'
 import { Effect, Schema } from 'effect'
 import { expect, it } from 'vitest'
+import { PrefsMessage } from '../../game/prefs.ts'
 import { Prefs } from '../../game/prefs-schema.ts'
 import { fileFor, type SaveIndex } from '../../game/saves.ts'
 import { savesOf } from '../../game/saves-machine.ts'
 import {
+  ApplySettings,
   ClearNotice,
   ImportCompanyFile,
   LoadCompany,
   LoadFounder,
+  LoadLocale,
   LoadPassed,
   LoadPrefs,
   LoadSaves,
   StartCompany,
   WriteFounder,
+  WritePrefs,
 } from './commands.ts'
 import { TitleMessage } from './messages.ts'
 import { MenuDriver, TitlePage } from './TitlePage.ts'
@@ -181,6 +185,45 @@ it('shows why an import failed on the main menu, once', async () => {
           .resolve(ClearNotice, TitleMessage.NoticeCleared({ message: 'That is not a save.' }))
           .expect(Locator.attr('role', 'status'))
           .toBeAbsent()
+      }),
+    ),
+  )
+})
+
+it('saves and applies a setting, and loads the copy of a new language', async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const story = yield* Story.make(TitlePage, { menu: 'settings' })
+        story
+          .resolve(
+            LoadSaves,
+            TitleMessage.SavesLoaded({ index: { lastPlayed: null, companies: [] } }),
+          )
+          .resolve(
+            LoadFounder,
+            TitleMessage.FounderLoaded({ founder: emptyFounder(), today: '2026-11-27' }),
+          )
+          .resolve(LoadPrefs, TitleMessage.PrefsLoaded({ prefs: emptyPrefs() }))
+          .resolve(LoadPassed, TitleMessage.SandboxLoaded({ passed: [] }))
+
+        story.send(TitleMessage.PrefsChanged({ message: PrefsMessage.ThemeToggled() }))
+        const dark = { ...emptyPrefs(), theme: 'dark' }
+        expect(story.model.prefs).toEqual(dark)
+        expect(story.pending.map((entry) => [entry.command.name, entry.command.args])).toEqual([
+          ['WritePrefs', { prefs: dark }],
+          ['ApplySettings', { prefs: dark }],
+        ])
+        story
+          .resolve(WritePrefs, TitleMessage.Synced())
+          .resolve(ApplySettings, TitleMessage.Synced())
+
+        story
+          .send(TitleMessage.PrefsChanged({ message: PrefsMessage.LocaleChosen({ locale: 'fr' }) }))
+          .resolve(WritePrefs, TitleMessage.Synced())
+          .resolve(ApplySettings, TitleMessage.Synced())
+          .resolve(LoadLocale, TitleMessage.Synced())
+        expect(story.model.prefs).toEqual({ ...dark, locale: 'fr' })
       }),
     ),
   )

@@ -13,7 +13,6 @@ export const inspectorSearch = {
   tooLargeLongPausesAndLess: 'Too large: long pauses and less file system cache.',
   theJVMHeapHoldsCachesWithout: 'The JVM heap holds caches without starving the file system cache.',
   refresh: 'Refresh',
-  s: (p0: string | number | null) => `${p0} s`,
   aNewDocumentIsSearchableWithin:
     'A new document is searchable within a second, at the cost of indexing CPU.',
   aNewDocumentWaitsUpTo: (p0: string | number | null) =>

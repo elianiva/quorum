@@ -5,7 +5,6 @@ import {
   COMPONENT_IDS,
   INSIGHT_POOLS,
   researchList,
-  type ComponentId,
   type ResearchDef,
 } from '@quorum/simulation/catalog'
 import { BY_RESEARCH } from '@quorum/simulation/term-links'
@@ -29,7 +28,6 @@ import {
   headingsFor,
   link,
   linkList,
-  page,
   paragraph,
   researchLink,
   researchPath,
@@ -37,17 +35,8 @@ import {
   termsSection,
   type Lang,
 } from './shared.ts'
-
-const componentPath = (id: ComponentId): string => `/components/${id}`
-
-/**
- * `page` fills in the defaults a generated page shares, but its fields are
- * typed for one message type. The pages here carry their own.
- */
-const pageOf = <Msg>(
-  l: Lang,
-  fields: Partial<Page<Msg>> & Pick<Page<Msg>, 'kind' | 'path' | 'title' | 'summary'>,
-): Page<Msg> => page(l, fields as never) as Page<Msg>
+import { componentPath } from './systems-links.ts'
+import { pageOf } from './components-page.ts'
 
 const trackLabel = (l: Lang, track: ResearchDef['track']): string =>
   l.cat.RESEARCH_TRACKS.find((entry) => entry.key === track)?.label ?? track

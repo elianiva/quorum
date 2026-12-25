@@ -1,6 +1,6 @@
 import { Machine } from '@typeonce/effect-machine'
 import { Schema } from 'effect'
-import { planState } from './machine.ts'
+import { planState } from '@quorum/simulation/machine'
 
 export const BoardFault = Schema.Literals(['webgl', 'start'])
 export type BoardFault = typeof BoardFault.Type

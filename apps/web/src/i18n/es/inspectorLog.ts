@@ -16,11 +16,9 @@ export const inspectorLog: Messages['inspectorLog'] = {
   messagesStayAfterTheyAreRead:
     'Los mensajes permanecen después de leerse, así que un consumidor puede reproducirlos en un índice nuevo o en un segundo Worker sin tocar la base de datos. Un consumidor que va más atrás que la ventana pierde los eventos más antiguos.',
   inbound: 'Entrada',
-  s: (p0: string | number | null) => `${p0}/s`,
   lag: 'Retraso',
   behind: 'Por detrás',
   caughtUp: 'al día',
-  s2: (p0: string | number | null) => `${p0} s`,
   replicas: 'Réplicas',
   burn: 'Gasto',
   aProducerWaitsForTheAppend: (multiple: string | number) =>

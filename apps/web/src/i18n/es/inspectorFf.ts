@@ -20,7 +20,6 @@ export const inspectorFf: Messages['inspectorFf'] = {
   behindAFlag: 'Tras un flag',
   badDeploy: 'Mal despliegue',
   burn: 'Gasto',
-  s: (p0: string | number | null) => `${p0}/s`,
   aBadDeployFails: (
     failing: string | number,
     service: string,

@@ -10,7 +10,6 @@ export const inspectorCdc: Messages['inspectorCdc'] = {
     '它会带来延迟：消费者按自己的节奏读取数据流，所以搜索结果或报表会落后数据流的延迟那么多。顺序只在分区内成立，而由数据流的键决定分区。',
   notBuiltTheDualWriteInconsistency: '未构建：它消除的双写不一致，因为这个构建从不写两次。',
   changes: '变更',
-  s: (p0) => `${p0}/秒`,
   load: '负载',
   ofS: (p0, p1) => `${p0} / ${p1}/秒`,
   idle: '空闲',

@@ -59,6 +59,8 @@ import { Sample } from '@quorum/simulation/state'
 import { ApiRpc } from '@/platform/rpc.ts'
 import { annotateSpan, reportSurveyFailure, traced } from '../platform/sentry.ts'
 import { send as sendRoom } from '../platform/room-socket.ts'
+import { newDeviceId, today } from './founder-store.ts'
+import { download, pickSaveText } from '../platform/files.ts'
 
 const navigate = (method: 'pushState' | 'replaceState', url: string): Effect.Effect<void> =>
   Effect.sync(() => {
@@ -485,13 +487,13 @@ export const PlaySound = Command.make(
 )
 
 export const LoadFounder = Command.make('LoadFounder', { args: {} }, () =>
-  Effect.sync(() => {
-    const deviceId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-      byte.toString(16).padStart(2, '0'),
-    ).join('')
-    const fresh = { deviceId, today: new Date().toISOString().slice(0, 10) }
-    return Message.FounderLoaded({ json: readStored(FOUNDER_KEY), ...fresh })
-  }),
+  Effect.sync(() =>
+    Message.FounderLoaded({
+      json: readStored(FOUNDER_KEY),
+      deviceId: newDeviceId(),
+      today: today(),
+    }),
+  ),
 )
 
 export const WriteFounder = Command.make(
@@ -527,37 +529,10 @@ export const DownloadSave = Command.make(
   { args: { text: Schema.String, name: Schema.String } },
   ({ text, name }) =>
     Effect.sync(() => {
-      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = name
-      document.body.append(anchor)
-      anchor.click()
-      anchor.remove()
-      URL.revokeObjectURL(url)
+      download(text, name)
       return Message.Synced()
     }),
 )
-
-const pickSaveText = (): Promise<string | null> =>
-  new Promise((resolve) => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.hidden = true
-    input.accept = '.txt,.json,text/plain,application/json'
-    const done = (text: string | null): void => {
-      input.remove()
-      resolve(text)
-    }
-    input.addEventListener('cancel', () => done(null))
-    input.addEventListener('change', () => {
-      const file = input.files?.[0]
-      if (!file) return done(null)
-      void file.text().then(done, () => done(null))
-    })
-    document.body.append(input)
-    input.click()
-  })
 
 export const PickSaveFile = Command.make(
   'PickSaveFile',

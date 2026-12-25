@@ -5,7 +5,6 @@ export const inspectorFn: Messages['inspectorFn'] = {
   coldStart: 'コールドスタート',
   bill: '請求',
   inbound: '流入',
-  s: (p0) => `${p0}/s`,
   uses: '用途',
   standingBurn: '固定支出',
   oneExecutionHoldsTheRequest: (cap) =>

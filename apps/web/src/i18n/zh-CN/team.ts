@@ -2,7 +2,6 @@ import type { Messages } from '../messages.ts'
 
 export const team: Messages['team'] = {
   ramping: '熟悉工作中',
-  s: (p0) => `${p0}/秒`,
   moveTo: (p0) => `移至${p0}`,
   layOff: (p0) => `解雇 ${p0}`,
   learn: (p0, p1) => `学习 ${p0}，花费 ${p1}`,

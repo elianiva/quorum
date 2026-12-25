@@ -3,7 +3,7 @@ import { Markdown } from 'effect/ui/html'
 import type { H } from 'effect/ui/html/Html'
 import { Option } from 'effect'
 import { ArrowRight, Info, Lightbulb, TriangleAlert } from 'lucide'
-import { researchList } from '@quorum/simulation/catalog'
+import { researchList, type RequestKind } from '@quorum/simulation/catalog'
 import { css, cx } from '@quorum/styled-system/css'
 import { COMPONENT_ICONS } from '@quorum/ui/game/component-icons'
 import { FIGURE } from '@quorum/ui/game/bits'
@@ -20,7 +20,16 @@ import { proseStyle } from '../prose-style.ts'
 import type { Anchors } from './content.ts'
 import { plain } from './content.ts'
 import { slug } from './page.ts'
+import {
+  percent,
+  TABLE,
+  TABLE_BODY,
+  TABLE_CELL,
+  TABLE_FRAME,
+  TABLE_HEADER,
+} from './reference/shared.ts'
 import { IMAGE_SIZES } from 'virtual:image-sizes'
+import { packetColor } from '@quorum/ui/game/packets'
 
 const NOTE = {
   tip: { glyph: Lightbulb, tone: css({ color: 'ok' }) },
@@ -42,76 +51,35 @@ const optionsTable = <Msg>(l: Lang, id: string, h: H<Msg>): View.Content<Msg> =>
   const controls = optionControls(l)[id as keyof ReturnType<typeof optionControls>] ?? []
   if (controls.length === 0) return h.span.children()
   const t = l.t.islands.options
-  const cell = css({ paddingInline: '3', paddingBlock: '2', verticalAlign: 'top' })
   return h.div
-    .class(
-      cx(
-        css({
-          marginBlock: '6',
-          overflowX: 'auto',
-          borderRadius: 'lg',
-          borderWidth: '1px',
-          borderStyle: 'solid',
-          borderColor: 'border',
-        }),
-        'not-prose',
-      ),
-    )
+    .class(cx(TABLE_FRAME, 'not-prose'))
     .children(
       h.table
-        .class(
-          css({
-            width: '100%',
-            borderCollapse: 'collapse',
-            fontSize: 'type.14',
-            lineHeight: 'snug',
-          }),
-        )
+        .class(TABLE)
         .children(
           h.thead.children(
             h.tr.children(
               ...[t.control, t.settings, t.when].map((header) =>
-                h.th
-                  .key(header)
-                  .class(
-                    css({
-                      borderBottomWidth: '1px',
-                      borderBottomStyle: 'solid',
-                      borderColor: 'border',
-                      backgroundColor: 'color-mix(in oklab, var(--muted) 50%, transparent)',
-                      paddingInline: '3',
-                      paddingBlock: '2',
-                      textAlign: 'left',
-                      fontSize: 'type.12',
-                      fontWeight: 'medium',
-                      whiteSpace: 'nowrap',
-                      color: 'mutedForeground',
-                    }),
-                  )
-                  .children(header),
+                h.th.key(header).class(TABLE_HEADER).children(header),
               ),
             ),
           ),
           h.tbody
-            .class(
-              css({
-                '& > * + *': {
-                  borderTopWidth: '1px',
-                  borderTopStyle: 'solid',
-                  borderColor: 'border',
-                },
-              }),
-            )
+            .class(TABLE_BODY)
             .children(
               ...controls.map((control) =>
                 h.tr
                   .key(control.name)
                   .children(
-                    h.td.class(cx(cell, css({ fontWeight: 'medium' }))).children(control.name),
                     h.td
-                      .class(cx(cell, css({ color: 'mutedForeground' })))
+                      .class(cx(TABLE_CELL, css({ fontWeight: 'medium' })))
+                      .children(control.name),
+                    h.td
+                      .class(cx(TABLE_CELL, css({ color: 'mutedForeground' })))
                       .children(control.settings),
-                    h.td.class(cx(cell, css({ color: 'mutedForeground' }))).children(control.shown),
+                    h.td
+                      .class(cx(TABLE_CELL, css({ color: 'mutedForeground' })))
+                      .children(control.shown),
                   ),
               ),
             ),
@@ -368,8 +336,7 @@ export const prose = <Msg>(
       Mix: (h, { era }) => {
         const def = l.cat.ERAS[Number(era)]
         if (def === undefined) return h.span.children()
-        const kinds = Object.entries(def.mix) as ReadonlyArray<[keyof typeof l.cat.KINDS, number]>
-        const share = (value: number) => `${Math.round(value * 1000) / 10}%`
+        const kinds = Object.entries(def.mix) as ReadonlyArray<[RequestKind, number]>
         return h.figure.class(cx(css({ marginBlock: '5' }), 'not-prose')).children(
           h.div.class(css({ display: 'flex', flexDirection: 'column', gap: '3' })).children(
             h.div
@@ -386,11 +353,8 @@ export const prose = <Msg>(
                 ...kinds.map(([kind, value]) =>
                   h.span
                     .key(kind)
-                    .attr('title', `${l.cat.KINDS[kind].label} ${share(value)}`)
-                    .style({
-                      width: share(value),
-                      background: `#${l.cat.KINDS[kind].color.toString(16).padStart(6, '0')}`,
-                    })
+                    .attr('title', `${l.cat.KINDS[kind].label} ${percent(value)}`)
+                    .style({ width: percent(value), background: packetColor(kind) })
                     .children(),
                 ),
               ),
@@ -412,14 +376,12 @@ export const prose = <Msg>(
                     .children(
                       h.span
                         .class(css({ width: '2.5', height: '2.5', borderRadius: 'sm' }))
-                        .style({
-                          background: `#${l.cat.KINDS[kind].color.toString(16).padStart(6, '0')}`,
-                        })
+                        .style({ background: packetColor(kind) })
                         .children(),
                       l.cat.KINDS[kind].label,
                       h.span
                         .class(cx(FIGURE, css({ color: 'mutedForeground' })))
-                        .children(share(value)),
+                        .children(percent(value)),
                     ),
                 ),
               ),
@@ -481,44 +443,11 @@ export const prose = <Msg>(
       },
       Table: (h, _table, header, rows) =>
         h.div
-          .class(
-            cx(
-              css({
-                marginBlock: '6',
-                overflowX: 'auto',
-                borderRadius: 'lg',
-                borderWidth: '1px',
-                borderStyle: 'solid',
-                borderColor: 'border',
-              }),
-              'not-prose',
-              'prose-table',
-            ),
-          )
+          .class(cx(TABLE_FRAME, 'not-prose', 'prose-table'))
           .children(
             h.table
-              .class(
-                css({
-                  width: '100%',
-                  borderCollapse: 'collapse',
-                  fontSize: 'type.14',
-                  lineHeight: 'snug',
-                }),
-              )
-              .children(
-                h.thead.children(header),
-                h.tbody
-                  .class(
-                    css({
-                      '& > * + *': {
-                        borderTopWidth: '1px',
-                        borderTopStyle: 'solid',
-                        borderColor: 'border',
-                      },
-                    }),
-                  )
-                  .children(...rows),
-              ),
+              .class(TABLE)
+              .children(h.thead.children(header), h.tbody.class(TABLE_BODY).children(...rows)),
           ),
       TableCell: (h, _cell, content, alignment, isHeader) =>
         isHeader

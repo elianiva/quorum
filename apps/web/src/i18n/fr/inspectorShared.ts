@@ -31,7 +31,6 @@ export const inspectorShared: Messages['inspectorShared'] = {
   hotKeys: 'Clés très sollicitées',
   oneShard: 'Une partition',
   split: 'Diviser',
-  monolith: 'Monolithe',
   openNode: (name) => `Ouvrir ${name}`,
   kindShort: {
     page: 'Page',

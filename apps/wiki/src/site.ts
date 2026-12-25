@@ -5,3 +5,5 @@ export const REPOSITORY_API = 'https://api.github.com/repos/elianiva/quorum'
 export const KOFI = 'https://ko-fi.com/elianiva'
 
 export const editUrl = (file: string): string => `${REPOSITORY}/edit/main/${file}`
+
+export const markdownPath = (path: string): string => (path === '/' ? '/index.md' : `${path}.md`)

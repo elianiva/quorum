@@ -11,7 +11,6 @@ export const inspectorCdc = {
   notBuiltTheDualWriteInconsistency:
     'Not built: the dual-write inconsistency it removes, since the build never writes twice.',
   changes: 'Changes',
-  s: (p0: string | number | null) => `${p0}/s`,
   load: 'Load',
   ofS: (p0: string | number | null, p1: string | number | null) => `${p0} of ${p1}/s`,
   idle: 'idle',

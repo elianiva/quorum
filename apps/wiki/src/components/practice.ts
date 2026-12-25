@@ -7,6 +7,7 @@ import { nodeOrdinals, normalizeOrdinals } from '@quorum/simulation/labels'
 import { solveFlow } from '@quorum/simulation/solve'
 import { CARD_W, boxOf, freeSpot, heightOf } from '@quorum/ui/board/geometry'
 import type { BoardState } from '@quorum/ui/board/board'
+import { en } from '../i18n/en/index.ts'
 
 export type PracticeId = 'place' | 'wire' | 'rearrange'
 
@@ -63,7 +64,10 @@ export const PracticeEvent = {
   match: matchEvent,
 }
 
-export type Goal = Readonly<{ label: string; done: boolean }>
+export type Goal = Readonly<{
+  key: keyof typeof en.islands.practice.goals
+  done: boolean
+}>
 
 export const DOCK: Record<PracticeId, ReadonlyArray<ComponentId>> = {
   place: ['server', 'database'],
@@ -137,21 +141,21 @@ export const goals = (p: Practice): ReadonlyArray<Goal> => {
   const has = (type: ComponentId) => p.game.nodes.some((entry) => entry.type === type)
   if (p.id === 'place')
     return [
-      { label: 'Place an App Server', done: has('server') },
-      { label: 'Place a Database', done: has('database') },
+      { key: 'placeServer', done: has('server') },
+      { key: 'placeDatabase', done: has('database') },
     ]
   if (p.id === 'wire')
     return [
-      { label: 'Link Users to App Server', done: hasLink(p.game, 'users', 'server') },
-      { label: 'Link App Server to Database', done: hasLink(p.game, 'server', 'database') },
-      { label: 'Link App Server to Analytics', done: hasLink(p.game, 'server', 'analytics') },
-      { label: 'Link the first Load Balancer to the second', done: hasLink(p.game, 'lb', 'lb') },
-      { label: 'Read the loop refusal', done: p.loopRefused },
+      { key: 'linkUsersServer', done: hasLink(p.game, 'users', 'server') },
+      { key: 'linkServerDatabase', done: hasLink(p.game, 'server', 'database') },
+      { key: 'linkServerAnalytics', done: hasLink(p.game, 'server', 'analytics') },
+      { key: 'linkLoadBalancers', done: hasLink(p.game, 'lb', 'lb') },
+      { key: 'readLoop', done: p.loopRefused },
     ]
   return [
-    { label: 'Select two or more Nodes with a box', done: p.grouped },
-    { label: 'Move the selected group', done: p.movedGroupOfTwoOrMore },
-    { label: 'Cut one Link', done: p.game.links.length < p.startLinks },
+    { key: 'boxSelect', done: p.grouped },
+    { key: 'moveGroup', done: p.movedGroupOfTwoOrMore },
+    { key: 'cutLink', done: p.game.links.length < p.startLinks },
   ]
 }
 
@@ -201,7 +205,7 @@ export const update = (p: Practice, event: PracticeEvent): Practice =>
           note:
             p.game.nodes.find((n) => n.id === event.from)?.localDb &&
             !game.nodes.find((n) => n.id === event.from)?.localDb
-              ? { text: 'Postgres moved off the App Server to its own Database.', tone: 'ok' }
+              ? { text: en.islands.practice.databaseMoved, tone: 'ok' }
               : null,
         }),
       }),

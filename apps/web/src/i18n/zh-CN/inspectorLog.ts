@@ -15,11 +15,9 @@ export const inspectorLog: Messages['inspectorLog'] = {
   messagesStayAfterTheyAreRead:
     '消息在被读取后仍会保留，所以消费者可以把它们重放到新索引或第二个工作进程里，而不用碰数据库。落后超过保留窗口的消费者会丢失最旧的事件。',
   inbound: '入站',
-  s: (p0) => `${p0}/秒`,
   lag: '滞后',
   behind: '落后',
   caughtUp: '已追平',
-  s2: (p0) => `${p0} 秒`,
   replicas: '副本',
   burn: '支出',
   aProducerWaitsForTheAppend: (multiple) =>

@@ -2,7 +2,6 @@ import type { Messages } from '../messages.ts'
 
 export const sandbox: Messages['sandbox'] = {
   demand: 'Demande',
-  s: (p0) => `${p0}/s`,
   burn: 'Dépenses',
   errors: 'Erreurs',
   latency: 'Latence',

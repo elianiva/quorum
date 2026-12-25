@@ -1,6 +1,6 @@
 import type { Refusal } from '@quorum/simulation/action-kit'
 import { AppRoute, routeOfMenu, urlOf } from '../route.ts'
-import { Option, Result, Schema } from 'effect'
+import { Option, Result } from 'effect'
 import {
   DeleteCompany,
   LoadCompany,
@@ -60,6 +60,7 @@ import { step as confirmDeleteStep } from '../confirm-delete-machine.ts'
 import { refusalIn } from '../../i18n/refusal.ts'
 import { disclosureOfSave, revealAtStart } from '../reveal.ts'
 import { solveFlow } from '@quorum/simulation/solve'
+import { decodeFounder } from '../founder-store.ts'
 
 const startCompany = (
   model: Model,
@@ -95,8 +96,6 @@ const startCompany = (
     ],
   }
 }
-
-const parseFounder = Schema.decodeUnknownOption(Schema.fromJsonString(Founder))
 
 const titleIfBoard = (model: Model): UpdateResult =>
   model.route._tag === 'Company'
@@ -410,7 +409,7 @@ export const companiesHandlers = (model: Model): MessageCases<UpdateResult, Comp
 
   FounderLoaded: ({ json, deviceId, today }) => {
     const loaded = Option.getOrElse(
-      json === null ? Option.none() : parseFounder(json),
+      json === null ? Option.none() : decodeFounder(json),
       () => model.founder,
     )
     const founder = loaded.deviceId ? loaded : { ...loaded, deviceId }

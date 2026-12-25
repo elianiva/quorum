@@ -1,6 +1,6 @@
 import { Machine } from '@typeonce/effect-machine'
 import { Schema } from 'effect'
-import { planState } from './machine.ts'
+import { planState } from '@quorum/simulation/machine'
 import { TradeoffOption } from '@quorum/ui/game/tradeoff'
 import { PreviewFigures } from './machine-state.ts'
 

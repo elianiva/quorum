@@ -87,12 +87,9 @@ export const routeOf = (from: Placed, to: Placed): Route =>
 export const ROUTE_SLACK_PX = 32
 
 export const bent = (path: Route, a: Pt, b: Pt): Route => {
-  const along = [0]
-  for (let index = 1; index < path.length; index += 1)
-    along.push((along[index - 1] as number) + gap(path[index - 1] as Pt, path[index] as Pt))
-  const total = along.at(-1) || 1
+  const { along, total } = arcOf(path)
   return path.map((point, index) => {
-    const s = (along[index] as number) / total
+    const s = (along[index] as number) / (total || 1)
     return { x: point.x + a.x * (1 - s) + b.x * s, y: point.y + a.y * (1 - s) + b.y * s }
   })
 }

@@ -101,8 +101,7 @@ const dragged = (team: Team, message: Drag.Message): TeamReturn => {
           ? {
               outMessage: TeamOutMessage.PlaceWork({
                 id: Number(drop.itemId),
-                // The pointer index counts the dragged card itself.
-                index: drop.toIndex > drop.fromIndex ? drop.toIndex - 1 : drop.toIndex,
+                index: Drag.queueIndex(drop.fromIndex, drop.toIndex),
               }),
             }
           : {}

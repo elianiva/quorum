@@ -12,7 +12,6 @@ export const inspectorLb = {
   off: 'Off',
   on: 'On',
   healthChecks: 'Health checks',
-  s: (p0: string | number | null) => `${p0} s`,
   shallow: 'Shallow',
   deep: 'Deep',
   stickyHolds:

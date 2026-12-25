@@ -13,7 +13,6 @@ export const inspectorCdc: Messages['inspectorCdc'] = {
   notBuiltTheDualWriteInconsistency:
     'No implementado: la inconsistencia de doble escritura que elimina, ya que la build nunca escribe dos veces.',
   changes: 'Cambios',
-  s: (p0: string | number | null) => `${p0}/s`,
   load: 'Carga',
   ofS: (p0: string | number | null, p1: string | number | null) => `${p0} de ${p1}/s`,
   idle: 'inactivo',

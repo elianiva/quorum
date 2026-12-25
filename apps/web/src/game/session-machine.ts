@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { SANDBOX_IDS } from '@quorum/simulation/sandbox-ids'
 import { Progress } from '@quorum/simulation/sandbox'
 import { ChallengeRun } from './challenge-machine.ts'
-import { planState } from './machine.ts'
+import { planState } from '@quorum/simulation/machine'
 
 export const SandboxId = Schema.Literals(SANDBOX_IDS)
 

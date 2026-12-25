@@ -1,7 +1,3 @@
-export const isPhone = (): boolean =>
-  typeof globalThis.matchMedia === 'function' &&
-  globalThis.matchMedia('(max-width: 639px), (max-height: 499px)').matches
-
 export type Direction = 'up' | 'down' | 'left' | 'right'
 
 type Point = Readonly<{ id: string; x: number; y: number }>

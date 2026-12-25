@@ -10,7 +10,14 @@ import { Model, confirmSellOf, placingOf, stampedClip } from '../model.ts'
 import { step as boardStep } from '../board-machine.ts'
 import { boardSurfaceStep } from '../board-surface-machine.ts'
 import { Result } from 'effect'
-import { capture, SHARED, duplicate, ghostReason, placeClip } from '@quorum/simulation/clipboard'
+import {
+  capture,
+  duplicate,
+  ghostReason,
+  isPlaced,
+  placeClip,
+  type Clip,
+} from '@quorum/simulation/clipboard'
 import { isOne } from '../../i18n/plural.ts'
 import { nameIn, reasonIn, refusalIn } from '../../i18n/refusal.ts'
 import { redoGame, undoGame } from '../feedback.ts'
@@ -37,6 +44,11 @@ const chosenIds = (model: Model): ReadonlyArray<string> =>
       : []
 
 export const NUDGE = 16
+
+export const clipSize = (clip: Clip): Readonly<{ w: number; h: number }> => ({
+  w: Math.max(...clip.nodes.map((node) => node.dx)) + CARD_W,
+  h: Math.max(...clip.nodes.map((node) => node.dy + heightOf(node.type))),
+})
 
 const countNodes = (count: number): string => (count === 1 ? '1 Node' : `${count} Nodes`)
 
@@ -129,12 +141,7 @@ export const canvasHandlers = (
     const clip = stampedClip(model)
     const others = regionView(model.board.game, model.board.region).nodes.map(boxOf)
     if (clip) {
-      const spot = freeSpot(others, {
-        x,
-        y,
-        w: Math.max(...clip.nodes.map((node) => node.dx)) + CARD_W,
-        h: Math.max(...clip.nodes.map((node) => node.dy + heightOf(node.type))),
-      })
+      const spot = freeSpot(others, { x, y, ...clipSize(clip) })
       const placed = placeClip(model.board.game, clip, spot.x, spot.y, model.board.region)
       return act(
         model,
@@ -285,7 +292,7 @@ export const canvasHandlers = (
 
   SelectionAll: () => {
     const ids = regionView(model.board.game, model.board.region)
-      .nodes.filter((node) => !COMPONENTS[node.type].fixed && !SHARED.includes(node.type))
+      .nodes.filter(isPlaced)
       .map((node) => node.id)
     if (ids.length === 0) return { model }
     const next: Model = {
@@ -350,8 +357,7 @@ export const canvasHandlers = (
     const spot = freeSpot(regionView(model.board.game, model.board.region).nodes.map(boxOf), {
       x: left + 48,
       y: top + 48,
-      w: Math.max(...clip.nodes.map((node) => node.dx)) + CARD_W,
-      h: Math.max(...clip.nodes.map((node) => node.dy + heightOf(node.type))),
+      ...clipSize(clip),
     })
     const placed = duplicate(model.board.game, clip, spot.x, spot.y, model.board.region)
     return act(
@@ -420,11 +426,7 @@ export const canvasHandlers = (
     }
     return act(cleared, `Sold ${countNodes(ids.length)}`, intent('sellAll', ids), {
       undoable: true,
-      patch: () => ({
-        selected: null,
-        selection: [],
-        flow: boardStep(model.board.flow, { _tag: 'SellConfirmed' }),
-      }),
+      patch: () => ({ selected: null, selection: [] }),
     })
   },
 

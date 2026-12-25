@@ -2,7 +2,7 @@ import { Machine } from '@typeonce/effect-machine'
 import { Schema } from 'effect'
 import { HistoryRow } from '@quorum/simulation/exit'
 import { ResearchId } from '@quorum/simulation/state'
-import { planState } from './machine.ts'
+import { planState } from '@quorum/simulation/machine'
 
 export const CompanyPhase = Schema.TaggedUnion({
   None: {},

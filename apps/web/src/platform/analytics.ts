@@ -6,10 +6,11 @@ import type { Game } from '@quorum/simulation/state'
 import { SIM_VERSION } from '@quorum/simulation/version'
 import { eventsOf } from '../game/analytics-bridge.ts'
 import { allow } from '../game/analytics-budget.ts'
-import { halted, ledgerOf, type Model } from '../game/model.ts'
+import { clockPaused, ledgerOf, type Model } from '../game/model.ts'
 import { loadPrefs } from '../game/prefs-store.ts'
 import { savesOf } from '../game/saves-machine.ts'
 import type { LogEntry } from '../game/playlog.ts'
+import { summaryOf } from '../game/telemetry.ts'
 import { onBoard } from '../game/route.ts'
 import { displayMode, type InstallOutcome } from './pwa.ts'
 
@@ -49,11 +50,6 @@ let maxEra = 0
 const companies = new Set<string>()
 const seenComponents = new Set<string>()
 let lastContext = ''
-
-const round = (value: number, digits = 2): number => {
-  const scale = 10 ** digits
-  return Math.round(value * scale) / scale
-}
 
 const search = (): URLSearchParams =>
   typeof window === 'undefined'
@@ -136,7 +132,7 @@ const heartbeat = (): void => {
   if (client === null || latest === null) return
   if (typeof document === 'undefined' || document.visibilityState !== 'visible') return
   const model = latest
-  if (!onBoard(model.route) || halted(model)) return
+  if (!onBoard(model.route) || clockPaused(model)) return
   if (heartbeats >= MAX_HEARTBEATS) return
   heartbeats += 1
   const game = model.board.game
@@ -148,14 +144,7 @@ const heartbeat = (): void => {
   client.capture('game:heartbeat', {
     session_kind: kind,
     company_id: kind === 'company' ? savesOf(model.saves).lastPlayed : null,
-    era: game.stage,
-    era_name: eraOf(game).name,
-    users: Math.round(game.users),
-    cash: round(game.cash),
-    revenue: round(ledger.revenue),
-    burn: round(ledger.burn),
-    apdex: round(ledger.apdex, 3),
-    error_share: round(ledger.errorShare, 4),
+    ...summaryOf(game, ledger),
     bottleneck_component: bottleneck?.type ?? null,
     node_count: game.nodes.length,
     link_count: game.links.length,

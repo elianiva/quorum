@@ -13,11 +13,9 @@ export const inspectorLog = {
   messagesStayAfterTheyAreRead:
     'Messages stay after they are read, so a consumer can replay them into a new index or a second Worker without touching the Database. A consumer further behind than the window loses the oldest events.',
   inbound: 'Inbound',
-  s: (p0: string | number | null) => `${p0}/s`,
   lag: 'Lag',
   behind: 'Behind',
   caughtUp: 'caught up',
-  s2: (p0: string | number | null) => `${p0} s`,
   replicas: 'Replicas',
   burn: 'Burn',
   aProducerWaitsForTheAppend: (multiple: string | number) =>

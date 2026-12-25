@@ -15,7 +15,6 @@ export const inspectorWs: Messages['inspectorWs'] = {
   oneBoxTakesEveryConnectionLarger: '单台主机承担所有连接：更大的档位只增加成本，不增加容量。',
   connections: '连接数',
   messages: '消息',
-  s: (p0) => `${p0}/秒`,
   latency: '延迟',
   dropped: '已丢弃',
   burn: '支出',

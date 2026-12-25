@@ -1,3 +1,4 @@
+import { AlertRule } from '@quorum/simulation/events'
 import { Schema } from 'effect'
 
 export const incidentsCases = {
@@ -23,6 +24,6 @@ export const incidentsCases = {
   NodeSold: { nodeId: Schema.String },
   Collected: {},
   AlertsAcknowledged: {
-    rules: Schema.Array(Schema.Literals(['errors', 'latency', 'saturation', 'queue', 'budget'])),
+    rules: Schema.Array(AlertRule),
   },
 }

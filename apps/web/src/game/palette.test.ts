@@ -1,18 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import { newGame } from '@quorum/simulation/company'
 import { priceOf } from '@quorum/simulation/lookups'
 import { money } from '@quorum/ui/game/format'
 import { copyIn, loadLocale } from '../i18n/messages.ts'
 import { Message } from './message.ts'
-import { EMPTY_PALETTE, halted, type Model } from './model.ts'
+import { EMPTY_PALETTE, clockPaused, type Model } from './model.ts'
 import { activeOf, commandsOf, matchesOf, PALETTE_GROUPS } from './palette.ts'
-import { AppRoute } from './route.ts'
-import { initialModel, update } from './update.ts'
-
-const inLab = (): Model => {
-  const model = initialModel()
-  return { ...model, route: AppRoute.Company(), board: { ...model.board, game: newGame() } }
-}
+import { update } from './update.ts'
+import { inLab } from './test-kit.ts'
 
 const open = (model: Model = inLab()): Model => ({
   ...model,
@@ -26,7 +20,7 @@ describe('opening and closing', () => {
   test('Cmd+K or Ctrl+K opens the palette over the board and holds the clock', () => {
     const opened = update(inLab(), Message.KeyPressed({ key: 'Mod+k' }))
     expect(opened.model.palette.open).toBe(true)
-    expect(halted(opened.model)).toBe(true)
+    expect(clockPaused(opened.model)).toBe(true)
     expect(opened.commands).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -42,7 +36,7 @@ describe('opening and closing', () => {
     expect(update(opened, Message.KeyPressed({ key: 'Mod+k' })).model.palette.open).toBe(false)
     const closed = update(opened, Message.KeyPressed({ key: 'Escape' })).model
     expect(closed.palette).toEqual(EMPTY_PALETTE)
-    expect(halted(closed)).toBe(false)
+    expect(clockPaused(closed)).toBe(false)
     expect(update(opened, Message.KeyPressed({ key: 'r' })).model.panel).toBe('none')
   })
 

@@ -1,21 +1,20 @@
-import { css } from '@quorum/styled-system/css'
 import { formats } from '@/i18n/format.ts'
 import { copy } from '@/i18n/messages.ts'
 import type { H } from 'effect/ui/html/Html'
 import { VEC_AI_LIFT, VEC_INDEXES, VEC_QUERIES } from '@quorum/simulation/catalog'
 import { burnOf } from '@quorum/simulation/lookups'
 import type { Game, GameNode, VecIndexType } from '@quorum/simulation/state'
-import { money, rate } from '@quorum/ui/game/format'
+import { money, rate, percent } from '@quorum/ui/game/format'
 import { Message } from '@/game/message.ts'
 import {
   type Content,
   type Panel,
   caption,
   outbound,
-  percent,
   picker,
   row,
   section,
+  prose,
 } from './shared.ts'
 
 const vector = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Content> => {
@@ -44,35 +43,20 @@ const vector = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Conten
           node.indexType,
           (indexType) => Message.VecIndexChosen({ nodeId: node.id, indexType }),
         ),
-        h.p
-          .class(
-            css({
-              fontSize: 'type.12',
-              lineHeight: 'snug',
-              color: 'mutedForeground',
-            }),
-          )
-          .children(
-            t.inspectorVec.exactComparesTheQueryToEvery(
-              VEC_QUERIES,
-              index.queries,
-              percent(index.recall),
-            ),
+        prose(
+          h,
+          t.inspectorVec.exactComparesTheQueryToEvery(
+            VEC_QUERIES,
+            index.queries,
+            percent(index.recall),
           ),
+        ),
         caption(h, t.inspectorVec.recallBurnS(percent(index.recall), money(burnOf(game, node)))),
       ],
       true,
     ),
     section(h, t.inspectorVec.retrieval, [
-      h.p
-        .class(
-          css({
-            fontSize: 'type.12',
-            lineHeight: 'snug',
-            color: 'mutedForeground',
-          }),
-        )
-        .children(t.inspectorVec.linkANodeThatAnswersPrompts(Math.round((VEC_AI_LIFT - 1) * 100))),
+      prose(h, t.inspectorVec.linkANodeThatAnswersPrompts(Math.round((VEC_AI_LIFT - 1) * 100))),
       caption(
         h,
         reached.length === 0
@@ -89,7 +73,7 @@ export const vecPanel: Panel = {
 
     const index = VEC_INDEXES[node.indexType]
     return [
-      row(h, t.inspectorVec.lookups, t.inspectorVec.s(rate(own.inbound)), 'plain'),
+      row(h, t.inspectorVec.lookups, t.units.perSecond(rate(own.inbound)), 'plain'),
       row(
         h,
         t.inspectorVec.load,
@@ -101,7 +85,7 @@ export const vecPanel: Panel = {
       row(h, t.inspectorVec.index, t.catalog.vecIndexes[node.indexType].name, 'plain'),
       row(h, t.inspectorVec.recall, percent(index.recall), index.recall >= 1 ? 'ok' : 'warn'),
       row(h, t.inspectorVec.latency, formats(t).ms(own.latency), 'plain'),
-      row(h, t.inspectorVec.burn, t.inspectorVec.s(money(burnOf(game, node))), 'plain'),
+      row(h, t.inspectorVec.burn, t.units.perSecond(money(burnOf(game, node))), 'plain'),
     ]
   },
   body: ({ game, node, h }) => [...vector(game, node, h)],

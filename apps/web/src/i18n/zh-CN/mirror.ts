@@ -72,7 +72,6 @@ export const mirror: Messages['mirror'] = {
   drift: '漂移',
   everyPlan: '每次计划',
   recordedState: '已记录状态',
-  min: (p0) => `${p0} 分钟`,
   alchemyDriftRepair: 'alchemy drift、repair',
   fieldSize: '规格',
   deepCheck: '深度检查',

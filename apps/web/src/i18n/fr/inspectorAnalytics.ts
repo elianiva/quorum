@@ -5,7 +5,6 @@ export const inspectorAnalytics: Messages['inspectorAnalytics'] = {
   moreSamplesMoreInsightMoreCPU:
     "Plus d'échantillons : plus d'connaissances, plus de CPU sur les nœuds échantillonnés, plus de dépenses de stockage",
   sampling: 'Échantillonnage',
-  s: (p0) => `${p0}/s`,
   kept: 'Conservés',
   s2: (p0, p1) => `${p0} / ${p1}/s`,
   burn: 'Dépenses',

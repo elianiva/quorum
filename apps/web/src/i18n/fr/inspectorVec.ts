@@ -10,7 +10,6 @@ export const inspectorVec: Messages['inspectorVec'] = {
     `Reliez-lui un nœud qui répond aux requêtes et chaque requête paie une consultation de plus proche voisin pour les documents qu’elle cite. Ces réponses rapportent ${p0} % de plus, et une pile Python ne garde son bonus d’écosystème ML qu’avec un index sur le chemin.`,
   nothingAnswersPromptsThroughItYet: 'Rien n’y répond encore. Reliez-lui un serveur applicatif.',
   lookups: 'Consultations',
-  s: (p0) => `${p0}/s`,
   load: 'Charge',
   ofS: (p0, p1) => `${p0} sur ${p1}/s`,
   idle: 'inactif',

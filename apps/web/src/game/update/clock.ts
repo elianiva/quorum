@@ -54,7 +54,7 @@ import {
 } from '../commands.ts'
 import { advanceReveals } from '../reveal.ts'
 import { advanceSandbox, GUIDED, passedAll } from '@quorum/simulation/sandbox'
-import { alertText, money } from '@quorum/ui/game/format'
+import { alertText, money, percent } from '@quorum/ui/game/format'
 import { churnOf } from '@quorum/simulation/churn'
 import { closed, withMail, resolvedExcept, pruneStaleMail } from '../inbox.ts'
 import { formats } from '../../i18n/format.ts'
@@ -67,7 +67,6 @@ import {
   toasted,
   act,
   nodeName,
-  percent,
   storeOf,
   type AnyCommand,
   type MessageCases,

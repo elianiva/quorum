@@ -1,8 +1,7 @@
 import { bottleneckOf, solveFlow } from '@quorum/simulation/solve'
-import { zoned } from '@quorum/simulation/lookups'
 import type { Game } from '@quorum/simulation/state'
 import { step } from '@quorum/simulation/step'
-import { CARD_W, heightOf } from './geometry.ts'
+import { measure, nodesOf } from './lab/measure.ts'
 import { routeLinks, type RoutedLink } from './routing.ts'
 import { BIG_LINKS, STRESS_LINKS, bigBoard, bigNodes, stressBoard, stressNodes } from './stress.ts'
 import { tidy } from './tidy.ts'
@@ -33,21 +32,13 @@ time('step, big board', () => step({ ...game }, 0.1))
 time('bottleneckOf, big board', () => bottleneckOf(game), 10)
 
 const tidied = (name: string, board: Game, links: ReadonlyArray<RoutedLink>): void => {
-  const nodes = board.nodes.map((node) => ({ ...node, group: zoned(node) ? node.zone : 'all' }))
+  const nodes = nodesOf(board)
   time(`tidy, ${name}`, () => tidy(nodes, links, ['all', 'a', 'b', 'c']))
-  const spots = tidy(nodes, links, ['all', 'a', 'b', 'c'])
-  const placed = nodes.map((node) => ({ ...node, ...spots.get(node.id) }))
-  const at = new Map(placed.map((node) => [node.id, node]))
-  const hops = [...routeLinks(placed, links).values()].reduce(
-    (sum, wire) => sum + wire.tunnels.length,
-    0,
+  const { hops, back, width, height } = measure(
+    nodes,
+    links,
+    tidy(nodes, links, ['all', 'a', 'b', 'c']),
   )
-  const back = links.filter((link) => at.get(link.to)!.x <= at.get(link.from)!.x).length
-  const width =
-    Math.max(...placed.map((node) => node.x + CARD_W)) - Math.min(...placed.map((node) => node.x))
-  const height =
-    Math.max(...placed.map((node) => node.y + heightOf(node.type))) -
-    Math.min(...placed.map((node) => node.y))
   console.log(`${''.padEnd(36)} ${hops} line hops, ${back} back links, ${width} × ${height} px`)
 }
 tidied('stress board', stressBoard(), STRESS_LINKS)

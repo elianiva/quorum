@@ -4,7 +4,6 @@ export const inspectorEdge: Messages['inspectorEdge'] = {
   ceilings: 'Techos',
   edgeCache: 'Caché del edge',
   inbound: 'Entrada',
-  s: (p0: string | number | null) => `${p0}/s`,
   latency: 'Latencia',
   cPUCeiling: 'Techo de CPU',
   stack: 'Stack',

@@ -15,7 +15,6 @@ export const inspectorFf = {
   behindAFlag: 'Behind a flag',
   badDeploy: 'Bad deploy',
   burn: 'Burn',
-  s: (p0: string | number | null) => `${p0}/s`,
   aBadDeployFails: (
     failing: string | number,
     service: string,

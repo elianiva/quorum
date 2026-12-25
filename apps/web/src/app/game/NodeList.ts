@@ -19,16 +19,8 @@ const loadOf = (t: Messages, ledger: Ledger, id: string): string => {
 /* The screen reader's Node list (15 "Accessibility"): hidden until a keyboard player tabs into
    it, then it names every Node on the board in board order and opens one on Enter. */
 const NODE_LIST = css({
-  position: 'absolute',
+  srOnly: true,
   zIndex: '40',
-  width: '1px',
-  height: '1px',
-  padding: '0',
-  margin: '-1px',
-  overflow: 'hidden',
-  clip: 'rect(0, 0, 0, 0)',
-  whiteSpace: 'nowrap',
-  borderWidth: '0',
   '&:focus-within': {
     top: '12px',
     left: '50%',
@@ -104,7 +96,7 @@ export const nodeList = (h: H<Message>, model: Model, ledger: Ledger): View.Cont
                 h.span.children(' · '),
                 h.span.children(loadOf(t, ledger, node.id)),
                 h.span.children(' · '),
-                h.span.children(t.nodeList.s(rate(ledger.nodes[node.id]?.inbound ?? 0))),
+                h.span.children(t.units.perSecond(rate(ledger.nodes[node.id]?.inbound ?? 0))),
               ),
           ),
         ),

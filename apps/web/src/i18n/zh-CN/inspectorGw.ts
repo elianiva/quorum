@@ -4,7 +4,6 @@ export const inspectorGw: Messages['inspectorGw'] = {
   routes: '路由',
   rateLimit: '速率限制',
   off: '关闭',
-  s: (p0) => `${p0}/秒`,
   pastRequestsASecondTheyFail: (p0) => `超过每秒 ${p0} 个请求后，它们以 throttled 失败。`,
   noLimitEveryRequestGoesOn: '无限制：每个请求都会发往服务。',
   flatCap: '固定上限',

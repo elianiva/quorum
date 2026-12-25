@@ -62,8 +62,7 @@ const storage = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Conte
         h,
         'lifecycle',
         LIFECYCLE_DAYS.map(
-          (days) =>
-            [days, days === 0 ? t.inspectorStorage.off : t.inspectorStorage.d(days)] as const,
+          (days) => [days, days === 0 ? t.inspectorStorage.off : t.units.d(days)] as const,
         ),
         node.lifecycle,
         (lifecycle) => Message.LifecycleChosen({ nodeId: node.id, lifecycle }),

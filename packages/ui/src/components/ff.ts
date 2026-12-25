@@ -1,7 +1,8 @@
-import { money } from '../game/format.ts'
+import { money, percent } from '../game/format.ts'
 import { burnOf } from '@quorum/simulation/lookups'
-import { badDeployShare, rolloutOf } from '@quorum/simulation/team'
-import { pct, type ComponentView } from './shared.ts'
+import { rolloutOf } from '@quorum/simulation/features'
+import { badDeployShare } from '@quorum/simulation/team'
+import { type ComponentView } from './shared.ts'
 
 export const ff: ComponentView = {
   rows: ({ game, node }) => {
@@ -18,7 +19,7 @@ export const ff: ComponentView = {
       {
         glyph: 'apdex',
         name: 'Blast',
-        value: `up to ${pct(badDeployShare(game))}`,
+        value: `up to ${percent(badDeployShare(game))}`,
         tone: badDeployShare(game) <= 0.1 ? 'ok' : badDeployShare(game) >= 0.4 ? 'warn' : 'plain',
       },
       { glyph: 'cost', name: 'Cost', value: `${money(burnOf(game, node))}/s` },

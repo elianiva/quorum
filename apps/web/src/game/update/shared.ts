@@ -10,7 +10,7 @@ import { Message } from '../message.ts'
 import {
   Model,
   SandboxStore,
-  halted,
+  clockPaused,
   offCompany,
   placingOf,
   playingId,
@@ -225,7 +225,7 @@ export const sync = (model: Model, fit: boolean, focus: string | null = null): A
     stamp: stampOf(model),
     history: loadHistoryOf(model.board.nodeHistory),
     region: model.board.region,
-    paused: halted(model),
+    paused: clockPaused(model),
     speed: model.board.clock.speed,
     suspended: model.panel === 'research',
     cue: cueNode(model),
@@ -430,8 +430,6 @@ export const nodeName = (game: Game, id: string): string => {
   const node = game.nodes.find((entry) => entry.id === id)
   return node ? nodeLabel(game, node) : 'A Node'
 }
-
-export const percent = (share: number): string => `${Math.round(share * 100)}%`
 
 export const achieve = (
   model: Model,

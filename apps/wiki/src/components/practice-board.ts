@@ -8,7 +8,7 @@ import { GROUP_ICONS } from '@quorum/ui/game/icons'
 import { GROUP_TEXT } from '@quorum/ui/game/bits'
 import { css, cx } from '@quorum/styled-system/css'
 import { en } from '../i18n/en/index.ts'
-import { langOf, type Lang } from '../i18n/lang.ts'
+import { langOf } from '../i18n/lang.ts'
 import type { Locale } from '../i18n/locale.ts'
 import {
   DOCK,
@@ -24,14 +24,6 @@ import {
 } from './practice.ts'
 
 watchBoardTheme()
-
-const goalLabel = (l: Lang, label: string): string => {
-  const english = en.islands.practice.goals
-  const key = (Object.keys(english) as Array<keyof typeof english>).find(
-    (entry) => english[entry] === label,
-  )
-  return key ? l.t.islands.practice.goals[key] : label
-}
 
 const svg = (node: IconNode, size = 16): SVGElement =>
   createElement(node, { width: size, height: size, 'aria-hidden': 'true' })
@@ -292,22 +284,8 @@ export const mountPractice = (id: PracticeId, locale: Locale, root: HTMLElement)
           ),
           [
             svg(goal.done ? Check : Circle, 14),
-            goalLabel(l, goal.label),
-            el(
-              'span',
-              css({
-                position: 'absolute',
-                width: '1px',
-                height: '1px',
-                padding: '0',
-                margin: '-1px',
-                overflow: 'hidden',
-                clip: 'rect(0, 0, 0, 0)',
-                whiteSpace: 'nowrap',
-                borderWidth: '0',
-              }),
-              [goal.done ? t.done : t.notYet],
-            ),
+            t.goals[goal.key],
+            el('span', css({ srOnly: true }), [goal.done ? t.done : t.notYet]),
           ],
         ),
       ),

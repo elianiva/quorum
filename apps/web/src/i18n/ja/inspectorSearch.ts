@@ -14,7 +14,6 @@ export const inspectorSearch: Messages['inspectorSearch'] = {
   theJVMHeapHoldsCachesWithout:
     'JVMヒープはファイルシステムキャッシュを飢えさせずにキャッシュを保持します。',
   refresh: '更新間隔',
-  s: (p0) => `${p0}秒`,
   aNewDocumentIsSearchableWithin:
     '新しいドキュメントは1秒以内に検索できます。代わりにインデックス作成のCPUがかかります。',
   aNewDocumentWaitsUpTo: (p0) =>

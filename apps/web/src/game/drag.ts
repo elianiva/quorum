@@ -192,3 +192,7 @@ export const update = (
       }
   }
 }
+
+/** Where a dropped item lands in its own list. The pointer index counts the dragged item itself. */
+export const queueIndex = (fromIndex: number, dropIndex: number): number =>
+  dropIndex > fromIndex ? dropIndex - 1 : dropIndex

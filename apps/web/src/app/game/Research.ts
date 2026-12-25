@@ -56,7 +56,7 @@ import { glossaryUrl } from '@/platform/analytics.ts'
 import { compact, sharePercent } from '@quorum/ui/game/format'
 import { POOL_ICONS, POOL_ORDER, poolColor, recipeOf } from '@quorum/ui/game/pools'
 import { COMPONENT_ICONS } from '@quorum/ui/game/component-icons'
-import { EYEBROW, FIGURE, FLOAT, toneText, type Tone } from '@quorum/ui/game/bits'
+import { EYEBROW, FIGURE, FLOAT } from '@quorum/ui/game/bits'
 import { STACK_LOGOS } from '@quorum/ui/game/icons'
 import { LOOKS, TRACK_GROUPS, TRACK_ICONS, colorOf } from '@quorum/ui/game/research-marks'
 import { eraName } from '@quorum/ui/game/research-layouts'
@@ -70,7 +70,8 @@ import {
   type Areas,
   type Link,
 } from '@quorum/ui/game/research-areas'
-import { isPhone } from '@/game/viewport.ts'
+import { isPhone } from '@quorum/ui/game/viewport'
+import { queueIndex } from '../../game/drag.ts'
 import { Message } from '../../game/message.ts'
 import { ledgerOf, type Model } from '../../game/model.ts'
 import {
@@ -82,75 +83,28 @@ import {
   SIDE_MAX_WIDTH_PX,
   SIDE_MIN_WIDTH_PX,
   STUDY_QUEUE,
-  queueIndex,
   speedFactorOf,
 } from '../../game/research.ts'
 import { stallNeedIn, stallReasonIn } from '../../i18n/format.ts'
 import { copy, insightName, localeOf, localized, type Messages } from '../../i18n/messages.ts'
 import { refusalIn } from '../../i18n/refusal.ts'
 import { badge, type BadgeVariant } from '../ui/badge.ts'
+import {
+  DRAG_BUTTON_LEFT,
+  dragDropTarget,
+  dragGhostStyle,
+  dragIsActive,
+  dragItemId,
+  dropTargetAt,
+} from '../ui/drag.ts'
 import { icon } from '../ui/icon.ts'
 import { groupBadge, button, meter } from './inspector/shared.ts'
+import { keyedLazy } from './lazy.ts'
+import { insightChip } from './Notices.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
 type Child = View.Input<Message>
-
-/* The Insight cost chip `@quorum/ui/game/bits` drew, hand-written for Effect UI. */
-const insightChip = (
-  h: H<Message>,
-  pool: InsightPool,
-  figure: string,
-  grey: boolean,
-  tone: Tone,
-  name: string,
-): Content =>
-  h.span
-    .attr('title', `${name} ${figure}`)
-    .attr('aria-label', `${name} ${figure}`)
-    .class(
-      cx(
-        FIGURE,
-        css({
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '0.75',
-          whiteSpace: 'nowrap',
-        }),
-      ),
-    )
-    .children(
-      h.span
-        .class(
-          css({
-            display: 'inline-flex',
-          }),
-        )
-        .style({ color: grey ? 'var(--muted-foreground)' : poolColor(pool) })
-        .children(
-          icon(
-            h,
-            POOL_ICONS[pool],
-            css({
-              width: '3',
-              height: '3',
-              flexShrink: '0',
-            }),
-          ),
-        ),
-      h.span
-        .attr('aria-hidden', 'true')
-        .class(
-          grey
-            ? css({
-                color: 'mutedForeground',
-              })
-            : tone === 'plain'
-              ? ''
-              : toneText(tone),
-        )
-        .children(figure),
-    )
 
 /* The research mark `@quorum/ui/game/research-marks` drew, hand-written for
    Effect UI on the ported group badge. */
@@ -161,25 +115,18 @@ const researchMark = (
   h: H<Message>,
 ): Content => {
   const look = LOOKS[entry.id]
+  const badgeSize =
+    size === 'lg'
+      ? css({ width: '11', height: '11' })
+      : size === 'md'
+        ? css({ width: '8', height: '8' })
+        : css({ width: '7', height: '7' })
   const mark =
     'component' in look
       ? groupBadge(
           COMPONENTS[look.component].group,
           COMPONENT_ICONS[look.component],
-          size === 'lg'
-            ? css({
-                width: '11',
-                height: '11',
-              })
-            : size === 'md'
-              ? css({
-                  width: '8',
-                  height: '8',
-                })
-              : css({
-                  width: '7',
-                  height: '7',
-                }),
+          badgeSize,
           h,
           muted,
         )
@@ -188,20 +135,7 @@ const researchMark = (
           'glyph' in look
             ? look.glyph
             : { path: 'logo' in look ? STACK_LOGOS[look.logo].path : look.brand.path },
-          size === 'lg'
-            ? css({
-                width: '11',
-                height: '11',
-              })
-            : size === 'md'
-              ? css({
-                  width: '8',
-                  height: '8',
-                })
-              : css({
-                  width: '7',
-                  height: '7',
-                }),
+          badgeSize,
           h,
           muted,
           colorOf(look),
@@ -600,7 +534,7 @@ const costRows = (game: Game, ledger: Ledger, entry: ResearchDef, h: H<Message>)
                 }),
               )
               .children(
-                insightChip(h, pool, compact(cost), false, 'plain', insightName(t, pool)),
+                insightChip(h, pool, compact(cost), insightName(t, pool)),
                 h.span
                   .class(
                     cx(
@@ -855,29 +789,6 @@ const linkSection = (
         )
 
 const scaleOf = (model: Model): number => (model.prefs.text === 'large' ? 1.5 : 1)
-
-type LazyView = Readonly<{ args: ReadonlyArray<unknown>; view: Content }>
-
-/* The keyed lazy memo Dashboard.ts uses for views rebuilt from the same args. */
-const keyedLazy = (): (<A extends ReadonlyArray<unknown>>(
-  key: string,
-  view: (...args: A) => Content,
-  args: A,
-) => Content) => {
-  const kept = new Map<string, LazyView>()
-  return (key, view, args) => {
-    const last = kept.get(key)
-    if (
-      last !== undefined &&
-      last.args.length === args.length &&
-      last.args.every((value, index) => value === args[index])
-    )
-      return last.view
-    const built = view(...args)
-    kept.set(key, { args, view: built })
-    return built
-  }
-}
 
 const lazyNode = keyedLazy()
 let keptMarks: Readonly<{
@@ -1962,74 +1873,10 @@ const queueButton = (
   )
 
 /* The study queue's drag-and-drop state and messages. */
-type DragModel = Model['board']['research']['drag']
 type DragMessage = Parameters<typeof ResearchMessage.DragChanged>[0]['message']
 
 const dragChanged = (message: DragMessage): Message =>
   Message.ResearchChanged({ message: ResearchMessage.DragChanged({ message }) })
-
-const dragIsActive = (drag: DragModel): boolean =>
-  drag.dragState._tag === 'Dragging' || drag.dragState._tag === 'KeyboardDragging'
-
-const dragItemId = (drag: DragModel): Option.Option<string> => {
-  const state = drag.dragState
-  switch (state._tag) {
-    case 'Pending':
-    case 'Dragging':
-    case 'KeyboardDragging':
-      return Option.some(state.itemId)
-    default:
-      return Option.none()
-  }
-}
-
-const dragDropTarget = (
-  drag: DragModel,
-): Option.Option<Readonly<{ containerId: string; index: number }>> => {
-  const state = drag.dragState
-  switch (state._tag) {
-    case 'Dragging':
-      return state.maybeDropTarget
-    case 'KeyboardDragging':
-      return Option.some({ containerId: state.targetContainerId, index: state.targetIndex })
-    default:
-      return Option.none()
-  }
-}
-
-const dragGhostStyle = (drag: DragModel): Option.Option<Readonly<Record<string, string>>> => {
-  const state = drag.dragState
-  return state._tag === 'Dragging'
-    ? Option.some({
-        position: 'fixed',
-        top: '0',
-        left: '0',
-        transform: `translate3d(${state.current.clientX}px, ${state.current.clientY}px, 0)`,
-        'pointer-events': 'none',
-        'z-index': '9999',
-      })
-    : Option.none()
-}
-
-const DRAG_BUTTON_LEFT = 0
-
-const dropTargetAt = (
-  clientX: number,
-  clientY: number,
-): Option.Option<Readonly<{ containerId: string; index: number }>> => {
-  const container = document
-    .elementsFromPoint(clientX, clientY)
-    .find((element) => element.hasAttribute('data-droppable-id'))
-  if (container === undefined) return Option.none()
-  const containerId = container.getAttribute('data-droppable-id')
-  if (!containerId) return Option.none()
-  const sortable = [...container.querySelectorAll('[data-sortable-id]')]
-  const found = sortable.findIndex((item) => {
-    const rect = item.getBoundingClientRect()
-    return clientY < rect.top + rect.height / 2
-  })
-  return Option.some({ containerId, index: found === -1 ? sortable.length : found })
-}
 
 /* The pointer and keyboard wiring for the sortable study queue. */
 const attachDrag = (host: HTMLElement, offer: (message: DragMessage) => void): (() => void) => {
@@ -3304,7 +3151,7 @@ const closeButton = (h: H<Message>): Content => {
     .attr('data-research-close', '')
     .attr('aria-label', t.hud.close)
     .attr('aria-keyshortcuts', 'Escape')
-    .attr('title', t.hud.closeEsc)
+    .attr('title', t.panels.closeEsc)
     .on('click', () => Message.PanelClosed())
     .class(
       cx(

@@ -13,7 +13,6 @@ export const inspectorSearch: Messages['inspectorSearch'] = {
   tooLargeLongPausesAndLess: '太大:暂停很长,文件系统缓存变少。',
   theJVMHeapHoldsCachesWithout: 'JVM 堆放得下缓存,又不挤占文件系统缓存。',
   refresh: '刷新',
-  s: (p0) => `${p0} 秒`,
   aNewDocumentIsSearchableWithin: '新文档在一秒内可被搜索，代价是索引 CPU。',
   aNewDocumentWaitsUpTo: (p0) => `新文档最多等待 ${p0} 秒：索引更便宜，结果更陈旧。`,
   shardCount: (count) => `${count} 个分片`,

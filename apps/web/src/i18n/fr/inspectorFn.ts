@@ -5,7 +5,6 @@ export const inspectorFn: Messages['inspectorFn'] = {
   coldStart: 'Démarrage à froid',
   bill: 'Facture',
   inbound: 'Trafic entrant',
-  s: (p0) => `${p0}/s`,
   uses: 'Usages',
   standingBurn: 'Dépenses fixes',
   oneExecutionHoldsTheRequest: (cap) =>

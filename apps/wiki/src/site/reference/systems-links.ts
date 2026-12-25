@@ -11,7 +11,7 @@ export const incidentPath = (id: IncidentId): string => `/incidents/${id}`
 
 export const sandboxPath = (id: SandboxId): string => `/sandboxes/${id}`
 
-const componentLinks = new Map(COMPONENT_IDS.map((id) => [id, linksFrom(componentPath(id))]))
+export const componentLinks = new Map(COMPONENT_IDS.map((id) => [id, linksFrom(componentPath(id))]))
 
 /** The Components a Sandbox's prose places, as the old wiki's graph helper found them. */
 export const componentsPlacing = (sandbox: SandboxId): ReadonlyArray<ComponentId> =>

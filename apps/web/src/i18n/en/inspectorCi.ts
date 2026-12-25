@@ -6,10 +6,8 @@ export const inspectorCi = {
     `${p0} deploys a day at this build and strategy.`,
   deploys: 'Deploys',
   deployTime: 'Deploy time',
-  min: (p0: string | number | null) => `${p0} min`,
   blastRadius: 'Blast radius',
   upTo: (p0: string | number | null) => `up to ${p0}`,
   burn: 'Burn',
-  s: (p0: string | number | null) => `${p0}/s`,
   perDay: (count: string | number) => `${count}/day`,
 }

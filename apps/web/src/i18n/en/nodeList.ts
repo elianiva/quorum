@@ -2,7 +2,6 @@ import type { SIZES } from '@quorum/simulation/catalog'
 
 export const nodeList = {
   nodes: 'Nodes',
-  s: (p0: string | number | null) => `${p0}/s`,
   sizes: {
     nano: 'nano',
     micro: 'micro',

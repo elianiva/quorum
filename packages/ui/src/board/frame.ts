@@ -18,9 +18,9 @@ import {
   CHEVRON_MIN_ZOOM,
   PLACE_LIFT_PX,
   type Mouth,
-  linkKey,
   portalsOf,
 } from './belt-view.ts'
+import { linkKey } from './routing.ts'
 import { particleColor } from './layers.ts'
 import type { BoardController } from './controller.ts'
 

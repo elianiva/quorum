@@ -39,13 +39,15 @@ export type LinkSpec = Readonly<{
   settings: ReadonlyArray<Setting>
 }>
 
+const GRID_X = 276
+
 export const at = (
   id: string,
   type: ComponentId,
   column: number,
   row: number,
   settings: ReadonlyArray<Setting> = [],
-): NodeSpec => ({ id, type, x: column * 276, y: row * 220, settings })
+): NodeSpec => ({ id, type, x: column * GRID_X, y: row * 220, settings })
 
 export const wire = (
   from: string,
@@ -71,7 +73,6 @@ const SEED = 20_261_107
 const fields = (settings: ReadonlyArray<Setting>): Record<string, unknown> =>
   Object.fromEntries(settings.map((entry) => [entry.field, entry.value]))
 
-const GRID_X = 276
 const COLUMN = 244
 const GAP = 24
 

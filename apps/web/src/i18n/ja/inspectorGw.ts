@@ -4,7 +4,6 @@ export const inspectorGw: Messages['inspectorGw'] = {
   routes: 'ルート',
   rateLimit: 'レート制限',
   off: 'オフ',
-  s: (p0) => `${p0}/s`,
   pastRequestsASecondTheyFail: (p0) =>
     `毎秒${p0}リクエストを超えると、レート制限として失敗します。`,
   noLimitEveryRequestGoesOn: '制限なし：すべてのリクエストがサービスへ進みます。',

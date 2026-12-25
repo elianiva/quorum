@@ -9,7 +9,7 @@ import {
 } from 'pixi.js'
 import { COMPONENT_IDS, COMPONENTS, type BuildGroup } from '@quorum/simulation/catalog'
 import { type NodeStatus } from '@quorum/simulation/ledger'
-import { type SlotKind } from '@quorum/simulation/parts'
+import { PART_SLOTS, type SlotKind } from '@quorum/simulation/parts'
 import { POOL_ICONS } from '../game/pool-visuals.ts'
 import { COMPONENT_ICONS } from '../game/component-icons.ts'
 import { STACK_LOGOS } from '../game/icons.ts'
@@ -64,7 +64,6 @@ export type MaskKind = 'fill' | 'edge' | 'select'
 
 type FootTone = Footer['tone']
 const FOOT_TONES: ReadonlyArray<FootTone> = ['accent', 'ok', 'muted', 'danger']
-const SLOT_KINDS: ReadonlyArray<SlotKind> = ['cpu', 'ram', 'disk']
 const SLOT_TONES: ReadonlyArray<RowTone> = ['plain', 'warn', 'danger']
 const MARKS: ReadonlyArray<NodeStatus> = ['ok', 'warn', 'danger', 'down']
 const GROUPS: ReadonlyArray<BuildGroup> = ['edge', 'compute', 'data', 'ops']
@@ -344,7 +343,7 @@ const partsOf = (colors: Palette): ReadonlyArray<Draw> => {
         key: `foot:${tone}:${sink}`,
         draw: (g) => drawFooter(g, tone, sink, keyW, colors),
       })
-  for (const kind of SLOT_KINDS)
+  for (const kind of PART_SLOTS)
     for (const empty of [false, true])
       for (const tone of SLOT_TONES)
         parts.push({

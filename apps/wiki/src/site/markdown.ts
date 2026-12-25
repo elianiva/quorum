@@ -9,15 +9,14 @@ import { islandAttributes } from '../islands.ts'
 import { leverOf, leverRows } from '../reference/levers.ts'
 import { optionControls } from '../reference/options.ts'
 import { SECTION_ORDER, childrenOf, navOf, pageIn, pagesFor } from './pages.ts'
-import { WIKI_ORIGIN } from '../site.ts'
+import { markdownPath, WIKI_ORIGIN } from '../site.ts'
 import type { Page } from './page.ts'
+import { percent } from './reference/shared.ts'
 
 type Inline = Markdown.Inline
 type Block = Markdown.Block
 
 const ENGLISH = langOf('en')
-
-export const markdownPath = (path: string): string => (path === '/' ? '/index.md' : `${path}.md`)
 
 const markdownUrl = (path: string): string => `${WIKI_ORIGIN}${markdownPath(path)}`
 
@@ -66,8 +65,6 @@ const indent = (text: string, by: string): string =>
     .join('\n')
 
 const NOTE_LABELS = { tip: 'Tip', warn: 'Watch out', real: 'How real is it' } as const
-
-const percent = (share: number): string => `${Math.round(share * 1000) / 10}%`
 
 const decode = {
   Note: Schema.decodeUnknownSync(islandAttributes.Note),

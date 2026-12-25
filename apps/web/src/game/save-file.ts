@@ -217,6 +217,13 @@ const migrateV2 = (file: Record<string, unknown>): Record<string, unknown> => ({
   format: SAVE_FORMAT,
 })
 
+const migrateFrom = (version: number, file: Record<string, unknown>): Record<string, unknown> =>
+  version === FIRST_FORMAT
+    ? migrateV2(migrateV1(file))
+    : version === SECOND_FORMAT
+      ? migrateV2(file)
+      : file
+
 export const readSaveFile = (json: string): Result.Result<ReadSave, string> => {
   let parsed: unknown
   try {
@@ -232,12 +239,7 @@ export const readSaveFile = (json: string): Result.Result<ReadSave, string> => {
     return Result.fail(
       `That save is version ${String(version)}; this build reads version ${SAVE_FORMAT}.`,
     )
-  const migrated =
-    version === FIRST_FORMAT
-      ? migrateV2(migrateV1(file))
-      : version === SECOND_FORMAT
-        ? migrateV2(file)
-        : file
+  const migrated = migrateFrom(version, file)
   const game = decodeGame(migrated)
   if (Option.isNone(game)) return Result.fail('The save could not be read.')
   return Result.succeed({ game: game.value, file: migrated })
@@ -274,15 +276,7 @@ export const decodeSave = (text: string): Result.Result<string, string> => {
     return Result.fail(
       `That save is from another version (${format}; this build reads ${SAVE_FORMAT}).`,
     )
-  const read = readSaveFile(
-    JSON.stringify(
-      format === FIRST_FORMAT
-        ? migrateV2(migrateV1(save))
-        : format === SECOND_FORMAT
-          ? migrateV2(save)
-          : save,
-    ),
-  )
+  const read = readSaveFile(JSON.stringify(migrateFrom(format, save)))
   if (Result.isFailure(read)) return Result.fail('That save could not be read.')
   return Result.succeed(JSON.stringify(read.success.file))
 }

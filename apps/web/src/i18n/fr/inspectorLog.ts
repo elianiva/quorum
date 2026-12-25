@@ -16,11 +16,9 @@ export const inspectorLog: Messages['inspectorLog'] = {
   messagesStayAfterTheyAreRead:
     'Les messages restent après lecture, donc un consommateur peut les rejouer dans un nouvel index ou un second Worker sans toucher à la base de données. Un consommateur plus en retard que la fenêtre perd les événements les plus anciens.',
   inbound: 'Trafic entrant',
-  s: (p0) => `${p0}/s`,
   lag: 'Retard',
   behind: 'En retard',
   caughtUp: 'à jour',
-  s2: (p0) => `${p0} s`,
   replicas: 'Réplicas',
   burn: 'Dépenses',
   aProducerWaitsForTheAppend: (multiple) =>

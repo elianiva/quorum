@@ -17,6 +17,7 @@ import { AppRoute } from './route.ts'
 import { SAVE_FORMAT } from './save-file.ts'
 import { BROKEN_SAVE_KEY, SAVE_PREFIX, pruneCompanyFiles, sweepLegacyStorage } from './storage.ts'
 import { TICK_MS, initialModel, update } from './update.ts'
+import { send, tick } from './test-kit.ts'
 import {
   EMPTY_SAVE_INDEX,
   MAX_COMPANY_NAME,
@@ -28,20 +29,10 @@ import {
   type SaveIndex,
 } from './saves.ts'
 
-const send = (model: Model, ...messages: ReadonlyArray<Message>): Model =>
-  messages.reduce((current, message) => update(current, message).model, model)
-
 const commandsOf = (model: Model, ...messages: ReadonlyArray<Message>) => {
   let result = update(model, messages[0]!)
   for (const message of messages.slice(1)) result = update(result.model, message)
   return (result.commands ?? []).map((command) => command.name)
-}
-
-const tick = (model: Model, times = 1): Model => {
-  let current = model
-  for (let index = 0; index < times; index += 1)
-    current = update(current, Message.Ticked({ elapsedMs: TICK_MS })).model
-  return current
 }
 
 const fileIn = (index: SaveIndex, id: string): CompanyFile => {

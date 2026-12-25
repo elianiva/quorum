@@ -3,7 +3,6 @@ import { isOne } from '../plural.ts'
 
 export const team: Messages['team'] = {
   ramping: 'En rampa',
-  s: (p0: string | number | null) => `${p0}/s`,
   moveTo: (p0: string | number | null) => `Mover a ${p0}`,
   layOff: (p0: string | number | null) => `Despedir a ${p0}`,
   learn: (p0: string | number | null, p1: string | number | null) => `Aprender ${p0} por ${p1}`,

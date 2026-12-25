@@ -8,17 +8,6 @@ export const QUIET_BELT_ALPHA = 0.12
 export const CHEVRON_MIN_ZOOM = 0.5
 export const PLACE_LIFT_PX = 24
 
-const keys = new WeakMap<object, string>()
-
-export const linkKey = (link: Readonly<{ from: string; to: string }>): string => {
-  let key = keys.get(link)
-  if (key === undefined) {
-    key = `${link.from}>${link.to}`
-    keys.set(link, key)
-  }
-  return key
-}
-
 export class BeltView {
   readonly body = new Graphics()
   travel = 0

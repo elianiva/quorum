@@ -1,5 +1,5 @@
 import { CARD_W, CARD_CLEARANCE_PX, heightOf, type Pt } from '../geometry.ts'
-import type { LabLink, LabNode } from './pipeline.ts'
+import type { LabLink, LabNode } from './measure.ts'
 
 export const forceLayout = (
   nodes: ReadonlyArray<LabNode>,

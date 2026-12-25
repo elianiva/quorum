@@ -1,11 +1,9 @@
 import { langOf } from '../i18n/lang.ts'
 import { LOCALES, LOCALE_TAGS, withLocale, type Locale } from '../i18n/locale.ts'
 import { WIKI_ORIGIN } from '../site.ts'
-import type { OgCard } from '../og-card.ts'
+import { ogFile, type OgCard } from '../og-card.ts'
 import { isFallback, loadAllProse } from './content.ts'
 import { pagesFor } from './pages.ts'
-
-export const ogFile = (path: string): string => `og${path === '/' ? '/index' : path}.png`
 
 export const ogCards = (): ReadonlyArray<OgCard> => {
   const sections = langOf('en').t.quadrants

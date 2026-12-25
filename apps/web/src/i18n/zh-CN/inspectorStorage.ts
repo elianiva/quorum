@@ -9,7 +9,6 @@ export const inspectorStorage: Messages['inspectorStorage'] = {
   fullStoragePriceReadsComeBack: '完整存储价格。读取立即返回。',
   lifecycle: '生命周期',
   off: '关闭',
-  d: (p0) => `${p0} 天`,
   ofTheStoreIsOlderThan: (p0, p1) =>
     `${p0}% 的存储早于 ${p1} 天，会降到便宜一档的类别。读取已归档对象会失败。`,
   everyObjectKeepsTheClassAbove: '无论多旧，每个对象都保持上面的类别。',

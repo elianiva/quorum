@@ -65,8 +65,9 @@ import { storySection } from './Story.ts'
 import { EYEBROW, FIGURE, FIGURE_STYLE, NESTED, SCROLL, WELL } from '@quorum/ui/game/bits'
 import { type ButtonVariant } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
+import { kbd } from '../ui/kbd.ts'
 import { button } from './inspector/shared.ts'
-import { shell } from './shell.ts'
+import { shell, stat, stats } from './shell.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
@@ -166,51 +167,6 @@ const footer = (children: ReadonlyArray<Child>, h: H<Message>): Content =>
     )
     .children(...children)
 
-const stat = (name: string, value: string, h: H<Message>): Content =>
-  h.div
-    .key(name)
-    .class(
-      css({
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '1',
-        paddingInline: '4',
-        paddingBlock: '3',
-      }),
-    )
-    .children(
-      h.span.class(EYEBROW).children(name),
-      h.span
-        .class(
-          cx(
-            FIGURE,
-            css({
-              fontSize: 'type.18',
-            }),
-          ),
-        )
-        .children(value),
-    )
-
-const stats = (columns: string, children: ReadonlyArray<Child>, h: H<Message>): Content =>
-  h.div
-    .class(
-      cx(
-        css({
-          display: 'grid',
-          width: '100%',
-          '& > :not(:last-child)': {
-            borderRightWidth: '1px',
-            borderRightStyle: 'solid',
-            borderColor: 'hairline',
-          },
-        }),
-        WELL,
-        columns,
-      ),
-    )
-    .children(...children)
-
 const stepsOf = (t: Messages): ReadonlyArray<readonly [string, string]> => [
   [t.panels.wireIt, t.panels.dragFromANodeSBlue],
   [t.panels.collect, t.panels.revenueWaitsInPaymentsPressCollect],
@@ -298,42 +254,6 @@ const keyColumnRule = (index: number): string =>
           },
           _compact: { borderLeftWidth: '0' },
         })
-
-/* The kbd primitive's markup, copied from packages/ui/src/primitives/kbd.ts. */
-const KBD_CLASS = css({
-  layerStyle: 'raised',
-  boxShadow: 'raised',
-  color: 'color-mix(in oklab, var(--foreground) 75%, transparent)',
-  '[data-slot="tooltip-content"] &': {
-    backgroundColor: 'color-mix(in oklab, var(--background) 20%, transparent)',
-    backgroundImage: 'none',
-    boxShadow: 'none',
-    color: 'background',
-  },
-  _dark: {
-    '[data-slot="tooltip-content"] &': {
-      backgroundColor: 'color-mix(in oklab, var(--background) 10%, transparent)',
-    },
-  },
-  height: '5',
-  width: 'fit-content',
-  minWidth: '5',
-  gap: '1',
-  borderRadius: 'sm',
-  paddingInline: '1.5',
-  fontFamily: 'mono',
-  fontSize: 'type.10-5',
-  fontWeight: 'medium',
-  '& svg:not([data-svg-icon])': { width: '3', height: '3' },
-  pointerEvents: 'none',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  userSelect: 'none',
-})
-
-const kbd = (h: H<Message>, label: string, className = ''): Content =>
-  h.kbd.attr('data-slot', 'kbd').class(cx(KBD_CLASS, className)).children(label)
 
 const keyRow = ([key, action]: readonly [string, string], h: H<Message>): Content =>
   h.div
@@ -1813,21 +1733,21 @@ export const eraPanel = (h: H<Message>, model: Model): Content => {
             )
             .children(era.arrivals),
           stats(
+            h,
             css({
               gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
               _narrow: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
             }),
             [
               stat(
+                h,
                 t.panels.milestone,
                 Number.isFinite(era.raiseAt) ? compact(era.raiseAt) : '—',
-                h,
               ),
-              stat(t.panels.apdexTarget, era.apdexTarget.toFixed(2), h),
-              stat(t.panels.slo, percentText(era.slo), h),
-              stat(t.panels.prices, `×${era.costIndex}`, h),
+              stat(h, t.panels.apdexTarget, era.apdexTarget.toFixed(2)),
+              stat(h, t.panels.slo, percentText(era.slo)),
+              stat(h, t.panels.prices, `×${era.costIndex}`),
             ],
-            h,
           ),
           raised || declined || game.stage >= ERAS.length - 1
             ? eraSection(
@@ -1942,6 +1862,7 @@ export const endPanel = (h: H<Message>, model: Model): Content => {
             )
             .children(t.panels.theCompanyIsPublic),
           stats(
+            h,
             css({
               maxWidth: '640px',
               gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
@@ -1954,12 +1875,11 @@ export const endPanel = (h: H<Message>, model: Model): Content => {
               },
             }),
             [
-              stat(t.panels.time, clock(model.board.game.time), h),
-              stat(t.panels.users2, compact(model.board.game.users), h),
-              stat(t.panels.earned, money(model.board.game.earned), h),
-              stat(t.panels.equity2, `${Math.round(model.board.game.equity * 100)}%`, h),
+              stat(h, t.panels.time, clock(model.board.game.time)),
+              stat(h, t.panels.users2, compact(model.board.game.users)),
+              stat(h, t.panels.earned, money(model.board.game.earned)),
+              stat(h, t.panels.equity2, `${Math.round(model.board.game.equity * 100)}%`),
             ],
-            h,
           ),
           h.div
             .class(

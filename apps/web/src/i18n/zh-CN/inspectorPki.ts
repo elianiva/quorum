@@ -13,12 +13,10 @@ export const inspectorPki: Messages['inspectorPki'] = {
   secrets: '密钥',
   theKeysLiveHereNotIn: '密钥放在这里，而不在代码里。研究密钥管理后，它们还能避免被钓鱼页面窃取。',
   lifetime: '有效期',
-  d: (p0) => `${p0} 天`,
   expires: '到期',
   notIssuedYet: '尚未签发',
   expired: '已过期',
   inD: (p0) => `${p0} 天后`,
   renewsAt: '续期于',
   burn: '支出',
-  s: (p0) => `${p0}/秒`,
 }

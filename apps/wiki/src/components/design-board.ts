@@ -1,21 +1,13 @@
 import { HOME_REGION } from '@quorum/simulation/catalog'
 import { nodeOrdinals } from '@quorum/simulation/labels'
 import { solveFlow } from '@quorum/simulation/solve'
-import {
-  attachBoard,
-  fitBoard,
-  setBoard,
-  watchBoardTheme,
-  type BoardState,
-} from '@quorum/ui/board/board'
+import type { BoardState } from '@quorum/ui/board/board'
+import { mountStillBoard } from './still-board.ts'
 import { DESIGNS } from '../patterns/designs/index.ts'
-
-const NOOP = () => {}
-watchBoardTheme()
 
 export const drawDesign = (id: string, host: HTMLElement): (() => void) => {
   const design = DESIGNS[id]
-  if (!design) return NOOP
+  if (!design) return () => {}
   const key = `design-${id}`
   const game = design.game
   const state: BoardState = {
@@ -40,24 +32,5 @@ export const drawDesign = (id: string, host: HTMLElement): (() => void) => {
     pad: 16,
     minScale: 0.4,
   }
-  setBoard(key, state)
-  const detach = attachBoard(key, host, {
-    onSlot: NOOP,
-    onNodeTap: NOOP,
-    onNodeMove: NOOP,
-    onFooter: NOOP,
-    onLink: NOOP,
-    onUnlink: NOOP,
-    onPlace: NOOP,
-    onEmptyTap: NOOP,
-    onNodeToggle: NOOP,
-    onBox: NOOP,
-  })
-  const frame = requestAnimationFrame(() => fitBoard(key))
-  const fitTimer = setTimeout(() => fitBoard(key), 400)
-  return () => {
-    cancelAnimationFrame(frame)
-    clearTimeout(fitTimer)
-    detach()
-  }
+  return mountStillBoard(key, host, state)
 }

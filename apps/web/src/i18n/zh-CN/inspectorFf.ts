@@ -15,7 +15,6 @@ export const inspectorFf: Messages['inspectorFf'] = {
   behindAFlag: '在开关之后',
   badDeploy: '部署出错',
   burn: '支出',
-  s: (p0) => `${p0}/秒`,
   aBadDeployFails: (failing, service, features, ceiling) =>
     `一次糟糕的部署会让其批次中的每个功能导致 ${failing}% 的请求失败，而开关会把这个比例降到所触达用户的份额。${service} 的上次部署发布了 ${features} 个功能，因此上限是 ${ceiling}%。只有该服务的流量会出问题。`,
   upToOfItsTraffic: (share) => `最多占其流量的 ${share}%`,

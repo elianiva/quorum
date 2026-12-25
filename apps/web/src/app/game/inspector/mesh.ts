@@ -5,17 +5,9 @@ import { MESH_HOP_MS, MESH_OVERHEAD, MESH_INSIGHT } from '@quorum/simulation/cat
 import { platformTax } from '@quorum/simulation/team'
 import { burnOf, meshMembers } from '@quorum/simulation/lookups'
 import type { Game, GameNode } from '@quorum/simulation/state'
-import { money } from '@quorum/ui/game/format'
+import { money, percent } from '@quorum/ui/game/format'
 import { Message } from '@/game/message.ts'
-import {
-  type Content,
-  type Panel,
-  caption,
-  percent,
-  percentNumber,
-  row,
-  section,
-} from './shared.ts'
+import { type Content, type Panel, caption, percentNumber, row, section, prose } from './shared.ts'
 
 const sidecars = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Content> => {
   const t = copy(h)
@@ -42,21 +34,14 @@ const sidecars = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Cont
                 )
                 .children(caption(h, nodeTitle(t, game, member))),
             )),
-        h.p
-          .class(
-            css({
-              fontSize: 'type.12',
-              lineHeight: 'snug',
-              color: 'mutedForeground',
-            }),
-          )
-          .children(
-            t.inspectorMesh.eachSidecarRetries(
-              percentNumber(MESH_INSIGHT),
-              t.units.ms(MESH_HOP_MS),
-              percentNumber(MESH_OVERHEAD),
-            ),
+        prose(
+          h,
+          t.inspectorMesh.eachSidecarRetries(
+            percentNumber(MESH_INSIGHT),
+            t.units.ms(MESH_HOP_MS),
+            percentNumber(MESH_OVERHEAD),
           ),
+        ),
         caption(h, t.inspectorMesh.mutualTLSSitsOnEveryMember),
       ],
       true,
@@ -81,7 +66,7 @@ export const meshPanel: Panel = {
         t.inspectorMesh.engineers(platformTax(game).toFixed(1)),
         'plain',
       ),
-      row(h, t.inspectorMesh.burn, t.inspectorMesh.s(money(burnOf(game, node))), 'plain'),
+      row(h, t.inspectorMesh.burn, t.units.perSecond(money(burnOf(game, node))), 'plain'),
     ]
   },
   body: ({ game, node, h }) => [...sidecars(game, node, h)],

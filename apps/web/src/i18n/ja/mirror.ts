@@ -72,7 +72,6 @@ export const mirror: Messages['mirror'] = {
   drift: 'ドリフト',
   everyPlan: 'プランごと',
   recordedState: '記録した状態',
-  min: (p0) => `${p0}分`,
   alchemyDriftRepair: 'alchemy drift, repair',
   fieldSize: 'サイズ',
   deepCheck: '詳細チェック',

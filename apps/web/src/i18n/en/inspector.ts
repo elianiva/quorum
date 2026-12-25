@@ -3,7 +3,6 @@ export const inspector = {
   replace: 'Replace',
   everyClientIsReconnectingAtOnce:
     'Every client is reconnecting at once. The Hub refuses what it cannot take.',
-  throttleConnects: 'Throttle connects',
   aHeavyLoginHashBlocksThis:
     'A heavy login hash blocks this event loop, and every kind behind it waits.',
   moveLogin: 'Move login',
@@ -29,7 +28,6 @@ export const inspector = {
   outOfCPUCreditsThrottledTo: 'Out of CPU credits: throttled to 20% CPU.',
   theWorkingSetDoesNotFit: 'The working set does not fit in RAM: reads hit disk.',
   memoryGrowsGBLeaked: (p0: string | number | null) => `Memory grows: ${p0} GB leaked.`,
-  restart: 'Restart',
   upgradeClustersDH: (p0: string | number | null) => `Upgrade clusters · ${p0} DH`,
   theProviderIsForcingAnUpgrade:
     'The provider is forcing an upgrade. Pods that use removed APIs crash.',
@@ -62,7 +60,6 @@ export const inspector = {
   addIndex: 'Add index',
   inbound: 'Inbound',
   outbound: 'Outbound',
-  s: (p0: string | number | null) => `${p0}/s`,
   load: 'Load',
   ofS: (p0: string | number | null, p1: string | number | null) => `${p0} of ${p1}/s`,
   idle: 'idle',
@@ -107,7 +104,6 @@ export const inspector = {
   region: 'Region',
   region2: 'region',
   calls: 'Calls',
-  s2: (p0: string | number | null) => `${p0} s`,
   noRetries: 'No retries',
   retry3: 'Retry 3×',
   backoff: 'Backoff',

@@ -12,16 +12,16 @@ import {
   LAUNCH_SHARE,
   researchList,
   type EraDef,
-  type IncidentId,
 } from '@quorum/simulation/catalog'
 import { css, cx } from '@quorum/styled-system/css'
+import { EYEBROW, FIGURE } from '@quorum/ui/game/bits'
 import { compact, money } from '@quorum/ui/game/format'
 import { proseStyle } from '../../prose-style.ts'
 import type { Page } from '../page.ts'
 import { prose } from '../prose.ts'
-import { componentEra, componentPath } from './components.ts'
+import { componentEra } from './components.ts'
 import { pageOf } from './components-page.ts'
-import { EYEBROW, FIGURE, mixBar } from './eras-visuals.ts'
+import { mixBar } from './eras-visuals.ts'
 import {
   authored,
   eraPath,
@@ -35,8 +35,7 @@ import {
   section,
   type Lang,
 } from './shared.ts'
-
-const incidentPath = (id: IncidentId): string => `/incidents/${id}`
+import { componentPath, incidentPath } from './systems-links.ts'
 
 const entity = <Msg>(l: Lang, def: EraDef, index: number): Page<Msg> => {
   const t = l.t.reference.eras

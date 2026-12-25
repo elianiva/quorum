@@ -5,7 +5,6 @@ import { Schema } from 'effect'
 import {
   Cable,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -34,7 +33,7 @@ import { clock, money, rate, sharePercent } from '@quorum/ui/game/format'
 import { formats } from '@/i18n/format.ts'
 import { copy } from '@/i18n/messages.ts'
 import { Message } from '@/game/message.ts'
-import { isPhone } from '@/game/viewport.ts'
+import { isPhone } from '@quorum/ui/game/viewport'
 import {
   boardSandbox,
   hasCompany,
@@ -42,175 +41,15 @@ import {
   type Model,
   type SandboxRun,
 } from '@/game/model.ts'
-import {
-  CHIPS,
-  EYEBROW,
-  EYEBROW_STYLE,
-  FIGURE,
-  PANEL,
-  WELL,
-  toneText,
-  type Tone,
-} from '@quorum/ui/game/bits'
+import { CHIPS, EYEBROW, FIGURE, PANEL, WELL, toneText, type Tone } from '@quorum/ui/game/bits'
 import { icon } from '../ui/icon.ts'
+import { nativeSelect, nativeSelectOption } from '../ui/native-select.ts'
 import { button, meter } from './inspector/shared.ts'
 import { shell } from './shell.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
 type Child = View.Input<Message>
-
-/* The native select `@quorum/ui/primitives/native-select` drew, hand-written
-   for Effect UI. */
-const NATIVE_SELECT_FIELD_WRAPPER = css({
-  display: 'flex',
-  width: '100%',
-  flexDirection: 'column',
-  gap: '1.5',
-})
-
-const NATIVE_SELECT_LABEL = css(EYEBROW_STYLE)
-
-const NATIVE_SELECT_WRAPPER = css({
-  '&:has(select[aria-disabled="true"])': { opacity: 0.5 },
-  '&:has(select[data-disabled])': { opacity: 0.5 },
-  position: 'relative',
-  width: 'fit-content',
-  '&:has(select:disabled)': { opacity: 0.5 },
-})
-
-const NATIVE_SELECT = css({
-  backgroundColor: 'well',
-  boxShadow: 'well',
-  borderColor: 'transparent',
-  '&::placeholder': { color: 'mutedForeground' },
-  '&::selection': { backgroundColor: 'primary', color: 'primaryForeground' },
-  _focusVisible: {
-    borderColor: 'ring',
-    boxShadow: 'focusWell',
-  },
-  '&[aria-invalid="true"]': {
-    borderColor: 'destructive',
-    boxShadow:
-      'var(--elev-well), 0 0 0 3px color-mix(in oklab, var(--destructive) 20%, transparent)',
-  },
-  _dark: {
-    '&[aria-invalid="true"]': {
-      borderColor: 'color-mix(in oklab, var(--destructive) 50%, transparent)',
-      boxShadow:
-        'var(--elev-well), 0 0 0 3px color-mix(in oklab, var(--destructive) 40%, transparent)',
-    },
-  },
-  height: '8',
-  width: '100%',
-  minWidth: '0',
-  appearance: 'none',
-  borderRadius: 'lg',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  paddingBlock: '1',
-  paddingRight: '8',
-  paddingLeft: '2.5',
-  fontSize: 'type.12',
-  lineHeight: 'fine',
-  transitionProperty: 'color, background-color, border-color, text-decoration-color, fill, stroke',
-  transitionTimingFunction: 'default',
-  transitionDuration: 'fast',
-  userSelect: 'none',
-  '&[data-size="sm"]': {
-    height: '7',
-    borderRadius: 'md',
-    paddingBlock: '0.5',
-  },
-  '&[aria-disabled="true"], &[data-disabled]': {
-    pointerEvents: 'none',
-    cursor: 'not-allowed',
-  },
-  outlineStyle: 'none',
-  '&:disabled': {
-    pointerEvents: 'none',
-    cursor: 'not-allowed',
-  },
-})
-
-const NATIVE_SELECT_ICON = css({
-  color: 'mutedForeground',
-  top: '50%',
-  right: '2.5',
-  width: '4',
-  height: '4',
-  translate: '0 -50%',
-  pointerEvents: 'none',
-  position: 'absolute',
-  userSelect: 'none',
-})
-
-const NATIVE_SELECT_OPTION = css({
-  backgroundColor: 'Canvas',
-  color: 'CanvasText',
-})
-
-const nativeSelect = (
-  h: H<Message>,
-  config: Readonly<{
-    id: string
-    label: string
-    size?: 'default' | 'sm'
-    value: string
-    isDisabled: boolean
-    onChange: (value: string) => Message
-    className?: string
-    wrapperClass?: string
-    options: ReadonlyArray<Child>
-  }>,
-): Content => {
-  const size = config.size ?? 'default'
-  const select = h.select
-    .attr('id', config.id)
-    .attr('disabled', config.isDisabled ? '' : undefined)
-    .attr('data-disabled', config.isDisabled ? '' : undefined)
-    .value(config.value)
-    .attr('data-slot', 'native-select')
-    .attr('data-size', size)
-    .class(cx(NATIVE_SELECT, config.className))
-  const wired = config.isDisabled
-    ? select
-    : select.on('change', ({ value }) => config.onChange(value))
-  return h.div.class(cx(NATIVE_SELECT_FIELD_WRAPPER, config.wrapperClass)).children(
-    h.label.attr('for', config.id).class(NATIVE_SELECT_LABEL).children(config.label),
-    h.div
-      .class(NATIVE_SELECT_WRAPPER)
-      .attr('data-slot', 'native-select-wrapper')
-      .attr('data-size', size)
-      .children(
-        wired.children(...config.options),
-        h.span
-          .attr('data-slot', 'native-select-icon')
-          .class(NATIVE_SELECT_ICON)
-          .attr('aria-hidden', 'true')
-          .children(
-            icon(
-              h,
-              ChevronDown,
-              css({
-                width: '4',
-                height: '4',
-              }),
-            ),
-          ),
-      ),
-  )
-}
-
-const nativeSelectOption = (
-  h: H<Message>,
-  config: Readonly<{ value: string; label: string }>,
-): Content =>
-  h.option
-    .attr('value', config.value)
-    .attr('data-slot', 'native-select-option')
-    .class(NATIVE_SELECT_OPTION)
-    .children(config.label)
 
 const nextGuided = (id: SandboxId): SandboxId | null => {
   return SANDBOX_IDS[SANDBOX_IDS.indexOf(id) + 1] ?? null
@@ -311,11 +150,11 @@ const figures = (model: Model, ledger: Ledger, h: H<Message>): Content => {
       ),
     )
     .children(
-      figureRow(t.sandbox.demand, Gauge, t.sandbox.s(rate(ledger.demand)), 'plain', h),
+      figureRow(t.sandbox.demand, Gauge, t.units.perSecond(rate(ledger.demand)), 'plain', h),
       figureRow(
         t.sandbox.burn,
         Wallet,
-        t.sandbox.s(money(ledger.burn)),
+        t.units.perSecond(money(ledger.burn)),
         objective?.burn === undefined
           ? 'plain'
           : ledger.burn <= objective.burn + 1e-9
@@ -857,7 +696,8 @@ const controlsBody = (model: Model, h: H<Message>): Content => {
       nativeSelect(h, {
         id: 'sandbox-incident',
         label: t.sandbox.incident,
-        size: 'sm',
+        labelClass: EYEBROW,
+        className: css({ fontSize: 'type.12' }),
         value: activeIncident(model.board.game)?.kind ?? '',
         isDisabled: activeIncident(model.board.game) !== null,
         onChange: (kind) =>

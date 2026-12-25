@@ -6,7 +6,6 @@ import {
   ArchiveRestore,
   ArrowLeft,
   Ban,
-  ChevronDown,
   ChevronRight,
   CircleCheck,
   Cloud,
@@ -42,50 +41,19 @@ import { TRAP_SITES, barOf, kindOf, priorityOf } from '@/game/mail-row.ts'
 import { SAMPLES, needsAction, senderOf, type Sender, type SenderKind } from '@/game/mail.ts'
 import { Message } from '@/game/message.ts'
 import { boardSandbox, type Folder, type Mail, type MailLabel, type Model } from '@/game/model.ts'
-import { isPhone } from '@/game/viewport.ts'
+import { isPhone } from '@quorum/ui/game/viewport'
 import { glossaryUrl } from '@/platform/analytics.ts'
 import { EYEBROW, FIGURE, FLOAT, PANEL, SCROLL, WELL } from '@quorum/ui/game/bits'
 import { badge as chip } from '../ui/badge.ts'
 import { buttonClass } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
+import { kbd } from '../ui/kbd.ts'
+import { nativeSelect, nativeSelectOptGroup, nativeSelectOption } from '../ui/native-select.ts'
 import { groupBadge, button, closeButton } from './inspector/shared.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
 type Child = View.Input<Message>
-
-/* The kbd `@quorum/ui/primitives/kbd` drew, hand-written for Effect UI. */
-const KBD = css({
-  layerStyle: 'raised',
-  boxShadow: 'raised',
-  color: 'color-mix(in oklab, var(--foreground) 75%, transparent)',
-  '[data-slot="tooltip-content"] &': {
-    backgroundColor: 'color-mix(in oklab, var(--background) 20%, transparent)',
-    backgroundImage: 'none',
-    boxShadow: 'none',
-    color: 'background',
-  },
-  _dark: {
-    '[data-slot="tooltip-content"] &': {
-      backgroundColor: 'color-mix(in oklab, var(--background) 10%, transparent)',
-    },
-  },
-  height: '5',
-  width: 'fit-content',
-  minWidth: '5',
-  gap: '1',
-  borderRadius: 'sm',
-  paddingInline: '1.5',
-  fontFamily: 'mono',
-  fontSize: 'type.10-5',
-  fontWeight: 'medium',
-  '& svg:not([data-svg-icon])': { width: '3', height: '3' },
-  pointerEvents: 'none',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  userSelect: 'none',
-})
 
 const KBD_GROUP = css({
   gap: '1',
@@ -93,175 +61,10 @@ const KBD_GROUP = css({
   alignItems: 'center',
 })
 
-const kbd = (h: H<Message>, label: string, className?: string): Content =>
-  h.kbd.attr('data-slot', 'kbd').class(cx(KBD, className)).children(label)
-
 const kbdGroup = (h: H<Message>, children: ReadonlyArray<Child>): Content =>
   h.kbd
     .attr('data-slot', 'kbd-group')
     .class(KBD_GROUP)
-    .children(...children)
-
-/* The native select `@quorum/ui/primitives/native-select` drew, hand-written
-   for Effect UI. */
-const NATIVE_SELECT_FIELD_WRAPPER = css({
-  display: 'flex',
-  width: '100%',
-  flexDirection: 'column',
-  gap: '1.5',
-})
-
-const NATIVE_SELECT_LABEL = css({
-  paddingInline: '1.5',
-  paddingBlock: '1',
-  fontSize: 'type.12',
-  lineHeight: 'compact',
-  color: 'mutedForeground',
-})
-
-const NATIVE_SELECT_WRAPPER = css({
-  '&:has(select[aria-disabled="true"])': { opacity: 0.5 },
-  '&:has(select[data-disabled])': { opacity: 0.5 },
-  position: 'relative',
-  width: 'fit-content',
-  '&:has(select:disabled)': { opacity: 0.5 },
-})
-
-const NATIVE_SELECT = css({
-  backgroundColor: 'well',
-  boxShadow: 'well',
-  borderColor: 'transparent',
-  '&::placeholder': { color: 'mutedForeground' },
-  '&::selection': { backgroundColor: 'primary', color: 'primaryForeground' },
-  _focusVisible: {
-    borderColor: 'ring',
-    boxShadow: 'focusWell',
-  },
-  '&[aria-invalid="true"]': {
-    borderColor: 'destructive',
-    boxShadow:
-      'var(--elev-well), 0 0 0 3px color-mix(in oklab, var(--destructive) 20%, transparent)',
-  },
-  _dark: {
-    '&[aria-invalid="true"]': {
-      borderColor: 'color-mix(in oklab, var(--destructive) 50%, transparent)',
-      boxShadow:
-        'var(--elev-well), 0 0 0 3px color-mix(in oklab, var(--destructive) 40%, transparent)',
-    },
-  },
-  height: '8',
-  width: '100%',
-  minWidth: '0',
-  appearance: 'none',
-  borderRadius: 'lg',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  paddingBlock: '1',
-  paddingRight: '8',
-  paddingLeft: '2.5',
-  fontSize: 'type.14',
-  lineHeight: 'fine',
-  transitionProperty: 'color, background-color, border-color, text-decoration-color, fill, stroke',
-  transitionTimingFunction: 'default',
-  transitionDuration: 'fast',
-  userSelect: 'none',
-  '&[data-size="sm"]': {
-    height: '7',
-    borderRadius: 'md',
-    paddingBlock: '0.5',
-  },
-  '&[aria-disabled="true"], &[data-disabled]': {
-    pointerEvents: 'none',
-    cursor: 'not-allowed',
-  },
-  outlineStyle: 'none',
-  '&:disabled': {
-    pointerEvents: 'none',
-    cursor: 'not-allowed',
-  },
-})
-
-const NATIVE_SELECT_ICON = css({
-  color: 'mutedForeground',
-  top: '50%',
-  right: '2.5',
-  width: '4',
-  height: '4',
-  translate: '0 -50%',
-  pointerEvents: 'none',
-  position: 'absolute',
-  userSelect: 'none',
-})
-
-const NATIVE_SELECT_OPTION = css({
-  backgroundColor: 'Canvas',
-  color: 'CanvasText',
-})
-
-const NATIVE_SELECT_OPTGROUP = css({
-  backgroundColor: 'Canvas',
-  color: 'CanvasText',
-})
-
-const nativeSelect = (
-  h: H<Message>,
-  config: Readonly<{
-    id: string
-    label: string
-    size: 'default' | 'sm'
-    value: string
-    onChange: (value: string) => Message
-    className?: string
-    labelClass?: string
-    wrapperClass?: string
-    options: ReadonlyArray<Child>
-  }>,
-): Content =>
-  h.div.class(cx(NATIVE_SELECT_FIELD_WRAPPER, config.wrapperClass)).children(
-    h.label
-      .attr('for', config.id)
-      .class(cx(NATIVE_SELECT_LABEL, config.labelClass))
-      .children(config.label),
-    h.div
-      .attr('data-slot', 'native-select-wrapper')
-      .attr('data-size', config.size)
-      .class(NATIVE_SELECT_WRAPPER)
-      .children(
-        h.select
-          .attr('id', config.id)
-          .attr('data-slot', 'native-select')
-          .attr('data-size', config.size)
-          .class(cx(NATIVE_SELECT, config.className))
-          .value(config.value)
-          .on('change', ({ value }) => config.onChange(value))
-          .children(...config.options),
-        h.span
-          .attr('data-slot', 'native-select-icon')
-          .class(NATIVE_SELECT_ICON)
-          .attr('aria-hidden', 'true')
-          .children(icon(h, ChevronDown, css({ width: '4', height: '4' }))),
-      ),
-  )
-
-const nativeSelectOption = (
-  h: H<Message>,
-  config: Readonly<{ value: string; label: string }>,
-): Content =>
-  h.option
-    .attr('value', config.value)
-    .attr('data-slot', 'native-select-option')
-    .class(NATIVE_SELECT_OPTION)
-    .children(config.label)
-
-const nativeSelectOptGroup = (
-  h: H<Message>,
-  config: Readonly<{ label: string }>,
-  children: ReadonlyArray<Child>,
-): Content =>
-  h.optgroup
-    .attr('data-slot', 'native-select-optgroup')
-    .class(NATIVE_SELECT_OPTGROUP)
-    .attr('label', config.label)
     .children(...children)
 
 const destinationIn = (t: Messages, action: Mail['actions'][number]): string => {
@@ -657,6 +460,82 @@ const inboxToggle = (h: H<Message>, model: Model, unread: number, waiting: boole
     )
 }
 
+const ROW_TEXT = css({
+  display: 'flex',
+  minWidth: '0',
+  flex: '1 1 0%',
+  flexDirection: 'column',
+  gap: '0.5',
+})
+
+const ROW_HEAD = css({ display: 'flex', alignItems: 'baseline', gap: '2' })
+
+const rowButton = (h: H<Message>, id: Mail['id'], open: boolean) =>
+  h.button
+    .attr('type', 'button')
+    .attr('aria-current', open ? 'true' : 'false')
+    .on('click', () => Message.InboxChanged({ message: InboxMessage.Opened({ id }) }))
+    .class(
+      css({
+        position: 'relative',
+        display: 'flex',
+        width: '100%',
+        alignItems: 'flex-start',
+        gap: '2.5',
+        paddingInline: '3.5',
+        paddingBlock: '2',
+        textAlign: 'left',
+        _compact: {
+          gap: '3',
+          paddingInline: '4',
+          paddingBlock: '3',
+        },
+      }),
+      open
+        ? css({ backgroundColor: 'well' })
+        : css({
+            _hover: { backgroundColor: 'color-mix(in oklab, var(--well) 50%, transparent)' },
+          }),
+    )
+
+const rowName = (h: H<Message>, mail: Mail, name: string): Content =>
+  h.span
+    .class(
+      cx(
+        css({
+          flex: '1 1 0%',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          fontSize: 'type.12-5',
+          _compact: { fontSize: 'type.13-5' },
+        }),
+        mail.read ? '' : css({ fontWeight: 'semibold' }),
+      ),
+    )
+    .children(name)
+
+const rowFigure = (h: H<Message>, text: string): Content =>
+  h.span.class(cx(FIGURE, css({ fontSize: 'type.10-5', color: 'mutedForeground' }))).children(text)
+
+const rowSubject = (h: H<Message>, mail: Mail): Content =>
+  h.span
+    .class(
+      cx(
+        css({
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          fontSize: 'type.12',
+          _compact: { fontSize: 'type.13-5' },
+        }),
+        mail.read
+          ? css({ color: 'mutedForeground' })
+          : css({ color: 'color-mix(in oklab, var(--foreground) 85%, transparent)' }),
+      ),
+    )
+    .children(subjectOf(h, mail))
+
 const row = (mail: Mail, open: boolean, folded: ReadonlyArray<Mail>, h: H<Message>): Content => {
   const t = copy(h)
 
@@ -664,206 +543,95 @@ const row = (mail: Mail, open: boolean, folded: ReadonlyArray<Mail>, h: H<Messag
   const sender = senderOf(mail.sender)
   const bar = barOf(mail)
   return h.li.key(String(mail.id)).children(
-    h.button
-      .attr('type', 'button')
-      .attr('aria-current', open ? 'true' : 'false')
-      .on('click', () => Message.InboxChanged({ message: InboxMessage.Opened({ id: mail.id }) }))
-      .class(
-        css({
-          position: 'relative',
-          display: 'flex',
-          width: '100%',
-          alignItems: 'flex-start',
-          gap: '2.5',
-          paddingInline: '3.5',
-          paddingBlock: '2',
-          textAlign: 'left',
-          _compact: {
-            gap: '3',
-            paddingInline: '4',
-            paddingBlock: '3',
-          },
-        }),
-        open
-          ? css({
-              backgroundColor: 'well',
-            })
-          : css({
-              _hover: {
-                backgroundColor: 'color-mix(in oklab, var(--well) 50%, transparent)',
-              },
-            }),
-      )
-      .children(
-        bar === null
-          ? undefined
-          : h.span
-              .class(
-                cx(
-                  css({
-                    position: 'absolute',
-                    insetBlock: '0',
-                    left: '0',
-                    width: '3px',
-                  }),
-                  bar,
-                ),
-              )
-              .attr('role', 'img')
-              .attr('aria-label', t.inbox.priorities[priorityOf(mail)])
-              .children(),
-        mail.read
-          ? undefined
-          : h.span
-              .class(
+    rowButton(h, mail.id, open).children(
+      bar === null
+        ? undefined
+        : h.span
+            .class(
+              cx(
                 css({
                   position: 'absolute',
-                  top: '17px',
-                  left: '1.5',
-                  width: '1.5',
-                  height: '1.5',
-                  borderRadius: 'full',
-                  backgroundColor: 'primaryStrong',
+                  insetBlock: '0',
+                  left: '0',
+                  width: '3px',
+                }),
+                bar,
+              ),
+            )
+            .attr('role', 'img')
+            .attr('aria-label', t.inbox.priorities[priorityOf(mail)])
+            .children(),
+      mail.read
+        ? undefined
+        : h.span
+            .class(
+              css({
+                position: 'absolute',
+                top: '17px',
+                left: '1.5',
+                width: '1.5',
+                height: '1.5',
+                borderRadius: 'full',
+                backgroundColor: 'primaryStrong',
+                _compact: {
+                  top: '26px',
+                  left: '2',
+                },
+              }),
+            )
+            .attr('role', 'img')
+            .attr('aria-label', t.inbox.unread)
+            .children(),
+      badge(
+        sender,
+        css({
+          marginTop: '1px',
+          width: '6',
+          height: '6',
+          _compact: {
+            width: '9',
+            height: '9',
+          },
+        }),
+        h,
+      ),
+      h.span.class(ROW_TEXT).children(
+        h.span.class(ROW_HEAD).children(
+          rowName(h, mail, sender.name),
+          h.span
+            .class(
+              cx(
+                EYEBROW,
+                css({
+                  flexShrink: '0',
                   _compact: {
-                    top: '26px',
-                    left: '2',
+                    display: 'none',
                   },
                 }),
-              )
-              .attr('role', 'img')
-              .attr('aria-label', t.inbox.unread)
-              .children(),
-        badge(
-          sender,
-          css({
-            marginTop: '1px',
-            width: '6',
-            height: '6',
-            _compact: {
-              width: '9',
-              height: '9',
-            },
-          }),
-          h,
+              ),
+            )
+            .children(t.inbox.kinds[kindOf(mail)]),
+          mail.entries.length > 1 ? rowFigure(h, `×${mail.entries.length}`) : undefined,
+          rowFigure(h, clock(mail.time)),
         ),
+        rowSubject(h, mail),
         h.span
           .class(
             css({
-              display: 'flex',
-              minWidth: '0',
-              flex: '1 1 0%',
-              flexDirection: 'column',
-              gap: '0.5',
+              display: 'none',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              fontSize: 'type.11-5',
+              color: 'mutedForeground',
+              _compact: {
+                display: 'block',
+              },
             }),
           )
-          .children(
-            h.span
-              .class(
-                css({
-                  display: 'flex',
-                  alignItems: 'baseline',
-                  gap: '2',
-                }),
-              )
-              .children(
-                h.span
-                  .class(
-                    cx(
-                      css({
-                        flex: '1 1 0%',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        fontSize: 'type.12-5',
-                        _compact: {
-                          fontSize: 'type.13-5',
-                        },
-                      }),
-                      mail.read
-                        ? ''
-                        : css({
-                            fontWeight: 'semibold',
-                          }),
-                    ),
-                  )
-                  .children(sender.name),
-                h.span
-                  .class(
-                    cx(
-                      EYEBROW,
-                      css({
-                        flexShrink: '0',
-                        _compact: {
-                          display: 'none',
-                        },
-                      }),
-                    ),
-                  )
-                  .children(t.inbox.kinds[kindOf(mail)]),
-                mail.entries.length > 1
-                  ? h.span
-                      .class(
-                        cx(
-                          FIGURE,
-                          css({
-                            fontSize: 'type.10-5',
-                            color: 'mutedForeground',
-                          }),
-                        ),
-                      )
-                      .children(`×${mail.entries.length}`)
-                  : undefined,
-                h.span
-                  .class(
-                    cx(
-                      FIGURE,
-                      css({
-                        fontSize: 'type.10-5',
-                        color: 'mutedForeground',
-                      }),
-                    ),
-                  )
-                  .children(clock(mail.time)),
-              ),
-            h.span
-              .class(
-                cx(
-                  css({
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                    fontSize: 'type.12',
-                    _compact: {
-                      fontSize: 'type.13-5',
-                    },
-                  }),
-                  mail.read
-                    ? css({
-                        color: 'mutedForeground',
-                      })
-                    : css({
-                        color: 'color-mix(in oklab, var(--foreground) 85%, transparent)',
-                      }),
-                ),
-              )
-              .children(subjectOf(h, mail)),
-            h.span
-              .class(
-                css({
-                  display: 'none',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  fontSize: 'type.11-5',
-                  color: 'mutedForeground',
-                  _compact: {
-                    display: 'block',
-                  },
-                }),
-              )
-              .children(gist(h, mail)),
-          ),
+          .children(gist(h, mail)),
       ),
+    ),
   )
 }
 
@@ -888,38 +656,20 @@ const digestLine = (mail: Mail, h: H<Message>): Content => {
         }),
       )
       .children(
-        h.span
-          .class(
-            css({
-              display: 'flex',
-              alignItems: 'baseline',
-              gap: '2',
-            }),
-          )
-          .children(
-            h.span
-              .class(
-                css({
-                  flex: '1 1 0%',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  fontSize: 'type.12-5',
-                }),
-              )
-              .children(sender.name),
-            h.span
-              .class(
-                cx(
-                  FIGURE,
-                  css({
-                    fontSize: 'type.10-5',
-                    color: 'mutedForeground',
-                  }),
-                ),
-              )
-              .children(clock(mail.time)),
-          ),
+        h.span.class(ROW_HEAD).children(
+          h.span
+            .class(
+              css({
+                flex: '1 1 0%',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                fontSize: 'type.12-5',
+              }),
+            )
+            .children(sender.name),
+          rowFigure(h, clock(mail.time)),
+        ),
         h.span
           .class(
             css({
@@ -954,147 +704,42 @@ const digestRow = (
 ): Content => {
   const t = copy(h)
   return h.li.key('digest').children(
-    h.button
-      .attr('type', 'button')
-      .attr('aria-current', open ? 'true' : 'false')
-      .on('click', () => Message.InboxChanged({ message: InboxMessage.Opened({ id: DIGEST_ID }) }))
-      .class(
-        css({
-          position: 'relative',
-          display: 'flex',
-          width: '100%',
-          alignItems: 'flex-start',
-          gap: '2.5',
-          paddingInline: '3.5',
-          paddingBlock: '2',
-          textAlign: 'left',
-          _compact: {
-            gap: '3',
-            paddingInline: '4',
-            paddingBlock: '3',
-          },
-        }),
-        open
-          ? css({
-              backgroundColor: 'well',
-            })
-          : css({
-              _hover: {
-                backgroundColor: 'color-mix(in oklab, var(--well) 50%, transparent)',
-              },
-            }),
-      )
-      .children(
-        h.span
-          .class(
+    rowButton(h, DIGEST_ID, open).children(
+      h.span
+        .class(
+          css({
+            marginTop: '1px',
+            display: 'grid',
+            width: '6',
+            height: '6',
+            flexShrink: '0',
+            placeItems: 'center',
+            color: 'mutedForeground',
+          }),
+        )
+        .children(
+          icon(
+            h,
+            Layers,
             css({
-              marginTop: '1px',
-              display: 'grid',
-              width: '6',
-              height: '6',
-              flexShrink: '0',
-              placeItems: 'center',
-              color: 'mutedForeground',
+              width: '4',
+              height: '4',
             }),
-          )
-          .children(
-            icon(
-              h,
-              Layers,
-              css({
-                width: '4',
-                height: '4',
-              }),
+          ),
+        ),
+      h.span
+        .class(ROW_TEXT)
+        .children(
+          h.span
+            .class(ROW_HEAD)
+            .children(
+              rowName(h, mail, t.inbox.digest),
+              rowFigure(h, `×${folded.length}`),
+              rowFigure(h, clock(mail.time)),
             ),
-          ),
-        h.span
-          .class(
-            css({
-              display: 'flex',
-              minWidth: '0',
-              flex: '1 1 0%',
-              flexDirection: 'column',
-              gap: '0.5',
-            }),
-          )
-          .children(
-            h.span
-              .class(
-                css({
-                  display: 'flex',
-                  alignItems: 'baseline',
-                  gap: '2',
-                }),
-              )
-              .children(
-                h.span
-                  .class(
-                    cx(
-                      css({
-                        flex: '1 1 0%',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        fontSize: 'type.12-5',
-                        _compact: {
-                          fontSize: 'type.13-5',
-                        },
-                      }),
-                      mail.read
-                        ? ''
-                        : css({
-                            fontWeight: 'semibold',
-                          }),
-                    ),
-                  )
-                  .children(t.inbox.digest),
-                h.span
-                  .class(
-                    cx(
-                      FIGURE,
-                      css({
-                        fontSize: 'type.10-5',
-                        color: 'mutedForeground',
-                      }),
-                    ),
-                  )
-                  .children(`×${folded.length}`),
-                h.span
-                  .class(
-                    cx(
-                      FIGURE,
-                      css({
-                        fontSize: 'type.10-5',
-                        color: 'mutedForeground',
-                      }),
-                    ),
-                  )
-                  .children(clock(mail.time)),
-              ),
-            h.span
-              .class(
-                cx(
-                  css({
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                    fontSize: 'type.12',
-                    _compact: {
-                      fontSize: 'type.13-5',
-                    },
-                  }),
-                  mail.read
-                    ? css({
-                        color: 'mutedForeground',
-                      })
-                    : css({
-                        color: 'color-mix(in oklab, var(--foreground) 85%, transparent)',
-                      }),
-                ),
-              )
-              .children(subjectOf(h, mail)),
-          ),
-      ),
+          rowSubject(h, mail),
+        ),
+    ),
   )
 }
 
@@ -1749,18 +1394,8 @@ const generator = (h: H<Message>, model: Model): Content => {
       nativeSelect(h, {
         id: 'mail-sample',
         label: t.inbox.sample,
-        labelClass: css({
-          position: 'absolute',
-          width: '1px',
-          height: '1px',
-          padding: '0',
-          margin: '-1px',
-          overflow: 'hidden',
-          clip: 'rect(0, 0, 0, 0)',
-          whiteSpace: 'nowrap',
-          borderWidth: '0',
-        }),
-        size: 'sm',
+        labelClass: css({ srOnly: true }),
+        className: css({ fontSize: 'type.14' }),
         value: model.board.inbox.sample,
         onChange: (id) => Message.InboxChanged({ message: InboxMessage.SampleChosen({ id }) }),
         wrapperClass: css({ width: '64' }),
@@ -2139,7 +1774,7 @@ export const inboxPanel = (h: H<Message>, model: Model): Content => {
                           height: '11',
                         },
                       }),
-                      attributes: { 'aria-label': t.inbox.closeEsc },
+                      attributes: { 'aria-label': t.panels.closeEsc },
                     },
                     icon(
                       h,

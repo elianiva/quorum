@@ -23,7 +23,7 @@ import { stackLogo } from './shared.ts'
 
 type Content = View.Content<Message>
 
-const searchable = (text: string): string =>
+export const searchable = (text: string): string =>
   text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 type PickerConfig<Item extends string> = Readonly<{

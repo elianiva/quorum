@@ -3,7 +3,6 @@ export const inspectorFn = {
   coldStart: 'Cold start',
   bill: 'Bill',
   inbound: 'Inbound',
-  s: (p0: string | number | null) => `${p0}/s`,
   uses: 'Uses',
   standingBurn: 'Standing Burn',
   oneExecutionHoldsTheRequest: (cap: string | number) =>

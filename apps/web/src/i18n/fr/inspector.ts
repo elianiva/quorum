@@ -6,7 +6,6 @@ export const inspector: Messages['inspector'] = {
   replace: 'Remplacer',
   everyClientIsReconnectingAtOnce:
     'Tous les clients se reconnectent en même temps. Le hub refuse ce qu’il ne peut pas prendre.',
-  throttleConnects: 'Limiter les connexions',
   aHeavyLoginHashBlocksThis:
     'Un hachage de connexion coûteux bloque cette boucle d’événements, et tous les types derrière elle attendent.',
   moveLogin: 'Déplacer la connexion',
@@ -22,7 +21,6 @@ export const inspector: Messages['inspector'] = {
   outOfCPUCreditsThrottledTo: 'Sur les crédits CPU : limité à 20 % CPU.',
   theWorkingSetDoesNotFit: "L'ensemble de travail ne rentre pas dans RAM : lit le disque d'accès.",
   memoryGrowsGBLeaked: (p0) => `La mémoire augmente : fuite de ${p0} Go.`,
-  restart: 'Redémarrer',
   upgradeClustersDH: (p0) => `Mettre à niveau les clusters · ${p0} DH`,
   theProviderIsForcingAnUpgrade:
     'Le fournisseur force une mise à niveau. Les pods qui utilisent des API supprimées plantent.',
@@ -57,7 +55,6 @@ export const inspector: Messages['inspector'] = {
   addIndex: 'Ajouter un index',
   inbound: 'Trafic entrant',
   outbound: 'Trafic sortant',
-  s: (p0) => `${p0}/s`,
   load: 'Charge',
   ofS: (p0, p1) => `${p0} sur ${p1}/s`,
   idle: 'inactif',
@@ -101,7 +98,6 @@ export const inspector: Messages['inspector'] = {
   region: 'Région',
   region2: 'région',
   calls: 'Appels',
-  s2: (p0) => `${p0} s`,
   noRetries: 'Sans nouvelle tentative',
   retry3: 'Réessayer 3×',
   backoff: 'Attente progressive',

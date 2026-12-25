@@ -3,7 +3,6 @@ import type { Messages } from '../messages.ts'
 export const hud: Messages['hud'] = {
   aboutInsight: 'インサイトについて',
   close: '閉じる',
-  closeEsc: '閉じる (Esc)',
   s: (p0) => `+${p0}/s`,
   insight: 'インサイト',
   vitals: '指標',
@@ -114,7 +113,6 @@ export const hud: Messages['hud'] = {
     'アナリティクスのタップに届かないトラフィックです。インサイトを稼がず、何なのかも見えません。その経路にタップを接続してください。',
   bridgeOffered: 'ブリッジ提案中',
   outOfCash: '資金切れ',
-  runwayMonths: (months) => `${months}か月`,
   cashShortBridge: '資金が足りません: 投資家のブリッジが会社の行で待っています',
   cashAndNet: '資金とその増減。ランウェイは30日を1か月として表示',
   slaCredits: (credit, slo) =>

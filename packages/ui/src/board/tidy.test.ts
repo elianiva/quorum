@@ -1,7 +1,7 @@
-import { zoned } from '@quorum/simulation/lookups'
 import type { Game } from '@quorum/simulation/state'
 import { expect, test } from 'vitest'
 import { boxOf, crowds, heightOf } from './geometry.ts'
+import { nodesOf } from './lab/measure.ts'
 import type { RoutedLink } from './routing.ts'
 import { BIG_LINKS, STRESS_LINKS, bigBoard, stressBoard } from './stress.ts'
 import { tidy } from './tidy.ts'
@@ -15,7 +15,7 @@ const card = (
 ) => ({ id, type, x: 0, y, group }) as const
 
 const tidied = (game: Game, links: ReadonlyArray<RoutedLink>) => {
-  const nodes = game.nodes.map((node) => ({ ...node, group: zoned(node) ? node.zone : 'all' }))
+  const nodes = nodesOf(game)
   const spots = tidy(nodes, links, ORDER)
   return new Map(nodes.map((node) => [node.id, { ...node, ...spots.get(node.id)! }]))
 }

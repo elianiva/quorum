@@ -12,12 +12,10 @@ import { money } from '@quorum/ui/game/format'
 import { proseStyle } from '../../prose-style.ts'
 import type { Page } from '../page.ts'
 import { mixBar } from './eras-visuals.ts'
-import { incidentPath } from './incidents.ts'
 import {
   headingsFor,
   link,
   linkList,
-  page,
   paragraph,
   percent,
   researchLink,
@@ -25,16 +23,9 @@ import {
   table,
   type Lang,
 } from './shared.ts'
+import { incidentPath } from './systems-links.ts'
+import { pageOf } from './components-page.ts'
 import { runtimePath } from './stacks.ts'
-
-/**
- * `page` fills in the defaults a generated page shares, but its fields are
- * typed for one message type. The pages here carry their own.
- */
-const pageOf = <Msg>(
-  l: Lang,
-  fields: Partial<Page<Msg>> & Pick<Page<Msg>, 'kind' | 'path' | 'title' | 'summary'>,
-): Page<Msg> => page(l, fields as never) as Page<Msg>
 
 const WIDEST = ERAS[ERAS.length - 1]
 

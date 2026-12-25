@@ -1,3 +1,6 @@
+import { clockOf } from '@quorum/simulation/calendar'
+import type { AlertRule } from '@quorum/simulation/events'
+
 const UNITS = ['', 'k', 'M', 'B', 'T'] as const
 
 export const compact = (value: number): string => {
@@ -27,6 +30,8 @@ export const rate = (value: number): string =>
 export const ms = (value: number): string =>
   value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(value < 10_000 ? 1 : 0)} s`
 
+export const percent = (share: number): string => `${Math.round(share * 100)}%`
+
 export const sharePercent = (share: number): string => `${(share * 100).toFixed(1)}%`
 
 export const queueWait = (seconds: number | null): string =>
@@ -40,10 +45,7 @@ export const queueWait = (seconds: number | null): string =>
           ? `${Math.round(seconds / 60)} min`
           : `${Math.round(seconds / 3600)} h`
 
-export const alertText = (
-  rule: 'errors' | 'latency' | 'saturation' | 'queue' | 'budget',
-  threshold: number,
-): string =>
+export const alertText = (rule: AlertRule, threshold: number): string =>
   rule === 'errors'
     ? `Error rate above ${threshold * 100}%`
     : rule === 'latency'
@@ -63,4 +65,9 @@ export const clock = (seconds: number): string => {
   const minutes = Math.floor((whole % 3600) / 60)
   const rest = String(whole % 60).padStart(2, '0')
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`
+}
+
+export const hhmm = (time: number): string => {
+  const { hour, minute } = clockOf(time)
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
 }

@@ -2,7 +2,6 @@ import type { Messages } from '../messages.ts'
 
 export const team: Messages['team'] = {
   ramping: '立ち上がり中',
-  s: (p0) => `${p0}/s`,
   moveTo: (p0) => `${p0}へ移動`,
   layOff: (p0) => `${p0}を解雇`,
   learn: (p0, p1) => `${p0}を学ぶ（${p1}）`,

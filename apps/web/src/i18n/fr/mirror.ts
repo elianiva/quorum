@@ -73,7 +73,6 @@ export const mirror: Messages['mirror'] = {
   drift: 'Dérive',
   everyPlan: 'À chaque plan',
   recordedState: 'État enregistré',
-  min: (p0) => `${p0} min`,
   alchemyDriftRepair: 'alchemy drift, repair',
   fieldSize: 'Taille',
   deepCheck: 'Vérification approfondie',

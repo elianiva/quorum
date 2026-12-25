@@ -31,7 +31,6 @@ export const inspectorShared: Messages['inspectorShared'] = {
   hotKeys: 'ホットキー',
   oneShard: '1シャード',
   split: '分割',
-  monolith: 'モノリス',
   openNode: (name) => `${name}を開く`,
   kindShort: {
     page: 'ページ',

@@ -22,8 +22,8 @@ The flows below use `@typeonce/effect-machine`, except the two lifecycle flows t
 events are Effect `Schema` tagged unions, so a phase that needs a field cannot be built without it.
 
 The app uses the library's pure planners, not its runtime. `Machine.plan` and `Machine.planInitial`
-run through `Effect.runSync` in `planState` (`apps/web/src/game/machine.ts`,
-`packages/simulation/src/machine.ts`, and `packages/ui/src/board/gesture-machine.ts`). That keeps an
+run through `Effect.runSync` in `planState`
+(`packages/simulation/src/machine.ts`). That keeps an
 Effect UI update and a Simulation Step synchronous, with no service layer and no fiber.
 
 The stored value is the tagged state, not `Machine.Snapshot`. A snapshot is an experimental

@@ -16,7 +16,6 @@ export const dashboard = {
   nodeState: 'Node state',
   utilizationLast24H: 'utilization · last 24 h',
   requestMix: 'Request mix',
-  s: (p0: string | number | null) => `${p0}/s`,
   errorsByCause: 'Errors by cause',
   n0Errors: '0 errors',
   timeouts: 'Timeouts',
@@ -52,7 +51,6 @@ export const dashboard = {
   failed: 'Failed',
   incident: 'Incident',
   users: 'Users',
-  s3: (p0: string | number | null) => `${p0} s`,
   alertRules: 'Alert rules',
   held: 'Held',
   service: 'Service',
@@ -88,7 +86,6 @@ export const dashboard = {
   paused: 'Paused',
   liveD: (p0: string | number | null, p1: string | number | null, p2: string | number | null) =>
     `Live · D${p0} ${p1}:${p2}`,
-  closeEsc: 'Close (Esc)',
   kind: 'kind',
   allKinds: 'All kinds',
   region2: 'region',

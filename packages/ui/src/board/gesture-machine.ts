@@ -1,27 +1,9 @@
 import { Machine } from '@typeonce/effect-machine'
-import { Effect, Schema } from 'effect'
+import { Schema } from 'effect'
+import { planState } from '@quorum/simulation/machine'
 
 export const HOLD_S = 0.6
 export const DRAG_THRESHOLD_PX = 4
-
-const snapshotOf = (state: Readonly<{ _tag: string }>): unknown => ({
-  path: '',
-  value: undefined,
-  state: { path: state._tag, value: state },
-})
-
-const planState = <State extends Readonly<{ _tag: string }>>(
-  machine: unknown,
-  state: State,
-  event: unknown,
-): State => {
-  const plan = Effect.runSync(
-    Machine.plan(machine as never, snapshotOf(state) as never, event as never),
-  )
-  const transitions = plan.microsteps as ReadonlyArray<{ transitions: ReadonlyArray<unknown> }>
-  if (transitions.every((step) => step.transitions.length === 0)) return state
-  return (plan.next as unknown as Readonly<{ state: { value: State } }>).state.value
-}
 
 export const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite })
 export type Point = typeof Point.Type

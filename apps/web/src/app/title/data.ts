@@ -1,22 +1,15 @@
 import { Founder, emptyFounder } from '@quorum/simulation/founder'
 import { Option, Schema } from 'effect'
+import { decodeFounder, newDeviceId } from '../../game/founder-store.ts'
 import { EMPTY_SAVE_INDEX, parseIndex } from '../../game/saves.ts'
 import { SandboxId as SandboxIdSchema } from '../../game/session-machine.ts'
 import { FOUNDER_KEY, SANDBOX_KEY, SAVE_INDEX_KEY, readStored } from '../../game/storage.ts'
 
 type SandboxId = typeof SandboxIdSchema.Type
 
-const decodeFounder = Schema.decodeUnknownOption(Schema.fromJsonString(Founder))
 const decodeSandbox = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ passed: Schema.Array(SandboxIdSchema) })),
 )
-
-export const today = (): string => new Date().toISOString().slice(0, 10)
-
-const newDeviceId = (): string =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')
 
 export const loadSaves = () =>
   Option.getOrElse(

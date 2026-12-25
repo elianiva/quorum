@@ -5,7 +5,7 @@ import { clockOf } from '@quorum/simulation/calendar'
 import type { CompanyStory } from '@quorum/simulation/story'
 import type { StoryHour } from '@quorum/simulation/state'
 import { EYEBROW, FIGURE, NESTED } from '@quorum/ui/game/bits'
-import { clock, compact, money } from '@quorum/ui/game/format'
+import { clock, compact, money, hhmm } from '@quorum/ui/game/format'
 import { copy, type Messages } from '@/i18n/messages.ts'
 import type { Message } from '@/game/message.ts'
 
@@ -56,13 +56,7 @@ const facts = (h: H<Message>, rows: ReadonlyArray<readonly [string, string]>): C
     ),
   )
 
-const when = (t: Messages, time: number): string => {
-  const { day, hour, minute } = clockOf(time)
-  return t.dashboard.dayAt(
-    day,
-    `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
-  )
-}
+const when = (t: Messages, time: number): string => t.dashboard.dayAt(clockOf(time).day, hhmm(time))
 
 const hourText = (
   t: Messages,

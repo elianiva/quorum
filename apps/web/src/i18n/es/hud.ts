@@ -3,7 +3,6 @@ import type { Messages } from '../messages.ts'
 export const hud: Messages['hud'] = {
   aboutInsight: 'Sobre el Conocimiento',
   close: 'Cerrar',
-  closeEsc: 'Cerrar (Esc)',
   s: (p0: string | number | null) => `+${p0}/s`,
   insight: 'Conocimiento',
   vitals: 'Constantes vitales',
@@ -121,7 +120,6 @@ export const hud: Messages['hud'] = {
     'Este tráfico no llega a ninguna sonda de Analítica. No genera Conocimiento y no puedes ver qué es. Enlaza una sonda a esa ruta.',
   bridgeOffered: 'Préstamo puente ofrecido',
   outOfCash: 'Sin caja',
-  runwayMonths: (months: string | number) => `${months} meses`,
   cashShortBridge: 'Falta caja: el préstamo puente de los inversores espera en la fila Empresa',
   cashAndNet: 'Caja y su variación neta; autonomía en meses de 30 días',
   slaCredits: (credit: string | number, slo: string | number) =>

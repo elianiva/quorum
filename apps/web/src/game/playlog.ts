@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { LOG_KEY, readStored, writeStored } from './storage.ts'
+import { download } from '../platform/files.ts'
 
 const LOG_LINE_LIMIT = 2_000
 
@@ -91,15 +92,11 @@ export const downloadLog = (): void => {
   const body = load()
     .map((entry) => JSON.stringify(entry))
     .join('\n')
-  const blob = new Blob([body], { type: 'application/x-ndjson' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `quorum-log-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
-  URL.revokeObjectURL(url)
+  download(
+    body,
+    `quorum-log-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`,
+    'application/x-ndjson',
+  )
 }
 
 export const clearLog = (): void => {

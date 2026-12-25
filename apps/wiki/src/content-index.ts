@@ -10,7 +10,7 @@ import { islandAttributes } from './islands.ts'
 
 const WIKI = fileURLToPath(new URL('..', import.meta.url))
 
-const ROOTS = {
+export const ROOTS = {
   en: resolve(WIKI, 'content'),
   es: resolve(WIKI, 'content-es'),
   ja: resolve(WIKI, 'content-ja'),
@@ -58,12 +58,12 @@ const buildImages = async (): Promise<string> => {
 
 const decodeFrontmatter = Schema.decodeUnknownSync(Frontmatter)
 
-const pathOf = (file: string): string => {
+export const pathOf = (file: string): string => {
   const path = `/${file}`.replace(/\.md$/, '').replace(/\/index$/, '')
   return path === '' ? '/' : path
 }
 
-const filesIn = async (root: string): Promise<ReadonlyArray<string>> =>
+export const filesIn = async (root: string): Promise<ReadonlyArray<string>> =>
   (await readdir(root, { recursive: true })).filter((file) => file.endsWith('.md')).sort()
 
 const build = async (): Promise<Readonly<Record<Locale, string>>> => {

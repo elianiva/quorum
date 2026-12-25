@@ -12,7 +12,6 @@ export const inspectorStorage: Messages['inspectorStorage'] = {
     'Precio completo de almacenamiento. Las lecturas vuelven al instante.',
   lifecycle: 'Ciclo de vida',
   off: 'Desactivado',
-  d: (p0: string | number | null) => `${p0} d`,
   ofTheStoreIsOlderThan: (p0: string | number | null, p1: string | number | null) =>
     `El ${p0}% del almacén tiene más de ${p1} días y pasa a una clase más barata. Una lectura de un objeto archivado falla.`,
   everyObjectKeepsTheClassAbove: 'Cada objeto mantiene la clase de arriba, por viejo que sea.',

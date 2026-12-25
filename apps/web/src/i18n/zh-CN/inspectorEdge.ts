@@ -4,7 +4,6 @@ export const inspectorEdge: Messages['inspectorEdge'] = {
   ceilings: '上限',
   edgeCache: '边缘缓存',
   inbound: '入站',
-  s: (p0) => `${p0}/秒`,
   latency: '延迟',
   cPUCeiling: 'CPU 上限',
   stack: '技术栈',

@@ -26,6 +26,7 @@ import {
 } from '@quorum/simulation/catalog'
 import type { ChurnCause, RegionChurn } from '@quorum/simulation/churn'
 import { alertActions, cloudActions } from '@quorum/simulation/goals'
+import { fnv } from '@quorum/simulation/hash'
 import { has, securityStaffed } from '@quorum/simulation/lookups'
 import { compact, money } from '@quorum/ui/game/format'
 import type { WorkItem } from '@quorum/simulation/state'
@@ -91,14 +92,7 @@ const KIND_LABEL: Record<SenderKind, string> = {
   spam: 'Spam',
 }
 
-const hashOf = (...parts: ReadonlyArray<number | string>): number => {
-  let hash = 0x81_1c_9d_c5
-  for (const char of parts.join(':')) {
-    hash ^= char.charCodeAt(0)
-    hash = Math.imul(hash, 0x01_00_01_93) >>> 0
-  }
-  return hash
-}
+const hashOf = (...parts: ReadonlyArray<number | string>): number => fnv(parts.join(':'))
 
 const pick = <A>(items: ReadonlyArray<A>, ...parts: ReadonlyArray<number | string>): A =>
   items[hashOf(...parts) % items.length] as A
@@ -323,6 +317,23 @@ const hireFact = (game: Game, mate: string, salt: number): Fact => {
   ])
 }
 
+const rewriteMail = (
+  game: Game,
+  mate: string,
+  rewrite: (typeof REWRITES)[number],
+  key: string,
+  salt: number,
+): Fact =>
+  fact(
+    key,
+    mate,
+    write(`rewrite.${rewrite.language}`, rewrite.letters, {}, mate, game, key, salt),
+    [
+      { id: `rewrite:${rewrite.language}`, label: `Review ${rewrite.language} migration` },
+      { id: 'decline', label: 'Decline' },
+    ],
+  )
+
 const rewriteFact = (
   game: Game,
   mate: string,
@@ -337,16 +348,7 @@ const rewriteFact = (
   const current = LANGUAGES[languageOfService(game)].name
   const open = REWRITES.filter((entry) => entry.language !== current)
   if (open.length === 0) return null
-  const rewrite = pick(open, mate, 'rewrite')
-  return fact(
-    key,
-    mate,
-    write(`rewrite.${rewrite.language}`, rewrite.letters, {}, mate, game, key, salt),
-    [
-      { id: `rewrite:${rewrite.language}`, label: `Review ${rewrite.language} migration` },
-      { id: 'decline', label: 'Decline' },
-    ],
-  )
+  return rewriteMail(game, mate, pick(open, mate, 'rewrite'), key, salt)
 }
 
 const customerFact = (game: Game, n: number): Fact => {
@@ -754,16 +756,7 @@ export const SAMPLES: ReadonlyArray<Sample> = [
     label: `Teammate: rewrite it in ${rewrite.language}`,
     make: (game, n) => {
       const mate = mateOf(game, n)
-      const key = `team:rewrite:${mate}#${n}`
-      return fact(
-        key,
-        mate,
-        write(`rewrite.${rewrite.language}`, rewrite.letters, {}, mate, game, key, n),
-        [
-          { id: `rewrite:${rewrite.language}`, label: `Review ${rewrite.language} migration` },
-          { id: 'decline', label: 'Decline' },
-        ],
-      )
+      return rewriteMail(game, mate, rewrite, `team:rewrite:${mate}#${n}`, n)
     },
   })),
   {

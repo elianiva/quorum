@@ -2,7 +2,7 @@ import type { Ledger } from '@quorum/simulation/ledger'
 import { inFooter } from './card-parts.ts'
 import { Container, Graphics, Point, Ticker } from 'pixi.js'
 import { COMPONENTS, type ComponentId } from '@quorum/simulation/catalog'
-import { type SlotKind } from '@quorum/simulation/parts'
+import { PART_SLOTS, type SlotKind } from '@quorum/simulation/parts'
 import { replicationPairsOf, zoneMs } from '@quorum/simulation/lookups'
 import { type Game, type GameNode } from '@quorum/simulation/state'
 import { type SeatActivity } from '@quorum/simulation/room'
@@ -26,7 +26,7 @@ import {
 } from './geometry.ts'
 import { compute } from './compute.ts'
 import { CHIP_GONE_AT_ZOOM } from './lod.ts'
-import { type RoutedLink, type RoutedNode, type Wire } from './routing.ts'
+import { linkKey, type RoutedLink, type RoutedNode, type Wire } from './routing.ts'
 import { COMPONENT_ICONS } from '../game/component-icons.ts'
 import { CursorOverlay, type SeatCursor } from './cursors.ts'
 import { animate } from './frame.ts'
@@ -49,7 +49,7 @@ import { pointOn, distanceTo, laneUnder, routeOf, ROUTE_SLACK_PX, bent, dashed }
 import { SANS, label } from './text.ts'
 import { MIN_FIT_SCALE, MIN_FIT_SCALE_PHONE, NodeView } from './node-view.ts'
 import { pageRenderer, type PageRenderer, type RestartReason, type Tenant } from './renderer.ts'
-import { BeltView, linkKey, type Mouth } from './belt-view.ts'
+import { BeltView, type Mouth } from './belt-view.ts'
 import { ChevronLayer, PacketLayer, NoteLayer } from './layers.ts'
 import {
   IDLE_GESTURE,
@@ -62,10 +62,13 @@ import {
   type GestureState,
   type TouchPoint,
 } from './gesture-machine.ts'
+import { isPhone } from '../game/viewport.ts'
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 
-const isPhone = (): boolean => matchMedia('(max-width: 639px), (max-height: 499px)').matches
+const chromeOf = (phone: boolean) =>
+  phone ? { top: 160, bottom: 90, side: 0 } : { top: 120, bottom: 210, side: 380 }
+const zoomed = (scale: number): number => Math.min(1.6, Math.max(0.25, scale))
 
 const PHONE_SHEET_HEIGHT_SHARE = 0.52
 const sheetShown = (): boolean => matchMedia('(max-width: 639px) and (min-height: 500px)').matches
@@ -429,19 +432,18 @@ export class BoardController implements Tenant {
   }
 
   diffLinks(next: BoardState): void {
-    const keyOf = (link: Readonly<{ from: string; to: string }>) => `${link.from}>${link.to}`
     const before = this.state?.game.links ?? []
-    const was = new Set(before.map(keyOf))
-    const now = new Set(next.game.links.map(keyOf))
+    const was = new Set(before.map(linkKey))
+    const now = new Set(next.game.links.map(linkKey))
     for (const link of next.game.links) {
-      const key = keyOf(link)
+      const key = linkKey(link)
       if (was.has(key)) continue
       this.fresh.set(key, key === this.wired ? DRAW_IN_S : 0)
     }
     this.wired = null
     const shown = this.shown()
     for (const link of before) {
-      if (now.has(keyOf(link))) continue
+      if (now.has(linkKey(link))) continue
       const from = shown.get(link.from)
       const to = shown.get(link.to)
       if (from && to) this.cuts.push({ path: this.wireOf(from, to).path, t: 0 })
@@ -495,10 +497,11 @@ export class BoardController implements Tenant {
     const maxX = Math.max(...nodes.map((node) => node.x + CARD_W)) + pad
     const maxY = Math.max(...nodes.map((node) => node.y + heightOf(node.type))) + pad
     const inset = this.state?.inset
-    const top = inset ? inset.top : short ? 120 : phone ? 160 : 120
-    const bottom = inset ? inset.bottom : short ? 70 : phone ? 90 : 210
+    const chrome = chromeOf(phone)
+    const top = inset ? inset.top : short ? 120 : chrome.top
+    const bottom = inset ? inset.bottom : short ? 70 : chrome.bottom
     const room = Math.max(1, h - top - bottom)
-    const left = inset ? inset.left : phone || short ? 0 : 380
+    const left = inset ? inset.left : short ? 0 : chrome.side
     const edge = inset || phone || short ? 0 : 24
     const across = Math.max(1, w - left - edge)
     const scale = Math.max(
@@ -519,15 +522,12 @@ export class BoardController implements Tenant {
   zoomBy(factor: number): void {
     const { clientWidth: w, clientHeight: h } = this.host
     if (w === 0 || h === 0 || factor <= 0) return
-    const phone = isPhone()
-    const top = phone ? 160 : 120
-    const bottom = phone ? 90 : 210
-    const left = phone ? 0 : 380
-    const across = Math.max(1, w - left - (phone ? 0 : 380))
+    const { top, bottom, side } = chromeOf(isPhone())
+    const across = Math.max(1, w - side - side)
     const room = Math.max(1, h - top - bottom)
-    const center = { x: left + across / 2, y: top + room / 2 }
+    const center = { x: side + across / 2, y: top + room / 2 }
     const before = this.world.toLocal(new Point(center.x, center.y))
-    const scale = Math.min(1.6, Math.max(0.25, this.world.scale.x * factor))
+    const scale = zoomed(this.world.scale.x * factor)
     this.world.scale.set(scale)
     this.world.position.set(center.x - before.x * scale, center.y - before.y * scale)
     this.paint()
@@ -562,16 +562,14 @@ export class BoardController implements Tenant {
     const { clientWidth: w, clientHeight: h } = this.host
     if (w === 0 || h === 0) return
     const phone = isPhone()
-    const top = phone ? 160 : 120
-    const bottom = sheetShown() ? h * PHONE_SHEET_HEIGHT_SHARE : phone ? 90 : 210
-    const left = phone ? 0 : 380
-    const right = phone ? 0 : 380
-    const roomW = Math.max(1, w - left - right)
+    const { top, bottom: panel, side } = chromeOf(phone)
+    const bottom = sheetShown() ? h * PHONE_SHEET_HEIGHT_SHARE : panel
+    const roomW = Math.max(1, w - side - side)
     const roomH = Math.max(1, h - top - bottom)
     const scale = Math.max(this.world.scale.x, phone ? MIN_FIT_SCALE_PHONE : MIN_FIT_SCALE)
     this.world.scale.set(scale)
     this.world.position.set(
-      left + roomW / 2 - (node.x + CARD_W / 2) * scale,
+      side + roomW / 2 - (node.x + CARD_W / 2) * scale,
       top + roomH / 2 - (node.y + heightOf(node.type) / 2) * scale,
     )
     this.fitted = true
@@ -711,12 +709,11 @@ export class BoardController implements Tenant {
     if (!layoutOf(node.type).slots) return null
     const top = node.y + slotTop(node.type)
     if (point.y < top || point.y > top + SLOT_H) return null
-    const kinds: ReadonlyArray<SlotKind> = ['cpu', 'ram', 'disk']
-    const index = kinds.findIndex((_, at) => {
+    const index = PART_SLOTS.findIndex((_, at) => {
       const left = node.x + slotLeft(at)
       return point.x >= left && point.x <= left + SLOT_W
     })
-    return index < 0 ? null : (kinds[index] ?? null)
+    return index < 0 ? null : (PART_SLOTS[index] ?? null)
   }
 
   outPortAt(point: Pt): GameNode | null {
@@ -972,10 +969,7 @@ export class BoardController implements Tenant {
     const now = touchCenter(next.touches)
     const rect = this.host.getBoundingClientRect()
     const from = this.world.toLocal(new Point(last.x - rect.left, last.y - rect.top))
-    const scale = Math.min(
-      1.6,
-      Math.max(0.25, (this.world.scale.x * next.distance) / before.distance),
-    )
+    const scale = zoomed((this.world.scale.x * next.distance) / before.distance)
     this.world.scale.set(scale)
     this.world.position.set(now.x - rect.left - from.x * scale, now.y - rect.top - from.y * scale)
     this.paint()
@@ -1138,7 +1132,7 @@ export class BoardController implements Tenant {
   syncBelts(links: ReadonlyArray<Readonly<{ from: string; to: string }>>): void {
     if (links === this.beltLinks) return
     this.beltLinks = links
-    const keys = links.map((link) => `${link.from}>${link.to}`)
+    const keys = links.map(linkKey)
     const order = keys.join('|')
     if (order === this.beltOrder) return
     this.beltOrder = order

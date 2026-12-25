@@ -35,21 +35,21 @@ import { type RegionId, type ResearchId } from '@quorum/simulation/catalog'
 import { updateDashboard } from '../dashboard.ts'
 import { partsUnlocked, presetPlan } from '@quorum/simulation/parts'
 
+const applySettings = (prefs: Model['prefs']) =>
+  ApplySettings.make({
+    muted: prefs.muted,
+    volume: prefs.volume,
+    motion: prefs.motion,
+    locale: prefs.locale,
+    agentAccess: prefs.agentAccess,
+    analytics: prefs.analytics,
+    text: prefs.text,
+    theme: prefs.theme,
+  })
+
 const savePrefs = (model: Model): UpdateResult => ({
   model,
-  commands: [
-    WritePrefs.make({ prefs: model.prefs }),
-    ApplySettings.make({
-      muted: model.prefs.muted,
-      volume: model.prefs.volume,
-      motion: model.prefs.motion,
-      locale: model.prefs.locale,
-      agentAccess: model.prefs.agentAccess,
-      analytics: model.prefs.analytics,
-      text: model.prefs.text,
-      theme: model.prefs.theme,
-    }),
-  ],
+  commands: [WritePrefs.make({ prefs: model.prefs }), applySettings(model.prefs)],
 })
 
 const plainClock = (model: Model): UpdateResult =>
@@ -345,18 +345,7 @@ export const panelsHandlers = (
           ...model,
           prefs,
         },
-        commands: [
-          ApplySettings.make({
-            muted: prefs.muted,
-            volume: prefs.volume,
-            motion: prefs.motion,
-            locale: prefs.locale,
-            agentAccess: prefs.agentAccess,
-            analytics: prefs.analytics,
-            text: prefs.text,
-            theme: prefs.theme,
-          }),
-        ],
+        commands: [applySettings(prefs)],
       }),
     }),
 

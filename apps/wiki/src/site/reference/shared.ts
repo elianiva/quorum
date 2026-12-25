@@ -241,100 +241,90 @@ export const hubCard = <Msg>(
 
 export type Cell<Msg> = View.Content<Msg> | string
 
+export const TABLE_FRAME = css({
+  marginBlock: '6',
+  overflowX: 'auto',
+  borderRadius: 'lg',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border',
+})
+
+export const TABLE = css({
+  width: '100%',
+  borderCollapse: 'collapse',
+  fontSize: 'type.14',
+  lineHeight: 'snug',
+})
+
+export const TABLE_HEADER = css({
+  borderBottomWidth: '1px',
+  borderBottomStyle: 'solid',
+  borderColor: 'border',
+  backgroundColor: 'color-mix(in oklab, var(--muted) 50%, transparent)',
+  paddingInline: '3',
+  paddingBlock: '2',
+  textAlign: 'left',
+  fontSize: 'type.12',
+  fontWeight: 'medium',
+  whiteSpace: 'nowrap',
+  color: 'mutedForeground',
+})
+
+export const TABLE_BODY = css({
+  '& > * + *': {
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderColor: 'border',
+  },
+})
+
+export const TABLE_CELL = css({ paddingInline: '3', paddingBlock: '2', verticalAlign: 'top' })
+
 export const table = <Msg>(
   headers: ReadonlyArray<string>,
   rows: ReadonlyArray<Readonly<{ key: string; cells: ReadonlyArray<Cell<Msg>> }>>,
   h: H<Msg>,
   figures: ReadonlyArray<number> = [],
 ): View.Content<Msg> =>
-  h.div
-    .class(
-      cx(
-        css({
-          marginBlock: '6',
-          overflowX: 'auto',
-          borderRadius: 'lg',
-          borderWidth: '1px',
-          borderStyle: 'solid',
-          borderColor: 'border',
-        }),
-        'not-prose',
+  h.div.class(cx(TABLE_FRAME, 'not-prose')).children(
+    h.table.class(TABLE).children(
+      h.thead.children(
+        h.tr.children(
+          ...headers.map((header, index) =>
+            h.th
+              .key(String(index))
+              .class(cx(TABLE_HEADER, figures.includes(index) && css({ textAlign: 'right' })))
+              .children(header),
+          ),
+        ),
       ),
-    )
-    .children(
-      h.table
-        .class(
-          css({
-            width: '100%',
-            borderCollapse: 'collapse',
-            fontSize: 'type.14',
-            lineHeight: 'snug',
-          }),
-        )
-        .children(
-          h.thead.children(
-            h.tr.children(
-              ...headers.map((header, index) =>
-                h.th
-                  .key(String(index))
-                  .class(
-                    cx(
-                      css({
-                        borderBottomWidth: '1px',
-                        borderBottomStyle: 'solid',
-                        borderColor: 'border',
-                        backgroundColor: 'color-mix(in oklab, var(--muted) 50%, transparent)',
-                        paddingInline: '3',
-                        paddingBlock: '2',
-                        textAlign: 'left',
-                        fontSize: 'type.12',
-                        fontWeight: 'medium',
-                        whiteSpace: 'nowrap',
-                        color: 'mutedForeground',
-                      }),
-                      figures.includes(index) && css({ textAlign: 'right' }),
-                    ),
-                  )
-                  .children(header),
-              ),
+      h.tbody.class(TABLE_BODY).children(
+        ...rows.map((row) =>
+          h.tr.key(row.key).children(
+            ...row.cells.map((cell, index) =>
+              h.td
+                .class(
+                  cx(
+                    TABLE_CELL,
+                    figures.includes(index) &&
+                      cx(
+                        FIGURE,
+                        css({
+                          textAlign: 'right',
+                          fontSize: 'type.12',
+                          whiteSpace: 'nowrap',
+                        }),
+                      ),
+                  ),
+                )
+                .children(cell),
             ),
           ),
-          h.tbody
-            .class(
-              css({
-                '& > * + *': {
-                  borderTopWidth: '1px',
-                  borderTopStyle: 'solid',
-                  borderColor: 'border',
-                },
-              }),
-            )
-            .children(
-              ...rows.map((row) =>
-                h.tr.key(row.key).children(
-                  ...row.cells.map((cell, index) =>
-                    h.td
-                      .class(
-                        cx(
-                          css({ paddingInline: '3', paddingBlock: '2', verticalAlign: 'top' }),
-                          figures.includes(index) &&
-                            cx(
-                              FIGURE,
-                              css({
-                                textAlign: 'right',
-                                fontSize: 'type.12',
-                                whiteSpace: 'nowrap',
-                              }),
-                            ),
-                        ),
-                      )
-                      .children(cell),
-                  ),
-                ),
-              ),
-            ),
         ),
-    )
+      ),
+    ),
+  )
 
 export const percent = (share: number): string => `${Math.round(share * 1000) / 10}%`
 

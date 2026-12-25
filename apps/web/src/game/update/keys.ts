@@ -4,7 +4,7 @@ import { Message } from '../message.ts'
 import { Model, confirmSellOf, linkFromOf, offCompany, placingOf, stampedClip } from '../model.ts'
 import { step as boardStep } from '../board-machine.ts'
 import { isExited } from '../company-machine.ts'
-import { NUDGE } from './canvas.ts'
+import { NUDGE, clipSize } from './canvas.ts'
 import { PrefsMessage } from '../prefs.ts'
 import { clockIn } from './shell.ts'
 import { closePanel, type Dispatch, type MessageCases, type UpdateResult } from './shared.ts'
@@ -222,11 +222,8 @@ export const keysHandlers = (
         }
         const clip = stampedClip(model)
         if (clip) {
-          const spot = keyboardSpot(
-            model,
-            Math.max(...clip.nodes.map((node) => node.dx)) + CARD_W,
-            Math.max(...clip.nodes.map((node) => node.dy + heightOf(node.type))),
-          )
+          const { w, h } = clipSize(clip)
+          const spot = keyboardSpot(model, w, h)
           return route(model, Message.NodePlaced({ x: spot.x, y: spot.y }))
         }
         const from = linkFromOf(model.board)

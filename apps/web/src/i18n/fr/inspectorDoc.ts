@@ -11,7 +11,6 @@ export const inspectorDoc: Messages['inspectorDoc'] = {
   theTeamPanelChargesTheDev:
     'Le panneau Équipe facture les heures de dev. La base de données est l’autre côté de ce compromis : des jointures et des schémas, au prix des migrations.',
   inbound: 'Trafic entrant',
-  s: (p0) => `${p0}/s`,
   load: 'Charge',
   idle: 'inactif',
   joins: 'Jointures',

@@ -42,14 +42,7 @@ import {
   REGIONS,
   REGION_INFO,
   researchList,
-  type ComponentId,
-  type FeatureId,
-  type IncidentId,
   type InsightPool,
-  type RegionId,
-  type RequestKind,
-  type ResearchId,
-  type TaskId,
 } from '@quorum/simulation/catalog'
 import { canRaise } from '@quorum/simulation/actions'
 import { overdueBy } from '@quorum/simulation/cve'
@@ -58,7 +51,6 @@ import { awaitingFeatures } from '@quorum/simulation/features'
 import { PRE_IPO_STAGE, brokenRestore, checklistOf, residencyMet } from '@quorum/simulation/ipo'
 import type { Ledger } from '@quorum/simulation/ledger'
 import { eraOf, has, nextEra, researchReady, securityStaffed } from '@quorum/simulation/lookups'
-import { driftOf, mirrorOf } from '@quorum/simulation/mirror'
 import {
   GUIDANCE_GROWTH_PERCENT,
   GUIDANCE_MARGIN_PERCENT,
@@ -69,7 +61,7 @@ import { openRegions, regional } from '@quorum/simulation/regions'
 import { RUNWAY_MONTH, runwayOf } from '@quorum/simulation/runway'
 import { budgetOf, budgeted, slaCreditsOf } from '@quorum/simulation/slo'
 import { clockOf } from '@quorum/simulation/solve'
-import { activeIncident, QuarterState, type WorkItem } from '@quorum/simulation/state'
+import { activeIncident, QuarterState } from '@quorum/simulation/state'
 import {
   limitingPool,
   progressOf as studyProgressOf,
@@ -112,93 +104,15 @@ import {
   type Tone,
 } from '@quorum/ui/game/bits'
 import { icon } from '../ui/icon.ts'
+import { ring } from '../ui/ring.ts'
 import { button, meter } from './inspector/shared.ts'
+import { tabDrift } from './Mirror.ts'
+import { workItemName } from './names.ts'
 import { shell } from './shell.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
 type Child = View.Input<Message>
-
-const ring = (h: H<Message>, share: number, className: string): Content => {
-  const radius = 6
-  const length = 2 * Math.PI * radius
-  return h.svg
-    .attr('aria-hidden', 'true')
-    .class(className)
-    .attr('xmlns', 'http://www.w3.org/2000/svg')
-    .attr('viewBox', '0 0 16 16')
-    .attr('fill', 'none')
-    .children(
-      h.circle
-        .attr('cx', '8')
-        .attr('cy', '8')
-        .attr('r', String(radius))
-        .attr('stroke', 'currentColor')
-        .attr('stroke-width', '2')
-        .attr('opacity', '0.2')
-        .children(),
-      h.circle
-        .attr('cx', '8')
-        .attr('cy', '8')
-        .attr('r', String(radius))
-        .attr('stroke', 'currentColor')
-        .attr('stroke-width', '2')
-        .attr('stroke-linecap', 'round')
-        .attr('stroke-dasharray', `${length}`)
-        .attr('stroke-dashoffset', `${length * (1 - Math.max(0, Math.min(1, share)))}`)
-        .attr('transform', 'rotate(-90 8 8)')
-        .class(
-          css({
-            transitionProperty: 'stroke-dashoffset',
-            transitionDuration: 'normal',
-            transitionTimingFunction: 'out',
-          }),
-        )
-        .children(),
-    )
-}
-
-/* The work item's name, as `components/lab/team.ts` wrote it. */
-const workItemName = (t: Messages, item: WorkItem): string => {
-  if (item.kind === 'feature') return t.catalog.features[item.ref as FeatureId]?.name ?? item.ref
-  if (item.kind === 'task') {
-    const name = t.catalog.tasks[item.ref as TaskId]?.name ?? item.ref
-    return item.ref === 'runbook' && item.target
-      ? t.team.runbookItem(
-          name,
-          t.catalog.incidents[item.target as IncidentId]?.name ?? item.target,
-        )
-      : name
-  }
-  if (item.kind === 'patch') {
-    const component = t.catalog.components[item.target as ComponentId]
-    return component ? t.team.patchOf(component.name) : t.team.patchDesign
-  }
-  if (item.kind === 'spike')
-    return t.team.spikeOf(t.catalog.research[item.ref as ResearchId]?.name ?? item.ref)
-  if (item.kind === 'lever')
-    return t.levers.item(
-      t.catalog.pools[item.ref as RequestKind]?.label ?? item.ref,
-      item.step ?? 1,
-    )
-  if (item.kind === 'split') return t.team.splitAService
-  if (item.kind === 'move' && item.ref === 'setup') return t.team.setUpService(item.target ?? '')
-  if (item.kind === 'move')
-    return item.ref === 'auth'
-      ? t.team.moveAuthInHouse
-      : item.ref === 'reshard'
-        ? t.team.reshardDatabase
-        : t.team.changeDatabaseEngine
-  return t.team.migrationStep(item.ref.slice(5))
-}
-
-/* The drift badge's figure, as `tabDrift` in `components/lab/mirror.ts` read it. */
-const tabDrift = (game: Board['game'], region: RegionId): number => {
-  const mirror = mirrorOf(game, region)
-  if (!mirror) return 0
-  const drift = driftOf(game, mirror)
-  return drift.behind + drift.hand
-}
 
 const CHIP_ORDER: Record<string, string> = {
   Errors: css({ _compact: { order: 2 } }),
@@ -378,7 +292,7 @@ const insightHelp = (h: H<Message>): Content => {
           h.button
             .attr('type', 'button')
             .attr('aria-label', t.hud.close)
-            .attr('title', t.hud.closeEsc)
+            .attr('title', t.panels.closeEsc)
             .on('click', () => Message.InsightHelpToggled())
             .class(
               css({
@@ -764,27 +678,62 @@ const insightCard = (h: H<Message>, model: Model, ledger: Ledger): Content => {
 
 const percent = (share: number): string => `${(Math.floor(share * 10_000) / 100).toFixed(2)}%`
 
+const sloOf = (
+  t: Messages,
+  game: Board['game'],
+): Readonly<{ value: string; note: string; tone: Tone; left: string }> => {
+  const budget = budgetOf(game)
+  const left = budget.left > 0 ? t.hud.left(Math.round(budget.left * 100)) : t.hud.spent
+  return {
+    value: percent(budget.availability),
+    note: has(game, 'slo-dashboards') ? left : `/ ${Number((budget.slo * 100).toFixed(2))}%`,
+    tone: budget.left > 0.5 ? 'ok' : budget.left > 0 ? 'warn' : 'danger',
+    left,
+  }
+}
+
 const slo = (h: H<Message>, game: Board['game']): Content => {
   const t = copy(h)
 
-  const budget = budgetOf(game)
-  const left = Math.max(0, budget.left)
+  const { value, note, tone, left } = sloOf(t, game)
   return stat(
     h,
     'SLO',
     ShieldCheck,
-    percent(budget.availability),
-    has(game, 'slo-dashboards')
-      ? budget.left > 0
-        ? t.hud.left(Math.round(left * 100))
-        : t.hud.spent
-      : `/ ${Number((budget.slo * 100).toFixed(2))}%`,
-    budget.left > 0.5 ? 'ok' : budget.left > 0 ? 'warn' : 'danger',
-    t.hud.availabilityThisWeekAgainstTheError(
-      percent(budget.slo),
-      budget.left > 0 ? t.hud.left(Math.round(left * 100)) : t.hud.spent,
-    ),
+    value,
+    note,
+    tone,
+    t.hud.availabilityThisWeekAgainstTheError(percent(budgetOf(game).slo), left),
   )
+}
+
+const figuresOf = (t: Messages, game: Board['game'], ledger: Ledger) => {
+  const income = has(game, 'stripe') ? ledger.revenue : 0
+  const net = income - ledger.burn
+  const then = game.history.at(-30)
+  const trend = then ? game.users - then.users : 0
+  const target = eraOf(game).apdexTarget
+  const errors = ledger.errorShare * 100
+  const percentiles = has(game, 'percentiles')
+  const runway = runwayOf(game, ledger)
+  const short = game.cash <= 0
+  const bridging = game.bridge._tag === 'Offered'
+  const credit = slaCreditsOf(game, ledger)
+  const cashNote = bridging
+    ? t.hud.bridgeOffered
+    : short
+      ? t.hud.outOfCash
+      : `${t.units.perSecond(`${net >= 0 ? '+' : ''}${money(net)}`)}${runway === null ? '' : ` · ${t.dashboard.runwayMonths((runway / RUNWAY_MONTH).toFixed(1))}`}`
+  return { income, net, trend, target, errors, percentiles, short, bridging, credit, cashNote }
+}
+
+const roundOf = (t: Messages, game: Board['game']) => {
+  const era = localized(eraOf(game), eraWords(t, game))
+  const nextWords = t.catalog.eras[game.stage + 1]
+  const following = nextEra(game)
+  const next = following && nextWords ? localized(following, nextWords) : undefined
+  const share = next ? Math.min(1, game.users / era.raiseAt) : 1
+  return { era, next, share, ready: canRaise(game) }
 }
 
 const TOOLBAR_ROOM = css({
@@ -795,11 +744,7 @@ const funding = (h: H<Message>, model: Model): Content => {
   const t = copy(h)
 
   const game = model.board.game
-  const era = localized(eraOf(game), eraWords(t, game))
-  const nextWords = t.catalog.eras[game.stage + 1]
-  const next = nextEra(game) && nextWords ? localized(nextEra(game)!, nextWords) : undefined
-  const share = next ? Math.min(1, game.users / era.raiseAt) : 1
-  const ready = canRaise(game)
+  const { era, next, share, ready } = roundOf(t, game)
   const clock = clockOf(game.time)
   return h.div
     .class(
@@ -1113,11 +1058,7 @@ const phoneHud = (h: H<Message>, model: Model): Content => {
   const t = copy(h)
 
   const game = model.board.game
-  const era = localized(eraOf(game), eraWords(t, game))
-  const nextWords = t.catalog.eras[game.stage + 1]
-  const next = nextEra(game) && nextWords ? localized(nextEra(game)!, nextWords) : undefined
-  const share = next ? Math.min(1, game.users / era.raiseAt) : 1
-  const ready = canRaise(game)
+  const { era, next, share, ready } = roundOf(t, game)
   const target = eraOf(game).apdexTarget
   return h.header
     .key('phone-hud')
@@ -1343,27 +1284,10 @@ export const vitalsPanel = (h: H<Message>, model: Model, ledger: Ledger): Conten
   const t = copy(h)
 
   const game = model.board.game
-  const era = localized(eraOf(game), eraWords(t, game))
-  const nextWords = t.catalog.eras[game.stage + 1]
-  const next = nextEra(game) && nextWords ? localized(nextEra(game)!, nextWords) : undefined
-  const share = next ? Math.min(1, game.users / era.raiseAt) : 1
-  const ready = canRaise(game)
-  const target = eraOf(game).apdexTarget
-  const income = has(game, 'stripe') ? ledger.revenue : 0
-  const net = income - ledger.burn
-  const then = game.history.at(-30)
-  const trend = then ? game.users - then.users : 0
-  const errors = ledger.errorShare * 100
-  const percentiles = has(game, 'percentiles')
-  const runway = runwayOf(game, ledger)
-  const short = game.cash <= 0
-  const bridging = game.bridge._tag === 'Offered'
-  const credit = slaCreditsOf(game, ledger)
-  const cashNote = bridging
-    ? t.hud.bridgeOffered
-    : short
-      ? t.hud.outOfCash
-      : `${t.units.perSecond(`${net >= 0 ? '+' : ''}${money(net)}`)}${runway === null ? '' : ` · ${t.hud.runwayMonths((runway / RUNWAY_MONTH).toFixed(1))}`}`
+  const { era, next, share, ready } = roundOf(t, game)
+  const { income, net, trend, target, errors, percentiles, short, bridging, credit, cashNote } =
+    figuresOf(t, game, ledger)
+  const objective = sloOf(t, game)
   return shell(
     h,
     t,
@@ -1516,13 +1440,9 @@ export const vitalsPanel = (h: H<Message>, model: Model, ledger: Ledger): Conten
                     h,
                     'SLO',
                     ShieldCheck,
-                    percent(budgetOf(game).availability),
-                    has(game, 'slo-dashboards')
-                      ? budgetOf(game).left > 0
-                        ? t.hud.left(Math.round(Math.max(0, budgetOf(game).left) * 100))
-                        : t.hud.spent
-                      : `/ ${Number((budgetOf(game).slo * 100).toFixed(2))}%`,
-                    budgetOf(game).left > 0.5 ? 'ok' : budgetOf(game).left > 0 ? 'warn' : 'danger',
+                    objective.value,
+                    objective.note,
+                    objective.tone,
                     null,
                   )
                 : null,
@@ -1564,9 +1484,8 @@ export const phoneOffer = (h: H<Message>, model: Model): View.Input<Message> => 
   const t = copy(h)
 
   const game = model.board.game
-  const nextWords = t.catalog.eras[game.stage + 1]
-  const next = nextEra(game) && nextWords ? localized(nextEra(game)!, nextWords) : undefined
-  if (!canRaise(game) || !next) return undefined
+  const { next, ready } = roundOf(t, game)
+  if (!ready || !next) return undefined
   return button(
     h,
     {
@@ -1608,22 +1527,8 @@ export const hud = (h: H<Message>, model: Model, ledger: Ledger): Content => {
   const t = copy(h)
 
   const game = model.board.game
-  const income = has(game, 'stripe') ? ledger.revenue : 0
-  const net = income - ledger.burn
-  const then = game.history.at(-30)
-  const trend = then ? game.users - then.users : 0
-  const target = eraOf(game).apdexTarget
-  const errors = ledger.errorShare * 100
-  const percentiles = has(game, 'percentiles')
-  const runway = runwayOf(game, ledger)
-  const short = game.cash <= 0
-  const bridging = game.bridge._tag === 'Offered'
-  const credit = slaCreditsOf(game, ledger)
-  const cashNote = bridging
-    ? t.hud.bridgeOffered
-    : short
-      ? t.hud.outOfCash
-      : `${t.units.perSecond(`${net >= 0 ? '+' : ''}${money(net)}`)}${runway === null ? '' : ` · ${t.hud.runwayMonths((runway / RUNWAY_MONTH).toFixed(1))}`}`
+  const { income, net, trend, target, errors, percentiles, short, bridging, credit, cashNote } =
+    figuresOf(t, game, ledger)
   const errorTitle = has(game, 'logs')
     ? Object.entries(ledger.errors)
         .filter(([, value]) => value > 0.005)
@@ -2207,22 +2112,28 @@ const divider = (h: H<Message>): Content =>
     )
     .children()
 
-const exitButton = (h: H<Message>, model: Model): View.Input<Message> => {
-  const t = copy(h)
-
-  const legacy = exitLegacy(model)
-  if (legacy === null) return undefined
+const labelledTool = (
+  h: H<Message>,
+  model: Model,
+  panel: 'exit' | 'research' | 'team',
+  title: string,
+  label: string,
+  glyph: IconNode,
+  mark: Child,
+  cue = false,
+): Content => {
+  const active = model.panel === panel
   return h.button
-    .key('exit')
+    .key(panel)
     .attr('type', 'button')
-    .attr('title', t.hud.exitUpToLegacy(legacy))
-    .attr('aria-label', t.hud.exit)
-    .attr('aria-pressed', model.panel === 'exit' ? 'true' : 'false')
-    .on('click', () => Message.PanelOpened({ panel: model.panel === 'exit' ? 'none' : 'exit' }))
+    .attr('title', title)
+    .attr('aria-label', label)
+    .attr('aria-pressed', active ? 'true' : 'false')
+    .on('click', () => Message.PanelOpened({ panel: active ? 'none' : panel }))
     .class(
       cx(
         tool(
-          model.panel === 'exit',
+          active,
           css.raw({
             display: 'flex',
             width: 'auto',
@@ -2231,8 +2142,8 @@ const exitButton = (h: H<Message>, model: Model): View.Input<Message> => {
             fontSize: 'type.13',
             fontWeight: 'medium',
             _compact: {
-              width: '9',
-              height: '9',
+              width: panel === 'exit' ? '9' : '11',
+              height: panel === 'exit' ? '9' : '11',
               paddingInline: '0',
             },
             '@media (max-width: 1535px)': {
@@ -2243,60 +2154,60 @@ const exitButton = (h: H<Message>, model: Model): View.Input<Message> => {
           }),
         ),
         'enter-pop',
+        cue && 'cue-glow',
       ),
     )
     .children(
-      icon(
-        h,
-        DoorOpen,
-        css({
-          width: '18px',
-          height: '18px',
-        }),
-      ),
+      icon(h, glyph, css({ width: '18px', height: '18px' })),
       h.span
         .class(
           css({
-            _compact: {
-              display: 'none',
-            },
-            '@media (max-width: 1535px)': {
-              display: 'none',
-            },
+            _compact: { display: 'none' },
+            '@media (max-width: 1535px)': { display: 'none' },
           }),
         )
-        .children(t.hud.exit),
-      legacy > 0
-        ? h.span
-            .key('badge')
-            .class(
-              cx(
-                FIGURE,
-                cx(
-                  css({
-                    position: 'absolute',
-                    top: '-0.25rem',
-                    right: '-0.25rem',
-                    display: 'grid',
-                    height: '4',
-                    minWidth: '4',
-                    placeItems: 'center',
-                    borderRadius: 'full',
-                    backgroundColor: 'ok',
-                    paddingInline: '1',
-                    fontSize: 'type.9-5',
-                    lineHeight: 'none',
-                    fontWeight: 'semibold',
-                    color: 'white',
-                    boxShadow: 'raised',
-                  }),
-                  'enter-badge',
-                ),
-              ),
-            )
-            .children(String(legacy))
-        : null,
+        .children(label),
+      mark,
     )
+}
+
+const countBadge = (h: H<Message>) =>
+  h.span.key('badge').class(
+    FIGURE,
+    css({
+      position: 'absolute',
+      top: '-0.25rem',
+      right: '-0.25rem',
+      display: 'grid',
+      height: '4',
+      minWidth: '4',
+      placeItems: 'center',
+      borderRadius: 'full',
+      backgroundColor: 'ok',
+      paddingInline: '1',
+      fontSize: 'type.9-5',
+      lineHeight: 'none',
+      fontWeight: 'semibold',
+      color: 'white',
+      boxShadow: 'raised',
+    }),
+    'enter-badge',
+  )
+
+const exitButton = (h: H<Message>, model: Model): View.Input<Message> => {
+  const t = copy(h)
+
+  const legacy = exitLegacy(model)
+  if (legacy === null) return undefined
+  return labelledTool(
+    h,
+    model,
+    'exit',
+    t.hud.exitUpToLegacy(legacy),
+    t.hud.exit,
+    DoorOpen,
+    legacy > 0 ? countBadge(h).children(String(legacy)) : null,
+  )
 }
 
 const moreOf = (t: Messages): Record<MoreItem, Readonly<{ label: string; glyph: IconNode }>> => ({
@@ -2697,170 +2608,44 @@ export const toolbar = (h: H<Message>, model: Model): Content => {
     studyCount(game.studies) > 0
       ? 0
       : researchList.filter((entry) => !has(game, entry.id) && researchReady(game, entry.id)).length
-  const researchButton = h.button
-    .key('research')
-    .attr('type', 'button')
-    .attr('title', t.hud.researchR2)
-    .attr('aria-label', t.hud.research)
-    .attr('aria-pressed', model.panel === 'research' ? 'true' : 'false')
-    .on('click', () =>
-      Message.PanelOpened({ panel: model.panel === 'research' ? 'none' : 'research' }),
-    )
-    .class(
-      cx(
-        tool(
-          model.panel === 'research',
-          css.raw({
-            display: 'flex',
-            width: 'auto',
-            gap: '2',
-            paddingInline: '3',
-            fontSize: 'type.13',
-            fontWeight: 'medium',
-            _compact: {
-              width: '11',
-              height: '11',
-              paddingInline: '0',
-            },
-            '@media (max-width: 1535px)': {
-              width: '9',
-              paddingInline: '0',
-              justifyContent: 'center',
-            },
-          }),
-        ),
-        'enter-pop',
-        glowing(model, 'research') && 'cue-glow',
-      ),
-    )
-    .children(
-      icon(
-        h,
-        FlaskConical,
-        css({
-          width: '18px',
-          height: '18px',
-        }),
-      ),
-      h.span
-        .class(
-          css({
-            _compact: {
-              display: 'none',
-            },
-            '@media (max-width: 1535px)': {
-              display: 'none',
-            },
-          }),
-        )
-        .children(t.hud.research),
-      affordable > 0
-        ? h.span
-            .key('badge')
-            .attr('data-exit', 'notice')
-            .class(
-              cx(
-                FIGURE,
-                cx(
-                  css({
-                    position: 'absolute',
-                    top: '-0.25rem',
-                    right: '-0.25rem',
-                    display: 'grid',
-                    height: '4',
-                    minWidth: '4',
-                    placeItems: 'center',
-                    borderRadius: 'full',
-                    backgroundColor: 'ok',
-                    paddingInline: '1',
-                    fontSize: 'type.9-5',
-                    lineHeight: 'none',
-                    fontWeight: 'semibold',
-                    color: 'white',
-                    boxShadow: 'raised',
-                  }),
-                  'enter-badge',
-                ),
-              ),
-            )
-            .children(String(affordable))
-        : null,
-    )
-  const teamButton = h.button
-    .key('team')
-    .attr('type', 'button')
-    .attr('title', t.hud.teamT)
-    .attr('aria-label', t.hud.team)
-    .attr('aria-pressed', model.panel === 'team' ? 'true' : 'false')
-    .on('click', () => Message.PanelOpened({ panel: model.panel === 'team' ? 'none' : 'team' }))
-    .class(
-      cx(
-        tool(
-          model.panel === 'team',
-          css.raw({
-            display: 'flex',
-            width: 'auto',
-            gap: '2',
-            paddingInline: '3',
-            fontSize: 'type.13',
-            fontWeight: 'medium',
-            _compact: {
-              width: '11',
-              height: '11',
-              paddingInline: '0',
-            },
-            '@media (max-width: 1535px)': {
-              width: '9',
-              paddingInline: '0',
-              justifyContent: 'center',
-            },
-          }),
-        ),
-        'enter-pop',
-        glowing(model, 'team') && 'cue-glow',
-      ),
-    )
-    .children(
-      icon(
-        h,
-        UsersRound,
-        css({
-          width: '18px',
-          height: '18px',
-        }),
-      ),
-      h.span
-        .class(
-          css({
-            _compact: {
-              display: 'none',
-            },
-            '@media (max-width: 1535px)': {
-              display: 'none',
-            },
-          }),
-        )
-        .children(t.hud.team),
-      game.backlog.length === 0
-        ? h.span
-            .class(
-              cx(
-                css({
-                  position: 'absolute',
-                  top: '-0.125rem',
-                  right: '-0.125rem',
-                  width: '2.5',
-                  height: '2.5',
-                  borderRadius: 'full',
-                  backgroundColor: 'warn',
-                  boxShadow: 'raised',
-                }),
-                'enter-badge',
-              ),
-            )
-            .children()
-        : null,
-    )
+  const researchButton = labelledTool(
+    h,
+    model,
+    'research',
+    t.hud.researchR2,
+    t.hud.research,
+    FlaskConical,
+    affordable > 0 ? countBadge(h).attr('data-exit', 'notice').children(String(affordable)) : null,
+    glowing(model, 'research'),
+  )
+  const teamButton = labelledTool(
+    h,
+    model,
+    'team',
+    t.hud.teamT,
+    t.hud.team,
+    UsersRound,
+    game.backlog.length === 0
+      ? h.span
+          .class(
+            cx(
+              css({
+                position: 'absolute',
+                top: '-0.125rem',
+                right: '-0.125rem',
+                width: '2.5',
+                height: '2.5',
+                borderRadius: 'full',
+                backgroundColor: 'warn',
+                boxShadow: 'raised',
+              }),
+              'enter-badge',
+            ),
+          )
+          .children()
+      : null,
+    glowing(model, 'team'),
+  )
   return h.nav
     .class(
       cx(

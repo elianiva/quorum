@@ -11,7 +11,6 @@ export const inspectorDoc: Messages['inspectorDoc'] = {
   theTeamPanelChargesTheDev:
     'チームパネルは開発時間を計上します。データベースはこのトレードオフの反対側で、結合とスキーマをマイグレーションの代償とともに提供します。',
   inbound: '流入',
-  s: (p0) => `${p0}/s`,
   load: '負荷',
   idle: 'アイドル',
   joins: '結合',

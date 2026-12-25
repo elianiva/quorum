@@ -13,19 +13,7 @@ import { SANDBOX_IDS } from '@quorum/simulation/sandbox-ids'
 import { css, cx } from '@quorum/styled-system/css'
 import { FIGURE } from '@quorum/ui/game/bits'
 import { compact } from '@quorum/ui/game/format'
-import {
-  ArrowRight,
-  BookOpen,
-  Check,
-  FileText,
-  Gamepad2,
-  GraduationCap,
-  Info,
-  Lightbulb,
-  NotebookPen,
-  Star,
-  Wrench,
-} from 'lucide'
+import { ArrowRight, BookOpen, Check, Star } from 'lucide'
 import { Schema } from 'effect'
 import { langOf } from '../i18n/lang.ts'
 import type { Section } from '../frontmatter.ts'
@@ -34,10 +22,11 @@ import { navOf, pageIn } from './pages.ts'
 import { segments } from './PathNav.ts'
 import { PATHS, resumeOf, stepsOf, type Path } from './paths.ts'
 import { KOFI, REPOSITORY } from '../site.ts'
-import { componentBadge, groupBadge } from './badge.ts'
+import { componentBadge } from './badge.ts'
 import { githubMark } from './github.ts'
 import { GetProject, type ProjectStats } from './project.ts'
 import { icon } from './icon.ts'
+import { quadrantBadge } from './quadrant.ts'
 
 type H0 = H<never>
 type P = Page<never>
@@ -301,28 +290,6 @@ const counts = (h: H0): View.Content<never> => {
     )
 }
 
-const SECTION_ICONS = {
-  play: Gamepad2,
-  tutorials: GraduationCap,
-  guides: Wrench,
-  explanation: Lightbulb,
-  patterns: NotebookPen,
-  reference: BookOpen,
-  design: FileText,
-  about: Info,
-} as const
-
-const SECTION_GROUPS = {
-  play: 'edge',
-  tutorials: 'edge',
-  guides: 'compute',
-  explanation: 'data',
-  patterns: 'compute',
-  reference: 'ops',
-  design: 'ops',
-  about: 'ops',
-} as const
-
 const kind = (section: Section, h: H0): View.Content<never> => {
   const l = langOf('en')
   return h.section
@@ -339,13 +306,7 @@ const kind = (section: Section, h: H0): View.Content<never> => {
       h.div
         .class(css({ display: 'flex', alignItems: 'center', gap: '2' }))
         .children(
-          groupBadge(
-            SECTION_GROUPS[section],
-            SECTION_ICONS[section],
-            css({ width: '5', height: '5' }),
-            h,
-            section === 'about',
-          ),
+          quadrantBadge(section, css({ width: '5', height: '5' }), h),
           h.h3
             .class(css({ fontSize: 'type.15', fontWeight: 'semibold' }))
             .children(l.t.quadrants[section].label),

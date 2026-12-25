@@ -74,3 +74,22 @@ export const nodeTitle = (t: Messages, game: Game, node: GameNode): string => {
 
 export const insightName = (t: Messages, pool: keyof Messages['catalog']['pools']): string =>
   t.pools.insightName(t.catalog.pools[pool].label)
+
+/** A fresh index from each English catalog name and label to its text in a reader's language. */
+export const catalogNames = (): Map<string, (t: Messages) => string> => {
+  const index = new Map<string, (t: Messages) => string>()
+  const catalog = en.catalog as unknown as Readonly<
+    Record<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>
+  >
+  for (const [table, entries] of Object.entries(catalog))
+    for (const [id, fields] of Object.entries(entries))
+      for (const field of ['name', 'label'])
+        if (typeof fields?.[field] === 'string' && !index.has(fields[field] as string))
+          index.set(fields[field] as string, (t) => {
+            const entry = (
+              t.catalog as unknown as Record<string, Record<string, Record<string, string>>>
+            )[table]?.[id]
+            return entry?.[field] ?? (fields[field] as string)
+          })
+  return index
+}

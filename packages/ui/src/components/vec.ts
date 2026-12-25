@@ -1,7 +1,7 @@
-import { money } from '../game/format.ts'
+import { money, percent } from '../game/format.ts'
 import { VEC_INDEXES } from '@quorum/simulation/catalog'
 import { burnOf } from '@quorum/simulation/lookups'
-import { pct, type ComponentView } from './shared.ts'
+import { type ComponentView } from './shared.ts'
 
 export const vec: ComponentView = {
   rows: ({ inbound, game, node, capacity, latency }) => {
@@ -12,7 +12,7 @@ export const vec: ComponentView = {
       {
         glyph: 'hits',
         name: 'Recall',
-        value: pct(index.recall),
+        value: percent(index.recall),
         tone: index.recall >= 1 ? 'ok' : 'warn',
       },
       { glyph: 'cost', name: 'Cost', value: `${money(burnOf(game, node))}/s` },

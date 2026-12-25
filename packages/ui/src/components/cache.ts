@@ -1,4 +1,5 @@
-import { pct, type ComponentView } from './shared.ts'
+import { percent } from '../game/format.ts'
+import { type ComponentView } from './shared.ts'
 
 export const cache: ComponentView = {
   rows: ({ own, inbound, capacity, out }) => {
@@ -11,8 +12,8 @@ export const cache: ComponentView = {
         glyph: 'hits',
         name: 'Hit / RAM',
         value: memory
-          ? `${pct(hit)} · ${memory.used.toFixed(1)}/${memory.total.toFixed(0)} GB`
-          : pct(hit),
+          ? `${percent(hit)} · ${memory.used.toFixed(1)}/${memory.total.toFixed(0)} GB`
+          : percent(hit),
         bar: hit,
         tone: memory && memory.used > memory.total ? 'warn' : 'plain',
       },

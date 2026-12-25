@@ -1,91 +1,15 @@
-import { readdir, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { MarkdownParser, type Markdown } from 'effect/ui/html'
 import { Option, Schema } from 'effect'
+import { filesIn, pathOf, ROOTS } from '../content-index.ts'
 import { Frontmatter } from '../frontmatter.ts'
 import { islandAttributes } from '../islands.ts'
 import { loadLocale } from '../i18n/load.ts'
 import { LOCALES, withLocale, type Locale } from '../i18n/locale.ts'
-import { slug } from './page.ts'
 import { indexJson } from '../search.ts'
 
-const WIKI = fileURLToPath(new URL('../..', import.meta.url))
-
-const ROOTS: Readonly<Record<Locale, string>> = {
-  en: resolve(WIKI, 'content'),
-  es: resolve(WIKI, 'content-es'),
-  ja: resolve(WIKI, 'content-ja'),
-}
-
 const decodeFrontmatter = Schema.decodeUnknownSync(Frontmatter)
-
-type Inline = Markdown.Inline
-type Block = Markdown.Block
-
-const plain = (content: ReadonlyArray<Inline>): string =>
-  content
-    .map((node) => {
-      switch (node._tag) {
-        case 'Text':
-        case 'InlineCode':
-          return node.value
-        case 'Emphasis':
-        case 'Strong':
-        case 'Strikethrough':
-        case 'Link':
-          return plain(node.content)
-        default:
-          return ''
-      }
-    })
-    .join('')
-
-type HeadingBlock = Extract<Block, { _tag: 'Heading' }>
-
-const headingBlocks = (blocks: ReadonlyArray<Block>): ReadonlyArray<HeadingBlock> =>
-  blocks.flatMap((block): ReadonlyArray<HeadingBlock> => {
-    switch (block._tag) {
-      case 'Heading':
-        return [block]
-      case 'List':
-        return block.items.flatMap((item) => headingBlocks(item.blocks))
-      case 'Blockquote':
-      case 'Island':
-        return headingBlocks(block.blocks)
-      default:
-        return []
-    }
-  })
-
-const headingsOf = (
-  document: Markdown.Document,
-): ReadonlyArray<{ id: string; text: string; level: 2 | 3 }> => {
-  const seen = new Map<string, number>()
-  return headingBlocks(document.blocks).flatMap((heading) => {
-    if (heading.level !== 2 && heading.level !== 3) return []
-    const text = plain(heading.content)
-    const base = slug(text)
-    const count = (seen.get(base) ?? 0) + 1
-    seen.set(base, count)
-    return [{ id: count === 1 ? base : `${base}-${count}`, text, level: heading.level }]
-  })
-}
-
-const textOf = (document: Markdown.Document): string =>
-  document.blocks
-    .map((block) =>
-      block._tag === 'Paragraph' || block._tag === 'Heading' ? plain(block.content) : '',
-    )
-    .join(' ')
-
-const pathOf = (file: string): string => {
-  const path = `/${file}`.replace(/\.md$/, '').replace(/\/index$/, '')
-  return path === '' ? '/' : path
-}
-
-const filesIn = async (root: string): Promise<ReadonlyArray<string>> =>
-  (await readdir(root, { recursive: true })).filter((file) => file.endsWith('.md')).sort()
 
 const parsed = async (
   root: string,
@@ -111,7 +35,7 @@ export const clearSearchIndexes = (): void => {
 
 const make = async (locale: Locale): Promise<string> => {
   await loadLocale(locale)
-  const [{ loadAllProse }, { pagesFor }] = await Promise.all([
+  const [{ headingsOf, loadAllProse, textOf }, { pagesFor }] = await Promise.all([
     import('./content.ts'),
     import('./pages.ts'),
   ])

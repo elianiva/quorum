@@ -4,7 +4,6 @@ export const inspectorUsers: Messages['inspectorUsers'] = {
   requests: 'Requêtes',
   sOk: (p0, p1, p2) => `${p0}/s · ${p1} ok${p2}`,
   errorsByCause: 'Erreurs par cause',
-  s: (p0) => `${p0}/s`,
   users: 'Utilisateurs',
   market: 'Marché',
   apdexNow: 'Apdex maintenant',

@@ -3,7 +3,7 @@ import type { View } from 'effect/ui'
 import type { H } from 'effect/ui/html/Html'
 import { Html } from 'effect/ui/html'
 import { Effect, Queue, Result, Schema, Stream } from 'effect'
-import { cx, css } from '@quorum/styled-system/css'
+import { cx } from '@quorum/styled-system/css'
 import {
   buyPerk,
   chooseLanguage,
@@ -24,7 +24,7 @@ import { savesOf } from '../../game/saves-machine.ts'
 import { companyStarted } from '../../game/telemetry.ts'
 import { pwaStep } from '../../game/pwa-machine.ts'
 import { step as confirmDeleteStep } from '../../game/confirm-delete-machine.ts'
-import { volumeIn } from '../../game/prefs-schema.ts'
+import { updatePrefs } from '../../game/prefs.ts'
 import { begin } from '../../platform/analytics.ts'
 import { watchPwa } from '../../platform/pwa.ts'
 import * as S from '../../game/title-styles.ts'
@@ -58,6 +58,7 @@ import { MenuChoice, TitleMessage } from './messages.ts'
 import { initialTitle, currentOf, TitleModel } from './model.ts'
 import {
   FocusFirst,
+  NAV,
   backOf,
   fromOf,
   mainPage,
@@ -70,15 +71,7 @@ import {
   type Page,
 } from './pages.ts'
 import { SheetDeck } from './deck.ts'
-
-const STAGE = css({
-  height: '100dvh',
-  width: '100%',
-  overflow: 'hidden',
-  backgroundColor: 'background',
-  color: 'foreground',
-  userSelect: 'none',
-})
+import { SCREEN } from './Splash.ts'
 
 /* A parent page on the deck, folded to a tab. Clicking it goes back to that
    page; the nearest tab is also what Escape presses. */
@@ -156,10 +149,6 @@ const screen = (
     )
 }
 
-/* The keyboard the dock advertises: arrows walk the open column, Enter and
-   Space press the line that holds the focus, Escape goes back, and a digit
-   jumps to the line carrying it. A grid moves by where its cells sit. */
-const NAV = '[data-nav], .qm-panel :is([role="switch"], [role="slider"], [role="radio"], button)'
 const ACTIVE = '.qm-page.is-active'
 
 /* A folded section keeps its boxes but hides its content, so only its summary is a stop. */
@@ -231,6 +220,9 @@ const move = (to: HTMLElement | undefined) => {
   play('hover', pitchOf(to))
 }
 
+/* The keyboard the dock advertises: arrows walk the open column, Enter and
+   Space press the line that holds the focus, Escape goes back, and a digit
+   jumps to the line carrying it. A grid moves by where its cells sit. */
 export const MenuDriver = Mount.make('TitleMenuDriver', {}, (element: HTMLElement) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -705,77 +697,15 @@ export const TitlePage = Html.component({
 
     SandboxThemeChosen: ($, { theme }) => $.evolve({ sandboxTheme: theme }),
 
-    LocaleChosen: ($, { locale }) => {
-      const prefs = { ...$.model.prefs, locale }
-      return $.evolve({ prefs }).run(
+    PrefsChanged: ($, { message }) => {
+      const prefs = updatePrefs($.model.prefs, message).model
+      const next = $.evolve({ prefs }).run(
         WritePrefs.make({ prefs }),
         ApplySettings.make({ prefs }),
-        LoadLocale.make({ locale }),
       )
-    },
-
-    MuteToggled: ($) => {
-      const prefs = { ...$.model.prefs, muted: !$.model.prefs.muted }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }), ApplySettings.make({ prefs }))
-    },
-
-    VolumeChanged: ($, { volume }) => {
-      const prefs = { ...$.model.prefs, volume: volumeIn(volume) }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }), ApplySettings.make({ prefs }))
-    },
-
-    MusicChanged: ($, { music }) => {
-      const prefs = { ...$.model.prefs, music: volumeIn(music) }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }), ApplySettings.make({ prefs }))
-    },
-
-    AutoPauseToggled: ($) => {
-      const prefs = { ...$.model.prefs, autoPause: !$.model.prefs.autoPause }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }), ApplySettings.make({ prefs }))
-    },
-
-    BlurPauseToggled: ($) => {
-      const prefs = { ...$.model.prefs, blurPause: !$.model.prefs.blurPause }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }), ApplySettings.make({ prefs }))
-    },
-
-    EasyModeToggled: ($) => {
-      const prefs = { ...$.model.prefs, easyMode: !$.model.prefs.easyMode }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }), ApplySettings.make({ prefs }))
-    },
-
-    AgentAccessToggled: ($) => {
-      const prefs = { ...$.model.prefs, agentAccess: !$.model.prefs.agentAccess }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }), ApplySettings.make({ prefs }))
-    },
-
-    MotionToggled: ($) => {
-      const prefs = {
-        ...$.model.prefs,
-        motion: $.model.prefs.motion === 'reduce' ? ('system' as const) : ('reduce' as const),
-      }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }), ApplySettings.make({ prefs }))
-    },
-
-    AnalyticsToggled: ($) => {
-      const prefs = { ...$.model.prefs, analytics: !$.model.prefs.analytics }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }), ApplySettings.make({ prefs }))
-    },
-
-    TextToggled: ($) => {
-      const prefs = {
-        ...$.model.prefs,
-        text: $.model.prefs.text === 'large' ? ('normal' as const) : ('large' as const),
-      }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }), ApplySettings.make({ prefs }))
-    },
-
-    ThemeToggled: ($) => {
-      const prefs = {
-        ...$.model.prefs,
-        theme: $.model.prefs.theme === 'dark' ? ('light' as const) : ('dark' as const),
-      }
-      return $.evolve({ prefs }).run(WritePrefs.make({ prefs }), ApplySettings.make({ prefs }))
+      return message._tag === 'LocaleChosen'
+        ? next.run(LoadLocale.make({ locale: message.locale }))
+        : next
     },
 
     SaveExported: ($) =>
@@ -858,7 +788,7 @@ export const TitlePage = Html.component({
   view: (h, model) => {
     const t = copyIn(model.prefs.locale)
     const menu = h.props.menu
-    return h.div.class(STAGE).children(
+    return h.div.class(SCREEN).children(
       h.main.class(cx('title-screen', S.ROOT)).children(
         h.div.key('backdrop').class(S.BACKDROP).attr('aria-hidden', 'true').children(),
         h.div

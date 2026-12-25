@@ -42,16 +42,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide'
-import {
-  COMPONENTS,
-  REGIONS,
-  researchList,
-  type ComponentId,
-  type RegionId,
-} from '@quorum/simulation/catalog'
+import { REGIONS, researchList, type ComponentId, type RegionId } from '@quorum/simulation/catalog'
 import { has, researchReady, resizePrice } from '@quorum/simulation/lookups'
 import { openRegions, regionView } from '@quorum/simulation/regions'
-import { SHARED } from '@quorum/simulation/clipboard'
+import { isPlaced } from '@quorum/simulation/clipboard'
 import { studyList } from '@quorum/simulation/study-machine'
 import { COMPONENT_ICONS } from '@quorum/ui/game/component-icons'
 import { nodeTitle, type Messages } from '../i18n/messages.ts'
@@ -354,9 +348,7 @@ const selectionRows = (t: Messages, model: Model): ReadonlyArray<PaletteCommand>
   const game = model.board.game
   const board = model.board
   const chosen = board.selected !== null || board.selection.length > 0
-  const selectable = regionView(game, board.region).nodes.some(
-    (node) => !COMPONENTS[node.type].fixed && !SHARED.includes(node.type),
-  )
+  const selectable = regionView(game, board.region).nodes.some(isPlaced)
   const rows: Array<PaletteCommand> = []
   if (selectable)
     rows.push({

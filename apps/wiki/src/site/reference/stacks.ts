@@ -21,7 +21,6 @@ import {
   factsBox,
   headingsFor,
   link,
-  page,
   paragraph,
   researchLink,
   section,
@@ -30,18 +29,10 @@ import {
   type Fact,
   type Lang,
 } from './shared.ts'
+import { pageOf } from './components-page.ts'
 
 export const runtimePath = (id: RuntimeDef['id']): string => `/runtimes/${id}`
 const frameworkPath = (id: FrameworkDef['id']): string => `/frameworks/${id}`
-
-/**
- * `page` fills in the defaults a generated page shares, but its fields are
- * typed for one message type. The pages here carry their own.
- */
-const pageOf = <Msg>(
-  l: Lang,
-  fields: Partial<Page<Msg>> & Pick<Page<Msg>, 'kind' | 'path' | 'title' | 'summary'>,
-): Page<Msg> => page(l, fields as never) as Page<Msg>
 
 const axes = <Msg>(l: Lang, values: Axes, h: H<Msg>): View.Content<Msg> => {
   const t = l.t.reference.stacks

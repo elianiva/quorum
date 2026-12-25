@@ -11,7 +11,6 @@ export const inspectorStorage: Messages['inspectorStorage'] = {
   fullStoragePriceReadsComeBack: 'ストレージ料金は満額。読み取りはすぐに返ります。',
   lifecycle: 'ライフサイクル',
   off: 'オフ',
-  d: (p0) => `${p0}日`,
   ofTheStoreIsOlderThan: (p0, p1) =>
     `ストアの${p0}%が${p1}日より古く、1つ安いクラスへ移ります。アーカイブ済みオブジェクトの読み取りは失敗します。`,
   everyObjectKeepsTheClassAbove: 'どのオブジェクトも古さにかかわらず上のクラスに残ります。',

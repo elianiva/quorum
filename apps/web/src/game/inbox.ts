@@ -370,62 +370,53 @@ const ACTING = new Set([
   'easy',
 ])
 
+type Stale = (game: Game, target: string | null, mail: Mail) => boolean
+
+const roundSettled: Stale = (game) => game.round._tag === 'Raised' || game.round._tag === 'Declined'
+
+const itemGone: Stale = (game, target) => {
+  const id = Number(target)
+  return !Number.isFinite(id) || !game.backlog.some((item) => item.id === id)
+}
+
+const engineerGone: Stale = (game, target) =>
+  target === null || !game.engineers.some((engineer) => engineer.id === target)
+
+const postmortemGone: Stale = (game, target) =>
+  !game.postmortems.some((entry) => entry.id === Number(target))
+
+/* The kinds whose target can leave the Game. Navigation and answers stay valid. */
+const STALE = new Map<string, Stale>([
+  ['raise', roundSettled],
+  [
+    'decline',
+    (game, target, mail) => !mail.sender.startsWith('mate:') && roundSettled(game, target, mail),
+  ],
+  ['approve', itemGone],
+  ['defer', itemGone],
+  ['patch', itemGone],
+  ['queue', itemGone],
+  ['first', itemGone],
+  ['rush', itemGone],
+  ['timeoff', engineerGone],
+  ['payrise', engineerGone],
+  ['resign', engineerGone],
+  ['postmortem', postmortemGone],
+  ['postmortem-take', postmortemGone],
+])
+
 /** A click on a Mail action whose target has since left the Game changes nothing. */
 export const staleAction = (
   game: Game,
   kind: string | undefined,
   target: string | null,
   mail: Mail,
-): boolean => {
-  const id = Number(target)
-  switch (kind) {
-    case 'raise':
-      return game.round._tag === 'Raised' || game.round._tag === 'Declined'
-    case 'decline':
-      return (
-        !mail.sender.startsWith('mate:') &&
-        (game.round._tag === 'Raised' || game.round._tag === 'Declined')
-      )
-    case 'approve':
-    case 'defer':
-    case 'patch':
-    case 'queue':
-    case 'first':
-    case 'rush':
-      return !Number.isFinite(id) || !game.backlog.some((item) => item.id === id)
-    case 'timeoff':
-    case 'payrise':
-    case 'resign':
-      return target === null || !game.engineers.some((engineer) => engineer.id === target)
-    case 'postmortem':
-    case 'postmortem-take':
-      return !game.postmortems.some((entry) => entry.id === id)
-    default:
-      return false
-  }
-}
-
-/* The kinds whose target can leave the Game. Navigation and answers stay valid. */
-const TARGETED = new Set([
-  'raise',
-  'decline',
-  'approve',
-  'defer',
-  'patch',
-  'queue',
-  'first',
-  'rush',
-  'timeoff',
-  'payrise',
-  'resign',
-  'postmortem',
-  'postmortem-take',
-])
+): boolean => STALE.get(kind ?? '')?.(game, target, mail) ?? false
 
 /* A decision Mail whose every target has left the Game has nothing left to answer. */
 const staleMail = (game: Game, mail: Mail): boolean => {
   if (mail.phase._tag !== 'Active') return false
-  const targeted = mail.actions.filter((action) => TARGETED.has(action.id.split(':')[0] ?? ''))
+  const targeted = mail.actions.filter((action) => STALE.has(action.id.split(':')[0] ?? ''))
   return (
     targeted.length > 0 &&
     targeted.every((action) => {

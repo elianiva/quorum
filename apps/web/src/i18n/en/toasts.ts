@@ -197,7 +197,6 @@ export const toasts = {
   rolledBack: 'Rolled back. The Features ship again with the next deploy.',
   listed: (legacy: Value) => `Listed. +${legacy} Legacy.`,
   ipoFailed: 'The IPO did not go through.',
-  noBridge: 'No bridge is on the table.',
   bridgeTaken: (grant: Value, share: Value) => `Bridge: ${grant} for ${share}% of Equity.`,
   perkBought: (name: Value) => `${name} bought.`,
   noSaveHere: 'A Sandbox or Challenge has no save.',

@@ -23,7 +23,6 @@ import { proseStyle } from '../../prose-style.ts'
 import type { Page } from '../page.ts'
 import { prose } from '../prose.ts'
 import { componentBadge } from '../badge.ts'
-import { linksFrom } from '../content.ts'
 import { nodeCard } from './components-node-card.ts'
 import { pageOf } from './components-page.ts'
 import {
@@ -44,8 +43,7 @@ import {
   type Fact,
   type Lang,
 } from './shared.ts'
-
-export const componentPath = (id: ComponentId): string => `/components/${id}`
+import { componentLinks, componentList, componentPath } from './systems-links.ts'
 
 export const componentEra = (def: ComponentDef): number =>
   def.unlock ? RESEARCH[def.unlock].era : 0
@@ -116,10 +114,6 @@ const rules = <Msg>(l: Lang, def: ComponentDef, h: H<Msg>): ReadonlyArray<View.C
       ]
 }
 
-const componentLinks = new Map(
-  COMPONENT_IDS.map((id) => [id, linksFrom(`/components/${id}`)] as const),
-)
-
 const worksWith = (component: ComponentId): ReadonlyArray<ComponentId> =>
   COMPONENT_IDS.filter(
     (id) =>
@@ -134,19 +128,6 @@ const researchNext = (component: ComponentId): ReadonlyArray<ResearchId> => {
     ? researchList.filter((entry) => entry.requires.includes(unlock)).map((entry) => entry.id)
     : []
 }
-
-export const componentList = <Msg>(
-  l: Lang,
-  ids: ReadonlyArray<ComponentId>,
-  h: H<Msg>,
-): View.Content<Msg> =>
-  h.p.children(
-    linkList(
-      l,
-      ids.map((id) => link(componentPath(id), l.cat.COMPONENTS[id].name, h)),
-      h,
-    ),
-  )
 
 const entity = <Msg>(l: Lang, def: ComponentDef): Page<Msg> => {
   const t = l.t.reference.components

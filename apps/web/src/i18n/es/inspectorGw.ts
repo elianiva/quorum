@@ -4,7 +4,6 @@ export const inspectorGw: Messages['inspectorGw'] = {
   routes: 'Rutas',
   rateLimit: 'Límite de tasa',
   off: 'Desactivado',
-  s: (p0: string | number | null) => `${p0}/s`,
   pastRequestsASecondTheyFail: (p0: string | number | null) =>
     `Por encima de ${p0} peticiones por segundo, fallan como limitadas.`,
   noLimitEveryRequestGoesOn: 'Sin límite: cada petición pasa a los servicios.',

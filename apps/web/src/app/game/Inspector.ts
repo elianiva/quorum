@@ -58,7 +58,7 @@ import { LINK_TIMEOUTS, restartable } from '@quorum/simulation/actions'
 import { installedPart, missingParts, partsUnlocked, type SlotKind } from '@quorum/simulation/parts'
 import { CACHE_HIT_LOW, hotDataGb } from '@quorum/simulation/rules'
 import { activeIncident, type Game, type GameLink, type GameNode } from '@quorum/simulation/state'
-import { compact, money, priceLabel, rate } from '@quorum/ui/game/format'
+import { compact, money, priceLabel, rate, hhmm, percent } from '@quorum/ui/game/format'
 import { Message } from '@/game/message.ts'
 import type { Model } from '@/game/model.ts'
 import {
@@ -87,7 +87,6 @@ import {
   meter,
   nodeLink,
   outbound,
-  percent,
   picker,
   row,
   section,
@@ -172,6 +171,28 @@ const warnings = (
   const list: Array<Content> = []
   const own = ledger.nodes[node.id]
   if (!own) return []
+  const fixButton = (
+    message: Message,
+    label: ReadonlyArray<View.Input<Message>>,
+    tone: 'danger' | 'warn',
+    isDisabled = false,
+  ) =>
+    button(
+      h,
+      {
+        onClick: message,
+        isDisabled,
+        variant: 'outline',
+        size: 'sm',
+        className: cx(
+          css({ alignSelf: 'flex-start' }),
+          tone === 'danger' && css({ color: 'danger' }),
+        ),
+      },
+      label,
+    )
+  const fix = (text: string, label: string, message: Message) =>
+    list.push(callout(h, text, 'danger', fixButton(message, [label], 'danger')))
   if (node.life._tag === 'Stopped') {
     const price = replacePrice(game, node)
     list.push(
@@ -179,88 +200,35 @@ const warnings = (
         h,
         t.inspector.theHostUnderThisVMDied,
         'danger',
-        button(
-          h,
-          {
-            onClick: Message.ReplaceBought({ nodeId: node.id }),
-            isDisabled: game.cash < price,
-            variant: 'outline',
-            size: 'sm',
-            className: css({
-              alignSelf: 'flex-start',
-              color: 'danger',
-            }),
-          },
+        fixButton(
+          Message.ReplaceBought({ nodeId: node.id }),
           [t.inspector.replace, h.span.class(FIGURE).children(priceLabel(game.sandbox, price))],
+          'danger',
+          game.cash < price,
         ),
       ),
     )
   }
   const incident = activeIncident(game)
   if (incident?.nodeId === node.id && incident.kind === 'reconnect' && incident.throttled !== true)
-    list.push(
-      callout(
-        h,
-        t.inspector.everyClientIsReconnectingAtOnce,
-        'danger',
-        button(
-          h,
-          {
-            onClick: Message.ConnectsThrottled({ nodeId: node.id }),
-            variant: 'outline',
-            size: 'sm',
-            className: css({
-              alignSelf: 'flex-start',
-              color: 'danger',
-            }),
-          },
-          [t.inspector.throttleConnects],
-        ),
-      ),
+    fix(
+      t.inspector.everyClientIsReconnectingAtOnce,
+      t.incidents.throttleConnects,
+      Message.ConnectsThrottled({ nodeId: node.id }),
     )
   if (
     incident?.kind === 'loop' &&
     node.type === 'server' &&
     RUNTIMES[node.runtime].blocking === 'loop'
   )
-    list.push(
-      callout(
-        h,
-        t.inspector.aHeavyLoginHashBlocksThis,
-        'danger',
-        button(
-          h,
-          {
-            onClick: Message.KindMoved(),
-            variant: 'outline',
-            size: 'sm',
-            className: css({
-              alignSelf: 'flex-start',
-              color: 'danger',
-            }),
-          },
-          [t.inspector.moveLogin],
-        ),
-      ),
-    )
+    fix(t.inspector.aHeavyLoginHashBlocksThis, t.inspector.moveLogin, Message.KindMoved())
   if (isDown(node.life) && node.life._tag === 'Restarting' && node.standby && has(game, 'multi-az'))
     list.push(
       callout(
         h,
         t.inspector.itsStandbyTakesOverInA,
         'warn',
-        button(
-          h,
-          {
-            onClick: Message.FailedOver({ nodeId: node.id }),
-            variant: 'outline',
-            size: 'sm',
-            className: css({
-              alignSelf: 'flex-start',
-            }),
-          },
-          [t.inspector.failOver],
-        ),
+        fixButton(Message.FailedOver({ nodeId: node.id }), [t.inspector.failOver], 'warn'),
       ),
     )
   if (own.stranded > 0.01) {
@@ -295,18 +263,11 @@ const warnings = (
           : t.inspector.theHotDataFitsThisCachesMemory(hot, memory, percent(own.hitRatio)),
         'warn',
         evicted && price !== null
-          ? button(
-              h,
-              {
-                onClick: Message.ResizeChosen({ nodeId: node.id, direction: 1 }),
-                isDisabled: game.cash < price,
-                variant: 'outline',
-                size: 'sm',
-                className: css({
-                  alignSelf: 'flex-start',
-                }),
-              },
+          ? fixButton(
+              Message.ResizeChosen({ nodeId: node.id, direction: 1 }),
               [game.sandbox ? t.inspector.larger : t.inspector.larger2(money(price))],
+              'warn',
+              game.cash < price,
             )
           : null,
       ),
@@ -318,17 +279,8 @@ const warnings = (
         h,
         t.inspector.memoryGrowsGBLeaked(node.leak.toFixed(1)),
         'danger',
-        button(
-          h,
-          {
-            onClick: Message.RestartChosen({ nodeId: node.id }),
-            variant: 'outline',
-            size: 'sm',
-            className: css({
-              alignSelf: 'flex-start',
-              color: 'danger',
-            }),
-          },
+        fixButton(
+          Message.RestartChosen({ nodeId: node.id }),
           [
             icon(
               h,
@@ -338,25 +290,19 @@ const warnings = (
                 height: '3.5',
               }),
             ),
-            t.inspector.restart,
+            t.incidents.restart,
           ],
+          'danger',
         ),
       ),
     )
   }
   if (node.service._tag === 'Draining') list.push(callout(h, t.inspector.draining, 'warn', null))
   if (node.type === 'cluster' && !game.sandbox) {
-    const upgrade = button(
-      h,
-      {
-        onClick: Message.TaskQueued({ id: 'upgrade-cluster' }),
-        variant: 'outline',
-        size: 'sm',
-        className: css({
-          alignSelf: 'flex-start',
-        }),
-      },
+    const upgrade = fixButton(
+      Message.TaskQueued({ id: 'upgrade-cluster' }),
       [t.inspector.upgradeClustersDH(TASKS['upgrade-cluster'].dh)],
+      'warn',
     )
     if (incident?.kind === 'cluster-upgrade' && incident.nodeId === node.id)
       list.push(callout(h, t.inspector.theProviderIsForcingAnUpgrade, 'danger', upgrade))
@@ -373,18 +319,11 @@ const warnings = (
         h,
         t.inspector.moveLoginInHouseTheApp,
         'warn',
-        button(
-          h,
-          {
-            onClick: Message.AuthMoveQueued(),
-            isDisabled: game.backlog.some((item) => item.ref === 'auth'),
-            variant: 'outline',
-            size: 'sm',
-            className: css({
-              alignSelf: 'flex-start',
-            }),
-          },
+        fixButton(
+          Message.AuthMoveQueued(),
           [t.inspector.moveAuthInHouseDH(AUTH_MOVE_DH)],
+          'warn',
+          game.backlog.some((item) => item.ref === 'auth'),
         ),
       ),
     )
@@ -444,19 +383,7 @@ const warnings = (
         node.dlq ? 'warn' : 'danger',
         node.dlq
           ? null
-          : button(
-              h,
-              {
-                onClick: Message.MessageDeleted(),
-                variant: 'outline',
-                size: 'sm',
-                className: css({
-                  alignSelf: 'flex-start',
-                  color: 'danger',
-                }),
-              },
-              [t.inspector.deleteMessage],
-            ),
+          : fixButton(Message.MessageDeleted(), [t.inspector.deleteMessage], 'danger'),
       ),
     )
   if (incident?.kind === 'spot-reclaim' && incident.nodeId === node.id) {
@@ -467,44 +394,15 @@ const warnings = (
         isDown(node.life) ? t.inspector.spotReclaimed : t.inspector.spotReclaimsIn(t.units.s(left)),
         'danger',
         node.pricing === 'spot'
-          ? button(
-              h,
-              {
-                onClick: Message.PricingChosen({ nodeId: node.id, pricing: 'on-demand' }),
-                variant: 'outline',
-                size: 'sm',
-                className: css({
-                  alignSelf: 'flex-start',
-                  color: 'danger',
-                }),
-              },
+          ? fixButton(
+              Message.PricingChosen({ nodeId: node.id, pricing: 'on-demand' }),
               [t.inspector.switchToOnDemand],
+              'danger',
             )
           : null,
       ),
     )
   }
-  const fix = (text: string, label: string, message: Message) =>
-    list.push(
-      callout(
-        h,
-        text,
-        'danger',
-        button(
-          h,
-          {
-            onClick: message,
-            variant: 'outline',
-            size: 'sm',
-            className: css({
-              alignSelf: 'flex-start',
-              color: 'danger',
-            }),
-          },
-          [label],
-        ),
-      ),
-    )
   if (node.type === 'waf' && incident?.kind === 'regex')
     fix(t.inspector.aRuleBacktracksCPUAt100, t.inspector.disableRule, Message.RuleDisabled())
   if (node.type === 'database' && incident?.kind === 'report-db')
@@ -518,25 +416,10 @@ const warnings = (
   if (node.type === 'database' && incident?.kind === 'disk-full' && incident.nodeId === node.id)
     fix(t.inspector.theDiskIsFullWritesFail, t.inspector.expandVolume, Message.VolumeExpanded())
   if (node.type === 'waf' && incident?.kind === 'ddos' && !node.underAttack)
-    list.push(
-      callout(
-        h,
-        t.inspector.aFloodOfJunkTraffic,
-        'danger',
-        button(
-          h,
-          {
-            onClick: Message.UnderAttackChosen({ nodeId: node.id, underAttack: true }),
-            variant: 'outline',
-            size: 'sm',
-            className: css({
-              alignSelf: 'flex-start',
-              color: 'danger',
-            }),
-          },
-          [t.inspector.underAttack],
-        ),
-      ),
+    fix(
+      t.inspector.aFloodOfJunkTraffic,
+      t.inspector.underAttack,
+      Message.UnderAttackChosen({ nodeId: node.id, underAttack: true }),
     )
   if (node.type === 'database' && incident?.kind === 'slow-query') {
     const analysed = has(game, 'query-analysis')
@@ -546,19 +429,7 @@ const warnings = (
         analysed ? t.inspector.aNewQueryHasNoIndex : t.inspector.aNewQueryHasNoIndex2,
         'danger',
         analysed
-          ? button(
-              h,
-              {
-                onClick: Message.IndexAdded({ nodeId: node.id }),
-                variant: 'outline',
-                size: 'sm',
-                className: css({
-                  alignSelf: 'flex-start',
-                  color: 'danger',
-                }),
-              },
-              [t.inspector.addIndex],
-            )
+          ? fixButton(Message.IndexAdded({ nodeId: node.id }), [t.inspector.addIndex], 'danger')
           : null,
       ),
     )
@@ -580,7 +451,7 @@ const stats = (
   if (panelStats) return panelStats({ game, node, ledger, own, h })
   const util = own.utilization
   return [
-    row(h, t.inspector.inbound, t.inspector.s(rate(own.inbound)), 'plain'),
+    row(h, t.inspector.inbound, t.units.perSecond(rate(own.inbound)), 'plain'),
     row(
       h,
       t.inspector.load,
@@ -592,13 +463,13 @@ const stats = (
       ? row(
           h,
           t.inspector.requeued,
-          t.inspector.s(rate(own.dropped)),
+          t.units.perSecond(rate(own.dropped)),
           own.dropped > 0.05 ? 'warn' : 'plain',
         )
       : row(
           h,
           t.inspector.dropped,
-          t.inspector.s(rate(own.dropped)),
+          t.units.perSecond(rate(own.dropped)),
           own.dropped > 0.05 ? 'danger' : 'plain',
         ),
     ...(own.hitRatio !== null
@@ -620,7 +491,7 @@ const stats = (
           row(
             h,
             t.inspector.evictions,
-            t.inspector.s(rate(own.evictions)),
+            t.units.perSecond(rate(own.evictions)),
             own.evictions > 0 ? 'warn' : 'plain',
           ),
         ]
@@ -638,7 +509,7 @@ const stats = (
           ),
         ]
       : []),
-    row(h, t.inspector.burn, t.inspector.s(money(burnOf(game, node))), 'plain'),
+    row(h, t.inspector.burn, t.units.perSecond(money(burnOf(game, node))), 'plain'),
   ]
 }
 
@@ -1254,7 +1125,7 @@ const connectionGrid = (
           .attr('type', 'button')
           .on('click', () => Message.RevealNode({ nodeId: other.id }))
           .attr('aria-label', t.inspectorShared.openNode(name))
-          .attr('title', `${name} · ${t.inspector.s(rate(rateNow))}`)
+          .attr('title', `${name} · ${t.units.perSecond(rate(rateNow))}`)
           .attr('data-connection', side)
           .class(
             cx(
@@ -1315,7 +1186,7 @@ const connectionGrid = (
                       }),
                 ),
               )
-              .children(t.inspector.s(rate(rateNow))),
+              .children(t.units.perSecond(rate(rateNow))),
           )
       }),
     )
@@ -1337,8 +1208,8 @@ const capacityMeter = (
   const t = copy(h)
   const share = scale > 0 ? Math.min(1, value / scale) : 0
   const valueText = bounded
-    ? `${t.inspector.s(rate(value))} · ${t.inspector.ofS(percent(share), rate(scale))}`
-    : t.inspector.s(rate(value))
+    ? `${t.units.perSecond(rate(value))} · ${t.inspector.ofS(percent(share), rate(scale))}`
+    : t.units.perSecond(rate(value))
   return h.div
     .class(
       css({
@@ -1540,7 +1411,7 @@ const calls = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Content
             picker(
               h,
               `timeout-${link.to}`,
-              LINK_TIMEOUTS.map((seconds) => [seconds, t.inspector.s2(seconds)] as const),
+              LINK_TIMEOUTS.map((seconds) => [seconds, t.units.s(seconds)] as const),
               link.timeout,
               (timeout) => Message.LinkPolicyChosen({ from: node.id, to: link.to, timeout }),
             ),
@@ -1608,13 +1479,7 @@ const calls = (game: Game, node: GameNode, h: H<Message>): ReadonlyArray<Content
   ]
 }
 
-const when = (t: Messages, time: number): string => {
-  const clock = clockOf(time)
-  return t.inspector.dayAt(
-    clock.day,
-    `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}`,
-  )
-}
+const when = (t: Messages, time: number): string => t.inspector.dayAt(clockOf(time).day, hhmm(time))
 
 const difference = (t: Messages, value: number): string =>
   `${value > 0 ? '+' : value < 0 ? '−' : ''}${t.units.perSecond(rate(Math.abs(value)))}`
@@ -1710,7 +1575,6 @@ const trafficBreakdown = (model: Model, node: GameNode, ledger: Ledger, h: H<Mes
     game.nodes.map((entry) => [entry.id, t.catalog.components[entry.type].name] as const),
   )
   const load = sample.utilization >= 0.9 ? 'danger' : sample.utilization >= 0.7 ? 'warn' : 'plain'
-  const earlier = index === -1 ? history.at(-1) : history[index - 1]
   const workResource = has(game, 'profiling') ? workResourceOf(t, sample.workUnit) : null
   const change = loadChange(model, history, sample, index, h)
   const amplified = amplification(model, node, sample, h)
@@ -1783,8 +1647,8 @@ const trafficBreakdown = (model: Model, node: GameNode, ledger: Ledger, h: H<Mes
                 h,
                 t.inspector.earlierSample,
                 ChevronLeft,
-                Message.NodeSampleChosen({ nodeId: node.id, time: earlier?.time ?? null }),
-                earlier !== undefined,
+                Message.NodeSampleChosen({ nodeId: node.id, time: previous?.time ?? null }),
+                previous !== undefined,
               ),
               h.span
                 .class(
@@ -1828,7 +1692,7 @@ const trafficBreakdown = (model: Model, node: GameNode, ledger: Ledger, h: H<Mes
     h.div
       .class(NESTED)
       .children(
-        row(h, t.inspector.inbound, t.inspector.s(rate(sample.inbound)), 'plain'),
+        row(h, t.inspector.inbound, t.units.perSecond(rate(sample.inbound)), 'plain'),
         row(
           h,
           t.inspector.load,
@@ -1842,7 +1706,7 @@ const trafficBreakdown = (model: Model, node: GameNode, ledger: Ledger, h: H<Mes
               row(
                 h,
                 node.type === 'worker' ? t.inspector.requeued : t.inspector.dropped,
-                t.inspector.s(rate(sample.dropped)),
+                t.units.perSecond(rate(sample.dropped)),
                 sample.dropped > 0.05 ? (node.type === 'worker' ? 'warn' : 'danger') : 'plain',
               ),
             ]
@@ -1852,7 +1716,7 @@ const trafficBreakdown = (model: Model, node: GameNode, ledger: Ledger, h: H<Mes
               row(
                 h,
                 t.inspector.refused,
-                t.inspector.s(rate(sample.refused)),
+                t.units.perSecond(rate(sample.refused)),
                 sample.refused > 0.05 ? 'danger' : 'plain',
               ),
             ]
@@ -1863,7 +1727,7 @@ const trafficBreakdown = (model: Model, node: GameNode, ledger: Ledger, h: H<Mes
         ...(sample.queue
           ? [
               row(h, t.inspector.backlog, compact(sample.queue.depth), 'plain'),
-              row(h, t.inspector.sentToWorkers, t.inspector.s(rate(sample.queue.out)), 'plain'),
+              row(h, t.inspector.sentToWorkers, t.units.perSecond(rate(sample.queue.out)), 'plain'),
               row(
                 h,
                 t.inspector.queueWait,
@@ -2409,7 +2273,7 @@ export const inspector = (h: H<Message>, model: Model, ledger: Ledger): View.Con
                             size: 'icon-lg',
                             attributes: {
                               title: t.inspector.restartFreesLeakedMemoryComesBack,
-                              'aria-label': t.inspector.restart,
+                              'aria-label': t.incidents.restart,
                             },
                           },
                           icon(

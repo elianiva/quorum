@@ -2,7 +2,6 @@ export const inspectorGw = {
   routes: 'Routes',
   rateLimit: 'Rate limit',
   off: 'Off',
-  s: (p0: string | number | null) => `${p0}/s`,
   pastRequestsASecondTheyFail: (p0: string | number | null) =>
     `Past ${p0} requests a second, they fail as throttled.`,
   noLimitEveryRequestGoesOn: 'No limit: every request goes on to the services.',

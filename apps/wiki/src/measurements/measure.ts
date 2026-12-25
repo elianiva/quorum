@@ -32,16 +32,7 @@ export type Measurements = Readonly<{
 
 const one = (value: number): string => value.toFixed(1)
 
-const group = (value: number): string => {
-  const digits = String(Math.round(value))
-  let out = ''
-  for (let index = 0; index < digits.length; index += 1) {
-    const fromEnd = digits.length - index
-    out += digits[index] ?? ''
-    if (fromEnd > 1 && (fromEnd - 1) % 3 === 0) out += ','
-  }
-  return out
-}
+const group = (value: number): string => Math.round(value).toLocaleString('en-US')
 
 const span = (
   values: ReadonlyArray<number | null>,

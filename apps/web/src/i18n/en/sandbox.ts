@@ -1,6 +1,5 @@
 export const sandbox = {
   demand: 'Demand',
-  s: (p0: string | number | null) => `${p0}/s`,
   burn: 'Burn',
   errors: 'Errors',
   latency: 'Latency',

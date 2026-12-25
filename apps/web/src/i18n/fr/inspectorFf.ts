@@ -20,7 +20,6 @@ export const inspectorFf: Messages['inspectorFf'] = {
   behindAFlag: 'Derrière un drapeau',
   badDeploy: 'Mauvais déploiement',
   burn: 'Dépenses',
-  s: (p0) => `${p0}/s`,
   aBadDeployFails: (failing, service, features, ceiling) =>
     `Un mauvais déploiement fait échouer ${failing} % des requêtes pour chaque fonctionnalité de son lot, et un drapeau réduit cela à la part d’utilisateurs atteinte. Le dernier déploiement de ${service} a livré ${features} ${isOne('fr', features) ? 'fonctionnalité' : 'fonctionnalités'}, donc son plafond est de ${ceiling} %. Seul le trafic de ce service casse.`,
   upToOfItsTraffic: (share) => `jusqu’à ${share} % de son trafic`,

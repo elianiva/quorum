@@ -13,7 +13,6 @@ export const inspectorMesh: Messages['inspectorMesh'] = {
   platform: 'Plataforma',
   engineers: (p0: string | number | null) => `${p0} ingenieros`,
   burn: 'Gasto',
-  s: (p0: string | number | null) => `${p0}/s`,
   eachSidecarRetries: (insight: string | number, hop: string | number, overhead: string | number) =>
     `Cada sidecar reintenta y corta los enlaces que salen de su nodo, los vigila para conseguir conocimiento (+${insight}%), añade ${hop} a cada salto y se queda con el ${overhead}% de la CPU de la máquina. El gasto de cada miembro paga su sidecar, y cada malla consume horas de desarrollo de Plataforma.`,
 }

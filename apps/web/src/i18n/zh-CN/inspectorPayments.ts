@@ -5,7 +5,6 @@ export const inspectorPayments: Messages['inspectorPayments'] = {
   drawerSize: '收款箱容量',
   spilled: '溢出损失',
   revenue: '收入',
-  s: (p0) => `${p0}/秒`,
   subscriptions: '订阅',
   burn: '支出',
   salaries: '薪资',

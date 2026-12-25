@@ -18,7 +18,6 @@ export const inspectorWs: Messages['inspectorWs'] = {
     'Une seule boîte prend toutes les connexions : les paliers plus grands ajoutent du coût et pas de place.',
   connections: 'Connexions',
   messages: 'Messages',
-  s: (p0) => `${p0}/s`,
   latency: 'Latence',
   dropped: 'Rejetées',
   burn: 'Dépenses',

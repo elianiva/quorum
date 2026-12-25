@@ -8,7 +8,7 @@ import {
 } from '@quorum/simulation/challenges'
 import { Replay, ReplayAction } from '@quorum/simulation/replay'
 import { Game } from '@quorum/simulation/state'
-import { planState } from './machine.ts'
+import { planState } from '@quorum/simulation/machine'
 
 export const ChallengeRun = Schema.TaggedUnion({
   Building: {

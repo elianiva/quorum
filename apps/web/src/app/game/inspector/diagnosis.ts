@@ -5,7 +5,7 @@ import { REQUEST_KINDS, type Kind } from '@quorum/simulation/catalog'
 import type { Ledger } from '@quorum/simulation/ledger'
 import { has } from '@quorum/simulation/lookups'
 import type { GameNode } from '@quorum/simulation/state'
-import { rate } from '@quorum/ui/game/format'
+import { rate, percent } from '@quorum/ui/game/format'
 import { FIGURE, NESTED } from '@quorum/ui/game/bits'
 import { icon } from '../../ui/icon.ts'
 import { formats } from '@/i18n/format.ts'
@@ -14,7 +14,7 @@ import { Message } from '@/game/message.ts'
 import type { Model } from '@/game/model.ts'
 import { hourBefore, loadChangeOf, type NodeSample } from '@/game/node-metrics.ts'
 import { WIKI_URL } from '@/platform/analytics.ts'
-import { type Content, caption, percent, row } from './shared.ts'
+import { type Content, caption, row } from './shared.ts'
 
 const GUIDE = `${WIKI_URL}/guides/find-the-bottleneck`
 

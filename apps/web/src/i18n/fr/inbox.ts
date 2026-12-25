@@ -30,7 +30,6 @@ export const inbox: Messages['inbox'] = {
   spam: 'Indésirables',
   trash: 'Corbeille',
   esc: 'Échap',
-  closeEsc: 'Fermer (Échap)',
   labels: 'Libellés',
   all: 'Tout',
   mail: 'Courrier',

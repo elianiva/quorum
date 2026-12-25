@@ -9,7 +9,6 @@ export const inspectorVec: Messages['inspectorVec'] = {
     `把回答提示的节点连接到它，每个提示都要为所引用的文档付出一次最近邻查找。这些回答多赚 ${p0}%，而 Python 技术栈只有在路径上有索引时，才能保留它的 ML 生态加成。`,
   nothingAnswersPromptsThroughItYet: '目前还没有节点通过它回答提示。请把应用服务器连接到它。',
   lookups: '查询',
-  s: (p0) => `${p0}/秒`,
   load: '负载',
   ofS: (p0, p1) => `${p0} / ${p1}/秒`,
   idle: '空闲',

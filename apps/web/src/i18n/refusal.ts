@@ -1,24 +1,9 @@
 import { Refusal } from '@quorum/simulation/actions'
-import { copyIn, type Messages } from './messages.ts'
-
-type Name = (t: Messages) => string
+import { catalogNames, copyIn, type Messages } from './messages.ts'
 
 const names = (() => {
-  const index = new Map<string, Name>()
+  const index = catalogNames()
   const english = copyIn('en')
-  const catalog = english.catalog as unknown as Readonly<
-    Record<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>
-  >
-  for (const [table, entries] of Object.entries(catalog))
-    for (const [id, fields] of Object.entries(entries))
-      for (const field of ['name', 'label'])
-        if (typeof fields?.[field] === 'string' && !index.has(fields[field] as string))
-          index.set(fields[field] as string, (t) => {
-            const entry = (
-              t.catalog as unknown as Record<string, Record<string, Record<string, string>>>
-            )[table]?.[id]
-            return entry?.[field] ?? (fields[field] as string)
-          })
   for (const [key, text] of Object.entries(english.toasts.whats))
     if (!index.has(text))
       index.set(

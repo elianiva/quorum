@@ -7,10 +7,8 @@ export const inspectorCi: Messages['inspectorCi'] = {
   deploysADayAtThisBuild: (p0) => `このビルドと戦略なら1日${p0}回デプロイします。`,
   deploys: 'デプロイ',
   deployTime: 'デプロイ時間',
-  min: (p0) => `${p0}分`,
   blastRadius: 'ブラストラディウス',
   upTo: (p0) => `最大${p0}`,
   burn: '支出',
-  s: (p0) => `${p0}/s`,
   perDay: (count) => `${count}/日`,
 }

@@ -10,12 +10,12 @@ import {
   headingsFor,
   hubCard,
   link,
-  page,
   paragraph,
   section,
   titleOf,
   type Lang,
 } from './shared.ts'
+import { pageOf } from './components-page.ts'
 
 export type GroupName = keyof Lang['t']['groups']
 
@@ -34,15 +34,6 @@ const PATTERN_GROUPS: ReadonlyArray<GroupName> = [
   'When it broke',
   'Outside the game',
 ]
-
-/**
- * `page` fills in the defaults a generated page shares, but its fields are
- * typed for one message type. The pages here carry their own.
- */
-const pageOf = <Msg>(
-  l: Lang,
-  fields: Partial<Page<Msg>> & Pick<Page<Msg>, 'kind' | 'path' | 'title' | 'summary'>,
-): Page<Msg> => page(l, fields as never) as Page<Msg>
 
 const stepMark = <Msg>(step: number, h: H<Msg>): View.Content<Msg> =>
   h.span

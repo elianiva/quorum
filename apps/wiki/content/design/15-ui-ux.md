@@ -313,10 +313,30 @@ of traffic and KLOC beside it, and while the form breaks a rule it is disabled a
 target that no App Server runs is refused, because its kinds would have nowhere to go. Each picked
 kind arrives on the backlog as its own split item; a kind moves when its item ships.
 
-Above the Features tiles, a **Build in** select appears once the Company has two Services. It sets
-which Service the next queued Feature is built in, and each tile's Dev Hours follow that Service's
+### The Features list
+
+The list groups Features by **area**: Growth, Content, Messaging, Mobile, Billing, Accounts and
+trust, Platform, and Data and AI. Each area shows its count of live Features out of its total, then
+a card for each Feature the Team can build. A fold counts the locked Features and opens to one line
+each, with what the Feature waits on. A row of tabs above the list narrows it to one area. A Product
+lever sits in the area of the Feature that brought its kind, and an area with nothing left to build
+leaves the list.
+
+Above the Features list, a **Build in** select appears once the Company has two Services. It sets
+which Service the next queued Feature is built in, and each card's Dev Hours follow that Service's
 Stack. The Dashboard's Service drop-down narrows the per-kind panels to that Service's kinds
 ([Observability](/design/12-observability#the-dashboard)).
+
+### The Engineering list
+
+The list has three groups. **Needed now** holds the tasks that end the running incident.
+**Recurring** holds the tasks whose problem comes back: indexes, memory leaks, tech debt, cluster
+versions, runbooks, Link policies, and load tests. Each keeps its row for the whole game, with a meter
+of the problem it repairs, so the player reads the state of the system in one place. The meter turns
+orange when the task needs doing, and a check replaces the key when there is nothing to repair.
+**One-time** holds the fixes that last, with the count done out of the total.
+
+### Morale and DORA metrics
 
 Each Team card carries a **Morale** row. It shows that team's morale and the mood of its engineers.
 The morale line reads `Steady` or `Layoff · 10% slower for 6 d`; a team that has just held an

@@ -8,6 +8,7 @@ import * as MenuControl from './menu.ts'
 import {
   DOCK_GROUPS,
   EXIT_IDS,
+  FeatureArea,
   REQUEST_KINDS,
   RESEARCH_TRACKS,
   type DockGroup,
@@ -249,6 +250,8 @@ export const Team = Schema.Struct({
   drag: Drag.DragModel,
   service: ServiceDraft,
   rename: Schema.NullOr(RenameDraft),
+  /* The one area the Features list shows. Without one, it shows every area. */
+  area: Schema.NullOr(FeatureArea),
 })
 export type Team = typeof Team.Type
 

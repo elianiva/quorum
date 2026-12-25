@@ -456,6 +456,12 @@ const callerOf = (game: Game, link: Game['links'][number]): boolean =>
 const policed = (link: Game['links'][number]): boolean =>
   link.timeout <= TASK_LINK_TIMEOUT_SECONDS && link.retries === 'backoff'
 
+/** The Links out of an App Server or Worker, and how many of them have no timeout and retry policy. */
+export const linkPolicyOf = (game: Game): Readonly<{ open: number; total: number }> => {
+  const links = game.links.filter((link) => callerOf(game, link))
+  return { open: links.filter((link) => !policed(link)).length, total: links.length }
+}
+
 export const taskRefusal = (game: Game, id: TaskId): Refusal | null => {
   const def = TASKS[id]
   if (game.sandbox) return Refusal.NotAllowed({ reason: SANDBOX })
@@ -479,10 +485,7 @@ export const taskRefusal = (game: Game, id: TaskId): Refusal | null => {
     return Refusal.NotAllowed({ reason: 'Choose the incident a runbook covers.' })
   if (id === 'off-loop' && !game.nodes.some((node) => node.type === 'server' && onLoop(node)))
     return Refusal.NotAllowed({ reason: 'No App Server runs Node.js or Python on an event loop.' })
-  if (
-    id === 'timeouts-retries' &&
-    !game.links.some((link) => callerOf(game, link) && !policed(link))
-  )
+  if (id === 'timeouts-retries' && linkPolicyOf(game).open === 0)
     return Refusal.NotAllowed({ reason: 'Every Link out of a server already has a policy.' })
   if (id === 'load-test' && game.time < game.loadTestUntil)
     return Refusal.NotAllowed({ reason: 'A load test is already running.' })

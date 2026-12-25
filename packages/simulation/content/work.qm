@@ -1,5 +1,7 @@
 (id FixId fixes)
 
+(id FeatureArea feature-areas)
+
 (constants feature
   (defaults
     :satisfies (partial FeatureDef)
@@ -74,6 +76,11 @@
    "health-check" "lazy-images" "select-columns" "cache-search" "resize-uploads" "adaptive-bitrate"
    "limit-reports" "trim-feed"])
 
+; The part of the product a Feature belongs to, in the order the Team panel shows them.
+(def feature-areas
+  :type const
+  ["growth" "content" "messaging" "mobile" "billing" "trust" "platform" "data"])
+
 (records features
   :key      id
   :ids      feature-ids
@@ -82,6 +89,7 @@
   :type     (record FeatureId FeatureDef)
   (landing-page
     :name   "Landing page"
+    :area   "growth"
     :era    (era garage)
     :dh     16
     :market 1.5
@@ -89,6 +97,7 @@
     :effect "Market +50%, page views +10%")
   (signup-flow
     :name    "Signup flow"
+    :area    "growth"
     :era     (era garage)
     :dh      32
     :growth  1.15
@@ -97,6 +106,7 @@
     :effect  "Market +30%, growth +15%, writes arrive early")
   (pagination
     :name    "Pagination"
+    :area    "content"
     :era     (era garage)
     :dh      4
     :payload (:read 0.5)
@@ -105,6 +115,7 @@
     :hidden  "Adds a query shape with no index")
   (password-login
     :name     "Password login"
+    :area     "trust"
     :era      (era pre-seed)
     :dh       40
     :requires ["signup-flow"]
@@ -113,6 +124,7 @@
     :effect   "Market +20%. Logins arrive: 80 ms of CPU each")
   (password-reset
     :name     "Password reset"
+    :area     "trust"
     :era      (era pre-seed)
     :dh       8
     :requires ["password-login"]
@@ -120,6 +132,7 @@
     :effect   "Churn −3%")
   (paid-plans
     :name         "Paid plans"
+    :area         "billing"
     :era          (era pre-seed)
     :dh           48
     :requires     ["password-login"]
@@ -129,6 +142,7 @@
     :effect       "Market +10%. Writes earn 15% more, plus subscriptions")
   (plan-limits
     :name     "Plan limits and upgrades"
+    :area     "billing"
     :era      (era pre-seed)
     :dh       32
     :requires ["paid-plans"]
@@ -136,6 +150,7 @@
     :effect   "Writes earn 13% more: users upgrade when they reach a limit")
   (invite-teammates
     :name     "Invite teammates"
+    :area     "growth"
     :era      (era pre-seed)
     :dh       16
     :requires ["signup-flow"]
@@ -145,6 +160,7 @@
     :effect   "Market +15%, growth +8%, writes +5%")
   (email-digests
     :name     "Email digests"
+    :area     "messaging"
     :era      (era pre-seed)
     :dh       40
     :requires ["signup-flow"]
@@ -155,6 +171,7 @@
     :hidden   "The send is a burst of jobs")
   (search-filters
     :name    "Search filters"
+    :area    "content"
     :era     (era seed)
     :dh      40
     :value   (:search 1.25)
@@ -163,6 +180,7 @@
     :hidden  "Each search query costs 40% more")
   (saved-searches
     :name     "Saved searches"
+    :area     "content"
     :era      (era seed)
     :dh       16
     :requires ["search-filters"]
@@ -170,6 +188,7 @@
     :effect   "Searches earn 10% more")
   (profile-photos
     :name     "Profile photos"
+    :area     "content"
     :era      (era seed)
     :dh       40
     :requires ["password-login"]
@@ -178,6 +197,7 @@
     :effect   "Growth +10%, uploads arrive: 120 ms of CPU each")
   (two-factor
     :name     "Two-factor login"
+    :area     "trust"
     :era      (era seed)
     :dh       24
     :requires ["password-login"]
@@ -186,6 +206,7 @@
     :effect   "Market +3%, logins +10%")
   (public-api
     :name     "Public API"
+    :area     "platform"
     :era      (era seed)
     :dh       64
     :requires ["password-login"]
@@ -195,6 +216,7 @@
     :hidden   "Bots +25%")
   (api-docs
     :name     "API docs"
+    :area     "platform"
     :era      (era seed)
     :dh       32
     :requires ["public-api"]
@@ -202,6 +224,7 @@
     :effect   "Market +7%: developers find their way in")
   (api-sdks
     :name     "Client SDKs"
+    :area     "platform"
     :era      (era seed)
     :dh       64
     :requires ["api-docs"]
@@ -211,6 +234,7 @@
     :hidden   "Bots +20%")
   (infinite-scroll
     :name     "Infinite scroll"
+    :area     "content"
     :era      (era seed)
     :dh       24
     :requires ["pagination"]
@@ -219,6 +243,7 @@
     :effect   "API reads earn 10% more, and users send 40% more")
   (video
     :name     "Video"
+    :area     "content"
     :era      (era series-a)
     :dh       200
     :requires ["profile-photos"]
@@ -227,6 +252,7 @@
     :effect   "Market +20%, video arrives: 5 MB each")
   (video-captions
     :name     "Video captions"
+    :area     "content"
     :era      (era series-a)
     :dh       120
     :requires ["video"]
@@ -235,6 +261,7 @@
     :effect   "Market +8%, video +40%")
   (video-embeds
     :name     "Video embeds and sharing"
+    :area     "content"
     :era      (era series-a)
     :dh       160
     :requires ["video-captions"]
@@ -243,6 +270,7 @@
     :effect   "Market +8%, video +43%")
   (chat
     :name     "Chat"
+    :area     "messaging"
     :era      (era series-a)
     :dh       200
     :requires ["password-login"]
@@ -252,6 +280,7 @@
     :effect   "Churn −10%, realtime messages hold connections open")
   (chat-groups
     :name     "Group chats"
+    :area     "messaging"
     :era      (era series-a)
     :dh       160
     :requires ["chat"]
@@ -260,6 +289,7 @@
     :effect   "Churn −6%, realtime +60%")
   (chat-history
     :name     "Chat history and search"
+    :area     "messaging"
     :era      (era series-a)
     :dh       120
     :requires ["chat-groups"]
@@ -268,6 +298,7 @@
     :effect   "Churn −5%, realtime +67%")
   (checkout
     :name     "Checkout"
+    :area     "billing"
     :era      (era series-a)
     :dh       192
     :requires ["paid-plans"]
@@ -276,6 +307,7 @@
     :effect   "Checkouts arrive: $25 each, through the Payment Provider")
   (saved-cards
     :name     "Saved cards"
+    :area     "billing"
     :era      (era series-a)
     :dh       128
     :requires ["checkout"]
@@ -283,6 +315,7 @@
     :effect   "Checkouts +100%: one-click buys")
   (annual-plans
     :name     "Annual plans"
+    :area     "billing"
     :era      (era series-a)
     :dh       16
     :requires ["paid-plans"]
@@ -291,6 +324,7 @@
     :effect   "Churn −3%, writes earn 5% more")
   (notifications-center
     :name     "Notifications center"
+    :area     "messaging"
     :era      (era series-a)
     :dh       80
     :requires ["chat"]
@@ -299,6 +333,7 @@
     :effect   "Growth +10%, realtime +20%")
   (mobile-app
     :name     "Mobile app"
+    :area     "mobile"
     :era      (era series-a)
     :dh       240
     :requires ["public-api"]
@@ -307,6 +342,7 @@
     :effect   "Market +15%, API reads +12%: users can read on the go")
   (mobile-posting
     :name     "Mobile posting"
+    :area     "mobile"
     :era      (era series-a)
     :dh       160
     :requires ["mobile-app"]
@@ -315,6 +351,7 @@
     :effect   "Market +13%, API reads +10%")
   (mobile-second-platform
     :name     "Second mobile platform"
+    :area     "mobile"
     :era      (era series-a)
     :dh       400
     :requires ["mobile-posting"]
@@ -323,6 +360,7 @@
     :effect   "Market +15%, API reads +15%")
   (mobile-deep-links
     :name     "Deep links and widgets"
+    :area     "mobile"
     :era      (era series-a)
     :dh       160
     :requires ["mobile-second-platform"]
@@ -331,6 +369,7 @@
     :effect   "Market +7%, API reads +6%")
   (data-export
     :name    "Data export"
+    :area    "data"
     :era     (era series-b)
     :dh      80
     :value   (:write 1.2)
@@ -338,6 +377,7 @@
     :effect  "Writes earn 20% more. Exports arrive: 400 ms of CPU and 50 reads each")
   (dashboards
     :name    "Dashboards"
+    :area    "data"
     :era     (era series-b)
     :dh      200
     :unlocks (:kind "report" :share 0.01 :gated true)
@@ -345,6 +385,7 @@
     :effect  "Reports arrive: a table scan each")
   (report-charts
     :name     "Report charts"
+    :area     "data"
     :era      (era series-b)
     :dh       160
     :requires ["dashboards"]
@@ -353,6 +394,7 @@
     :effect   "Market +5%, reports +70%")
   (scheduled-reports
     :name     "Scheduled reports"
+    :area     "data"
     :era      (era series-b)
     :dh       120
     :requires ["report-charts"]
@@ -361,6 +403,7 @@
     :effect   "Market +5%, reports +76%")
   (ai-assistant
     :name     "AI assistant"
+    :area     "data"
     :era      (era series-b)
     :dh       240
     :research "hosted-models"
@@ -368,6 +411,7 @@
     :effect   "AI prompts arrive: $24 each, served by a GPU Node or the LLM API")
   (ai-context
     :name     "Assistant on your data"
+    :area     "data"
     :era      (era series-b)
     :dh       240
     :requires ["ai-assistant"]
@@ -375,6 +419,7 @@
     :effect   "AI prompts +100%: the assistant answers about the user’s own data")
   (recommendations
     :name     "Recommendations"
+    :area     "data"
     :era      (era series-b)
     :dh       160
     :requires ["video" "data-export"]
@@ -384,6 +429,7 @@
     :hidden   "Exports +10%: the model trains in batch")
   (personalized-home
     :name     "Personalized home"
+    :area     "data"
     :era      (era series-b)
     :dh       160
     :requires ["recommendations"]
@@ -392,6 +438,7 @@
     :hidden   "Exports +10%: the model trains in batch")
   (model-retraining
     :name     "Daily model retraining"
+    :area     "data"
     :era      (era series-b)
     :dh       160
     :requires ["personalized-home"]
@@ -400,6 +447,7 @@
     :hidden   "Exports +7.5%: retraining runs every day")
   (audit-log
     :name     "Audit log"
+    :area     "trust"
     :era      (era series-b)
     :dh       120
     :requires ["password-login"]
@@ -409,6 +457,7 @@
     :hidden   "Each write query costs 20% more")
   (activity-feed
     :name     "Activity feed"
+    :area     "content"
     :era      (era series-c)
     :dh       200
     :research "hybrid-fanout"
@@ -417,6 +466,7 @@
     :effect   "Market +25%. Feeds arrive: 20 reads each, or one timeline with fan-out on write")
   (feed-ranking
     :name     "Feed ranking"
+    :area     "content"
     :era      (era series-c)
     :dh       160
     :requires ["activity-feed"]
@@ -425,6 +475,7 @@
     :effect   "Market +10%, feeds +60%")
   (feed-grouping
     :name     "Feed grouping"
+    :area     "content"
     :era      (era series-c)
     :dh       120
     :requires ["feed-ranking"]
@@ -433,6 +484,7 @@
     :effect   "Market +9%, feeds +67%")
   (webhooks
     :name     "Webhooks"
+    :area     "platform"
     :era      (era series-c)
     :dh       120
     :requires ["public-api"]
@@ -441,6 +493,7 @@
     :effect   "Market +20%. Webhooks arrive: 800 ms calls to customer servers")
   (push-notifications
     :name     "Push notifications"
+    :area     "messaging"
     :era      (era series-c)
     :dh       80
     :requires ["mobile-app" "notifications-center"]
@@ -452,12 +505,14 @@
     :hidden   "Churn +5%: users tire of them")
   (localization
     :name   "Localization"
+    :area   "growth"
     :era    (era series-c)
     :dh     160
     :market 1.07
     :effect "Market +7%: every string can be translated")
   (localization-languages
     :name     "First five languages"
+    :area     "growth"
     :era      (era series-c)
     :dh       200
     :requires ["localization"]
@@ -465,6 +520,7 @@
     :effect   "Market +10% outside North America")
   (locale-formats
     :name     "Local dates and currencies"
+    :area     "growth"
     :era      (era series-c)
     :dh       120
     :requires ["localization-languages"]
@@ -472,6 +528,7 @@
     :effect   "Market +5% outside North America")
   (offline-mode
     :name     "Offline mode"
+    :area     "mobile"
     :era      (era series-c)
     :dh       200
     :requires ["mobile-app"]
@@ -479,6 +536,7 @@
     :effect   "Churn −5%: the app opens without a connection")
   (offline-sync
     :name     "Offline edits and sync"
+    :area     "mobile"
     :era      (era series-c)
     :dh       280
     :requires ["offline-mode"]
@@ -488,6 +546,7 @@
     :hidden   "Writes +10%: devices sync in bursts on reconnect")
   (single-sign-on
     :name     "Single sign-on"
+    :area     "trust"
     :era      (era pre-ipo)
     :dh       120
     :requires ["password-login"]
@@ -495,6 +554,7 @@
     :effect   "Market +5%: enterprises sign in with SAML")
   (scim
     :name     "SCIM provisioning"
+    :area     "trust"
     :era      (era pre-ipo)
     :dh       120
     :requires ["single-sign-on"]
@@ -502,29 +562,34 @@
     :effect   "Market +5%: enterprise IT adds and removes users")
   (residency-data-map
     :name   "Data map"
+    :area   "trust"
     :era    (era pre-ipo)
     :dh     240
     :effect "Step 1 of data residency: every record knows where it lives")
   (residency-eu-storage
     :name     "EU storage"
+    :area     "trust"
     :era      (era pre-ipo)
     :dh       480
     :requires ["residency-data-map"]
     :effect   "Step 2 of data residency: EU records can be stored in an EU region")
   (data-residency
     :name     "Data residency"
+    :area     "trust"
     :era      (era pre-ipo)
     :dh       720
     :requires ["residency-eu-storage"]
     :effect   "Required for the EU market: EU data stays in an EU region")
   (status-page
     :name   "Status page"
+    :area   "trust"
     :era    (era pre-ipo)
     :dh     16
     :churn  0.9
     :effect "Churn −10%: users see you are on it")
   (usage-pricing
     :name     "Usage-based pricing"
+    :area     "billing"
     :era      (era public)
     :dh       200
     :requires ["paid-plans"]
@@ -532,6 +597,7 @@
     :effect   "Exports, writes, prompts and webhooks earn 5% more")
   (usage-invoices
     :name     "Usage invoices"
+    :area     "billing"
     :era      (era public)
     :dh       160
     :requires ["usage-pricing"]
@@ -539,6 +605,7 @@
     :effect   "Exports, writes, prompts and webhooks earn 5% more")
   (usage-alerts
     :name     "Usage alerts and caps"
+    :area     "billing"
     :era      (era public)
     :dh       120
     :requires ["usage-invoices"]

@@ -10,17 +10,21 @@ import {
   ArrowUp,
   Bot,
   Bug,
+  ChartColumn,
   Check,
   ChevronRight,
+  Code,
   Container,
+  CreditCard,
   Database,
   Crown,
   Gem,
   GraduationCap,
   Hourglass,
   Lock,
+  MessageCircle,
   Minus,
-  Package,
+  Newspaper,
   Pencil,
   Play,
   Plus,
@@ -29,13 +33,14 @@ import {
   Scissors,
   Scale,
   Shield,
+  ShieldCheck,
   Siren,
-  SlidersHorizontal,
+  Smartphone,
   FlaskConical,
   Trash2,
+  TrendingUp,
   UserMinus,
   X,
-  Wrench,
   Zap,
   type IconNode,
 } from 'lucide'
@@ -43,6 +48,7 @@ import {
   CONTENT_MOOD,
   REQUEST_KINDS,
   FEATURES,
+  FEATURE_AREAS,
   FEATURE_IDS,
   FRAMEWORKS,
   FRAMEWORK_IDS,
@@ -51,6 +57,10 @@ import {
   LAYOFF_MORALE,
   LEVER_KINDS,
   LEVER_OWNER,
+  FIXES,
+  SUPPORTED_QUARTERS,
+  LOAD_TEST_DAYS,
+  QUARTER_DAYS,
   leverDh,
   leverGrowthTotal,
   POLICY_IDS,
@@ -60,6 +70,7 @@ import {
   SERVICE_SETUP_DH,
   TASKS,
   TASK_IDS,
+  type FeatureArea,
   type FeatureId,
   type FrameworkId,
   type LeverKind,
@@ -102,6 +113,7 @@ import {
   policyNow,
   rampSeconds,
   pipelineOf,
+  quarterSeconds,
   salaryOf,
   serviceBurnOf,
   serviceOf,
@@ -152,6 +164,7 @@ import {
   AUTO_REFACTOR,
   featureHoursOf,
   featureRefusal,
+  linkPolicyOf,
   MAX_TEAMS,
   removeRefusal,
   runbookKinds,
@@ -4800,127 +4813,33 @@ const NOTE = css({ fontSize: 'type.11-5', lineHeight: 'snug', color: 'mutedForeg
 const NOTE_WARN = css({ fontSize: 'type.11-5', lineHeight: 'snug', color: 'warn' })
 const SUBHEAD = css({
   margin: '0',
-  paddingTop: '3',
-  paddingBottom: '1',
+  paddingInline: '1',
+  'ul + &': { paddingTop: '3' },
   fontSize: 'type.11',
   color: 'mutedForeground',
 })
 
-/* One line of an item list: a sunken socket holding the item's icon, its name and notes, its cost,
-   and the key. The row itself is not a control; only the key takes a press. */
-const shelfRow = (
-  key: string,
-  glyph: IconNode,
-  fill: string,
-  code: string,
-  name: string,
-  notes: ReadonlyArray<Child>,
-  cost: Child,
-  action: Child,
-  h: H<Message>,
-  tone: 'plain' | 'queued' | 'needed' = 'plain',
-): Content =>
-  h.li
-    .key(key)
+const itemTitle = (name: string, code: string, h: H<Message>): Content =>
+  h.div
     .class(
-      cx(
-        css({
-          display: 'grid',
-          gridTemplateColumns: 'auto minmax(0, 1fr) auto 7.5rem',
-          alignItems: 'center',
-          columnGap: '3',
-          paddingBlock: '2.5',
-          paddingInline: '3',
-          cursor: 'default',
-          '&:not(:first-child)': { boxShadow: 'inset 0 1px 0 {colors.hairlineSoft}' },
-          _narrow: { gridTemplateColumns: 'auto minmax(0, 1fr) auto', rowGap: '2' },
-        }),
-        tone === 'queued' && css({ backgroundColor: 'primaryFaint' }),
-      ),
+      css({
+        display: 'flex',
+        minWidth: '0',
+        flexWrap: 'wrap',
+        alignItems: 'baseline',
+        columnGap: '1.5',
+      }),
     )
     .children(
       h.span
-        .attr('aria-hidden', 'true')
+        .class(css({ minWidth: '0', fontSize: 'type.13', fontWeight: 'medium' }))
+        .children(name),
+      h.span
         .class(
-          cx(
-            css({
-              position: 'relative',
-              display: 'grid',
-              placeItems: 'center',
-              width: '9',
-              height: '9',
-              alignSelf: 'start',
-              borderRadius: 'md',
-              backgroundColor: 'well',
-              boxShadow: 'well',
-              color: 'mutedForeground',
-            }),
-            tone === 'needed' &&
-              css({ color: 'warn', boxShadow: '{shadows.well}, 0 0 0 1.5px {colors.warn}' }),
-          ),
+          cx(FIGURE, css({ flexShrink: '0', fontSize: 'type.10-5', color: 'mutedForeground' })),
         )
-        .children(
-          icon(h, glyph, css({ width: '4', height: '4' })),
-          h.span.class(
-            cx(
-              fill,
-              css({
-                position: 'absolute',
-                right: '1',
-                bottom: '1',
-                width: '1.5',
-                height: '1.5',
-                borderRadius: 'full',
-              }),
-            ),
-          ),
-        ),
-      h.div
-        .class(css({ display: 'flex', minWidth: '0', flexDirection: 'column', gap: '0.5' }))
-        .children(
-          h.div
-            .class(css({ display: 'flex', minWidth: '0', alignItems: 'baseline', gap: '1.5' }))
-            .children(
-              h.span
-                .class(
-                  css({
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                    fontSize: 'type.13',
-                    fontWeight: 'medium',
-                  }),
-                )
-                .children(name),
-              h.span
-                .class(
-                  cx(
-                    FIGURE,
-                    css({ flexShrink: '0', fontSize: 'type.10-5', color: 'mutedForeground' }),
-                  ),
-                )
-                .children(code),
-            ),
-          ...notes,
-        ),
-      cost,
-      h.div.class(css({ display: 'flex', _narrow: { gridColumn: '2 / -1' } })).children(action),
+        .children(code),
     )
-
-/* The shelf: one raised panel that holds a list of items, lit along its top edge. */
-const SHELF = cx(
-  'round-ends',
-  css({
-    display: 'flex',
-    flexDirection: 'column',
-    margin: '0',
-    padding: '0',
-    listStyle: 'none',
-    borderRadius: 'xl',
-    layerStyle: 'raised',
-    boxShadow: 'raised',
-  }),
-)
 
 /* A kind's dot: which column of the Board an item belongs to. */
 const kindDot = (fill: string, h: H<Message>): Content =>
@@ -5099,7 +5018,6 @@ const belt = (t: Messages, game: Game, plan: Plan, h: H<Message>): Content => {
         flexDirection: 'column',
         gap: '1',
         padding: '1.5',
-        paddingBottom: '1',
         borderRadius: 'xl',
         backgroundColor: 'well',
         boxShadow: '{shadows.well}, 0 1px 0 {colors.raisedTop}',
@@ -5110,8 +5028,7 @@ const belt = (t: Messages, game: Game, plan: Plan, h: H<Message>): Content => {
         .class(
           css({
             position: 'relative',
-            height: '9',
-            overflow: 'hidden',
+            height: '8',
             borderRadius: 'lg',
             backgroundImage:
               'repeating-linear-gradient(90deg, transparent 0 13px, {colors.hairlineSoft} 13px 14px)',
@@ -5133,7 +5050,7 @@ const belt = (t: Messages, game: Game, plan: Plan, h: H<Message>): Content => {
               .class(
                 css({
                   position: 'absolute',
-                  insetBlock: '1',
+                  insetBlock: '0',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '1.5',
@@ -5193,35 +5110,139 @@ const belt = (t: Messages, game: Game, plan: Plan, h: H<Message>): Content => {
             )
             .children(icon(h, Rocket, css({ width: '3.5', height: '3.5' }))),
         ),
-      h.div
-        .class(
-          cx(
-            FIGURE,
-            css({
-              position: 'relative',
-              height: '4',
-              fontSize: 'type.10',
-              color: 'mutedForeground',
-            }),
-          ),
-        )
-        .children(
-          ...ticks.map((m) =>
-            h.span
-              .key(`tick-${m}`)
-              .style({ left: `${(m / minutes) * 100}%` })
-              .class(
+      ticks.length === 0
+        ? undefined
+        : h.div
+            .class(
+              cx(
+                FIGURE,
                 css({
-                  position: 'absolute',
-                  whiteSpace: 'nowrap',
-                  transform: m === 0 ? 'none' : 'translateX(-50%)',
+                  position: 'relative',
+                  height: '4',
+                  fontSize: 'type.10',
+                  color: 'mutedForeground',
                 }),
-              )
-              .children(m === 0 ? t.team.now : wait(t, m * 60)),
-          ),
-        ),
+              ),
+            )
+            .children(
+              ...ticks.map((m) =>
+                h.span
+                  .key(`tick-${m}`)
+                  .style({ left: `${(m / minutes) * 100}%` })
+                  .class(
+                    css({
+                      position: 'absolute',
+                      whiteSpace: 'nowrap',
+                      transform: m === 0 ? 'none' : 'translateX(-50%)',
+                    }),
+                  )
+                  .children(m === 0 ? t.team.now : wait(t, m * 60)),
+              ),
+            ),
     )
 }
+
+const AREA_ICONS: Record<FeatureArea, IconNode> = {
+  growth: TrendingUp,
+  content: Newspaper,
+  messaging: MessageCircle,
+  mobile: Smartphone,
+  billing: CreditCard,
+  trust: ShieldCheck,
+  platform: Code,
+  data: ChartColumn,
+}
+
+/* Two cards side by side where the window has the room. */
+const FEATURE_GRID = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 21rem), 1fr))',
+  gap: '2',
+  margin: '0',
+  padding: '0',
+  listStyle: 'none',
+})
+
+const areaTab = (area: FeatureArea | null, on: boolean, h: H<Message>): Content => {
+  const t = copy(h)
+  return h.button
+    .key(`area-${area ?? 'all'}`)
+    .attr('type', 'button')
+    .attr('data-area', area ?? 'all')
+    .attr('aria-pressed', on ? 'true' : 'false')
+    .on('click', () => Message.TeamChanged({ message: TeamMessage.AreaPicked({ area }) }))
+    .class(
+      cx(
+        css({
+          display: 'flex',
+          height: '7',
+          alignItems: 'center',
+          gap: '1.5',
+          borderRadius: 'md',
+          paddingInline: '2.5',
+          fontSize: 'type.12',
+          color: 'mutedForeground',
+          cursor: 'pointer',
+          _hover: { backgroundColor: 'well', color: 'foreground' },
+          '&[aria-pressed="true"]': {
+            backgroundColor: 'well',
+            boxShadow: 'well',
+            fontWeight: 'medium',
+            color: 'foreground',
+          },
+        }),
+        'press',
+      ),
+    )
+    .children(
+      area === null
+        ? undefined
+        : icon(h, AREA_ICONS[area], css({ width: '3.5', height: '3.5', flexShrink: '0' })),
+      area === null ? t.team.allAreas : t.team.areas[area],
+    )
+}
+
+/* One item of the Features or Engineering list: what it does on the left, its cost over its key on the right. */
+const featureCard = (
+  key: string,
+  code: string,
+  name: string,
+  notes: ReadonlyArray<Child>,
+  cost: Child,
+  action: Child,
+  queued: boolean,
+  h: H<Message>,
+): Content =>
+  h.li
+    .key(key)
+    .class(
+      cx(
+        css({
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1fr) 7.5rem',
+          columnGap: '3',
+          padding: '3',
+          borderRadius: 'xl',
+          boxShadow: 'raised',
+        }),
+        queued ? css({ backgroundColor: 'nested' }) : css({ layerStyle: 'raised' }),
+      ),
+    )
+    .children(
+      h.div
+        .class(css({ display: 'flex', minWidth: '0', flexDirection: 'column', gap: '1' }))
+        .children(itemTitle(name, code, h), ...notes),
+      h.div
+        .class(
+          css({
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: '2',
+          }),
+        )
+        .children(cost, h.div.class(css({ display: 'flex' })).children(action)),
+    )
 
 type Wait = 'feature' | 'research' | 'board' | 'era'
 
@@ -5259,10 +5280,8 @@ const featureShelf = (model: Model, plan: Plan, h: H<Message>): ReadonlyArray<Ch
     const next = queued?.step ?? (game.levers[kind] ?? 0) + 1
     const name = t.catalog.pools[kind].label
     const share = mixOf({ ...game, levers: { ...game.levers, [kind]: next } })[kind] ?? 0
-    return shelfRow(
+    return featureCard(
       `lever-${kind}`,
-      SlidersHorizontal,
-      kindOf(t).lever.fill,
       codeOf('lever', kind),
       t.levers.item(name, next),
       [
@@ -5284,17 +5303,28 @@ const featureShelf = (model: Model, plan: Plan, h: H<Message>): ReadonlyArray<Ch
         Message.ResearchChanged({ message: ResearchMessage.LeverBuilt({ kind }) }),
         h,
       ),
+      queued !== undefined,
       h,
-      queued ? 'queued' : 'plain',
     )
   }
   const reasonOf = (id: FeatureId, wait: Wait): Child => {
     const def = FEATURES[id]
-    if (wait === 'era') return h.span.class(FIGURE).children(dh(t, cost(id)))
+    if (wait === 'era')
+      return h.span
+        .class(css({ display: 'flex', flex: '1', justifyContent: 'space-between', gap: '2' }))
+        .children(
+          t.team.inEra(t.catalog.eras[def.era]?.name ?? ''),
+          h.span.class(FIGURE).children(dh(t, cost(id))),
+        )
     if (wait === 'research' && def.research)
       return button(
         h,
-        { onClick: Message.ResearchShown({ id: def.research }), variant: 'outline', size: 'xs' },
+        {
+          onClick: Message.ResearchShown({ id: def.research }),
+          variant: 'outline',
+          size: 'xs',
+          attributes: { title: t.team.waitingOnResearch },
+        },
         t.catalog.research[def.research].name,
       )
     if (wait === 'feature')
@@ -5307,90 +5337,285 @@ const featureShelf = (model: Model, plan: Plan, h: H<Message>): ReadonlyArray<Ch
     const refusal = featureRefusal(game, id)
     return refusal ? refusalIn(t, refusal) : null
   }
-  const groups: ReadonlyArray<readonly [Wait, string]> = [
-    ['feature', t.team.waitingOnFeature],
-    ['research', t.team.waitingOnResearch],
-    ['board', t.team.waitingOnBoard],
-    ['era', t.team.inEra(t.catalog.eras[game.stage + 1]?.name ?? '')],
-  ]
+  const waits: ReadonlyArray<Wait> = ['feature', 'research', 'board', 'era']
+  const featureRow = (id: FeatureId) => {
+    const def = localized(FEATURES[id], t.catalog.features[id])
+    const opens = FEATURE_IDS.filter((next) => FEATURES[next].requires.includes(id))
+      .map((next) => t.catalog.features[next].name)
+      .join(', ')
+    return featureCard(
+      id,
+      codeOf('feature', id),
+      def.name,
+      [
+        h.span.class(NOTE).children(def.effect),
+        opens === ''
+          ? undefined
+          : h.span
+              .attr('title', t.team.opens(opens))
+              .class(cx(NOTE, css({ display: 'flex', alignItems: 'center', gap: '1' })))
+              .children(
+                icon(h, ArrowRight, css({ width: '3', height: '3', flexShrink: '0' })),
+                h.span.class(css({ minWidth: '0', truncate: true })).children(t.team.opens(opens)),
+              ),
+        review && def.hidden ? h.span.class(NOTE_WARN).children(def.hidden) : undefined,
+      ],
+      costCell(t, plan, id, cost(id), h),
+      shelfAction(
+        t,
+        plan,
+        id,
+        t.team.build,
+        Message.TeamChanged({ message: TeamMessage.FeatureQueued({ id }) }),
+        h,
+      ),
+      plan.items.has(id),
+      h,
+    )
+  }
+  const sections = FEATURE_AREAS.map((area) => {
+    const inArea = (id: FeatureId) => FEATURES[id].area === area
+    const all = FEATURE_IDS.filter((id) => inArea(id) && FEATURES[id].era <= game.stage + 1)
+    return {
+      area,
+      live: all.filter((id) => isFeatureLive(game, id)).length,
+      total: all.length,
+      open: open.filter(inArea),
+      levers: levers.filter((kind) => inArea(LEVER_OWNER[kind])),
+      locked: locked
+        .filter(inArea)
+        .toSorted((a, b) => waits.indexOf(waitOf(a)) - waits.indexOf(waitOf(b))),
+    }
+  }).filter((section) => section.open.length + section.levers.length + section.locked.length > 0)
+  /* An area with nothing left to build leaves the list, and the list shows every area again. */
+  const picked = sections.find((section) => section.area === model.board.team.area)?.area ?? null
   return [
-    open.length + levers.length === 0
-      ? undefined
-      : h.ul
-          .key('shelf')
-          .class(SHELF)
+    sections.length > 1
+      ? h.div
+          .key('areas')
+          .attr('role', 'group')
+          .attr('aria-label', t.team.features)
+          .class(css({ display: 'flex', flexWrap: 'wrap', gap: '1', paddingBlock: '2' }))
           .children(
-            ...open.map((id) => {
-              const def = localized(FEATURES[id], t.catalog.features[id])
-              const opens = FEATURE_IDS.filter((next) => FEATURES[next].requires.includes(id))
-              return shelfRow(
-                id,
-                Package,
-                kindOf(t).feature.fill,
-                codeOf('feature', id),
-                def.name,
-                [
-                  h.span.class(NOTE).children(def.effect),
-                  opens.length > 0
-                    ? h.span
-                        .class(cx(NOTE, css({ display: 'flex', alignItems: 'center', gap: '1' })))
-                        .children(
-                          icon(h, ArrowRight, css({ width: '3', height: '3', flexShrink: '0' })),
-                          t.team.opens(
-                            opens.map((next) => t.catalog.features[next].name).join(', '),
-                          ),
-                        )
-                    : undefined,
-                  review && def.hidden ? h.span.class(NOTE_WARN).children(def.hidden) : undefined,
-                ],
-                costCell(t, plan, id, cost(id), h),
-                shelfAction(
-                  t,
-                  plan,
-                  id,
-                  t.team.build,
-                  Message.TeamChanged({ message: TeamMessage.FeatureQueued({ id }) }),
+            areaTab(null, picked === null, h),
+            ...sections.map(({ area }) => areaTab(area, picked === area, h)),
+          )
+      : undefined,
+    ...sections
+      .filter(({ area }) => picked === null || picked === area)
+      .map((section) =>
+        h.section
+          .key(`area-${section.area}`)
+          .attr('data-feature-area', section.area)
+          .attr('aria-label', t.team.areas[section.area])
+          .class(css({ display: 'flex', flexDirection: 'column', gap: '2', paddingBottom: '4' }))
+          .children(
+            h.div
+              .class(css({ display: 'flex', alignItems: 'center', gap: '2', paddingInline: '1' }))
+              .children(
+                icon(
+                  h,
+                  AREA_ICONS[section.area],
+                  css({ width: '4', height: '4', flexShrink: '0', color: 'mutedForeground' }),
+                ),
+                h.span
+                  .class(css({ fontSize: 'type.13', fontWeight: 'semibold' }))
+                  .children(t.team.areas[section.area]),
+                h.span
+                  .class(cx(FIGURE, css({ fontSize: 'type.10-5', color: 'mutedForeground' })))
+                  .children(`${section.live}/${section.total}`),
+              ),
+            section.open.length + section.levers.length === 0
+              ? undefined
+              : h.ul
+                  .class(FEATURE_GRID)
+                  .children(...section.open.map(featureRow), ...section.levers.map(leverRow)),
+            section.locked.length === 0
+              ? undefined
+              : fold(
+                  `locked-${section.area}`,
+                  css({
+                    '& > summary': {
+                      width: 'fit-content',
+                      alignItems: 'center',
+                      paddingInline: '1',
+                      borderRadius: 'md',
+                      fontSize: 'type.12',
+                      color: 'mutedForeground',
+                      _hover: { color: 'foreground' },
+                    },
+                  }),
+                  [t.team.lockedCount(section.locked.length)],
+                  h.div
+                    .class(cx(FEATURE_GRID, css({ paddingTop: '2' })))
+                    .children(
+                      ...section.locked.map((id) =>
+                        shelfLine(
+                          `locked-${id}`,
+                          Lock,
+                          t.catalog.features[id].name,
+                          reasonOf(id, waitOf(id)),
+                          h,
+                        ),
+                      ),
+                    ),
                   h,
                 ),
-                h,
-                plan.items.has(id) ? 'queued' : 'plain',
-              )
-            }),
-            ...levers.map(leverRow),
           ),
-    ...groups.flatMap(([wait, title]) => {
-      const ids = locked.filter((id) => waitOf(id) === wait)
-      return ids.length === 0
-        ? []
-        : [
-            h.p.key(`wait-${wait}`).class(SUBHEAD).children(title),
-            ...ids.map((id) =>
-              shelfLine(`locked-${id}`, Lock, t.catalog.features[id].name, reasonOf(id, wait), h),
-            ),
-          ]
-    }),
+      ),
   ]
 }
 
-const taskNeed = (t: Messages, game: Game, id: TaskId): string | null => {
+const incidentTask = (id: TaskId): boolean => TASKS[id].ends.length > 0
+
+/* A recurring task repairs something that wears again, so it keeps its place in the list. A leak
+   fix is one of the Service's fixes, but the next deploy takes it away. */
+const recurs = (id: TaskId): boolean =>
+  !incidentTask(id) && (id === 'fix-leak' || !FIXES.some((fix) => fix === id))
+
+/* How worn the thing a recurring task repairs is, from 0 to 1, and whether it needs the task now. */
+type Wear = Readonly<{ share: number; text: string; needed: boolean }>
+
+const wearOf = (t: Messages, game: Game, id: TaskId): Wear => {
   const service = serviceOf(game)
   const incident = activeIncident(game)?.kind
+  const refusal = taskRefusal(game, id)
+  const rest = (text: string): Wear => ({ share: 0, text, needed: false })
+  if (id === 'refactor' && service.debt > 0)
+    return {
+      share: service.debt,
+      text: t.team.debtIs(Math.round(service.debt * 100)),
+      needed: service.debt >= AUTO_REFACTOR / 2,
+    }
   if (id === 'fix-leak') {
-    const leaking = game.nodes.filter(
-      (node) => node.leak > 0 && ramOf(node) > 0 && node.leak >= ramOf(node) * LEAK_NEEDED,
-    ).length
-    if (leaking > 0 || incident === 'leak') return t.team.leaking(Math.max(1, leaking))
+    const held = game.nodes
+      .filter((node) => ramOf(node) > 0)
+      .map((node) => clamp(node.leak / ramOf(node)))
+    const share = Math.max(0, ...held)
+    const low = held.filter((part) => part >= LEAK_NEEDED).length
+    if (low > 0 || incident === 'leak')
+      return { share, text: t.team.leaking(Math.max(1, low)), needed: true }
+    return share >= 0.01
+      ? { share, text: t.team.leakHolds(sharePercent(share)), needed: false }
+      : rest(t.team.noLeak)
   }
-  if (id === 'refactor' && service.debt >= AUTO_REFACTOR / 2)
-    return t.team.debtIs(Math.round(service.debt * 100))
-  if (incident && TASKS[id].ends.includes(incident))
-    return t.team.incidentOn(t.catalog.incidents[incident].name)
   if (id === 'add-index') {
-    if (incident === 'slow-query') return t.team.slowQuery
-    if (service.shapes > 0) return t.team.unindexed(service.shapes)
+    const share = clamp(service.shapes / Math.max(1, service.shapes + service.indexes))
+    if (incident === 'slow-query') return { share, text: t.team.slowQuery, needed: true }
+    if (service.shapes > 0) return { share, text: t.team.unindexed(service.shapes), needed: true }
   }
-  return null
+  if (id === 'upgrade-cluster') {
+    const ages = game.nodes
+      .filter((node) => node.type === 'cluster')
+      .map((node) => (game.time - node.upgradedAt) / quarterSeconds() / SUPPORTED_QUARTERS)
+    if (ages.length > 0) {
+      const share = clamp(Math.max(...ages))
+      return share >= 1
+        ? { share, text: t.team.supportOver, needed: true }
+        : {
+            share,
+            text: t.team.supportLeft(Math.ceil((1 - share) * SUPPORTED_QUARTERS * QUARTER_DAYS)),
+            needed: false,
+          }
+    }
+  }
+  if (id === 'timeouts-retries') {
+    const { open, total } = linkPolicyOf(game)
+    if (open > 0) return { share: open / total, text: t.team.linksOpen(open), needed: false }
+  }
+  if (id === 'runbook') {
+    const open = runbookKinds(game).length
+    return open > 0
+      ? {
+          share: open / (open + game.runbooks.length),
+          text: t.team.runbookGaps(open),
+          needed: false,
+        }
+      : rest(t.team.handleIncidentFirst)
+  }
+  if (id === 'load-test') {
+    const day = (LOAD_TEST_DAYS * quarterSeconds()) / QUARTER_DAYS
+    return game.time < game.loadTestUntil && refusal
+      ? {
+          share: clamp((game.loadTestUntil - game.time) / day),
+          text: refusalIn(t, refusal),
+          needed: false,
+        }
+      : rest(t.team.noLoadTest)
+  }
+  return rest(refusal ? refusalIn(t, refusal) : '')
 }
+
+/* One recurring task: what it does, a meter of the wear it repairs, its cost, and its key. */
+const recurringRow = (
+  id: TaskId,
+  name: string,
+  notes: ReadonlyArray<Child>,
+  wear: Wear,
+  cost: Child,
+  action: Child,
+  h: H<Message>,
+): Content =>
+  h.li
+    .key(id)
+    .attr('data-recurring', id)
+    .class(
+      css({
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr) 11rem 6.5rem 7.5rem',
+        alignItems: 'center',
+        columnGap: '4',
+        rowGap: '2',
+        padding: '3',
+        '&:not(:first-child)': { boxShadow: 'inset 0 1px 0 {colors.hairlineSoft}' },
+        /* The name and cost share the first line, the meter and key the second. */
+        '@media (max-width: 1199px)': {
+          gridTemplateColumns: 'minmax(0, 1fr) 7.5rem',
+          columnGap: '3',
+          '& > :nth-child(2)': { order: '1' },
+          '& > :nth-child(3)': { alignSelf: 'start' },
+          '& > :nth-child(4)': { order: '2' },
+        },
+      }),
+    )
+    .children(
+      h.div
+        .class(css({ display: 'flex', minWidth: '0', flexDirection: 'column', gap: '1' }))
+        .children(itemTitle(name, codeOf('task', id), h), ...notes),
+      h.div
+        .class(css({ display: 'flex', minWidth: '0', flexDirection: 'column', gap: '1.5' }))
+        .children(
+          h.span.class(wear.needed ? NOTE_WARN : NOTE).children(wear.text),
+          h.div
+            .attr('aria-hidden', 'true')
+            .class(
+              css({
+                height: '1',
+                overflow: 'hidden',
+                borderRadius: 'full',
+                backgroundColor: 'color-mix(in oklab, var(--foreground) 10%, transparent)',
+              }),
+            )
+            .children(
+              h.div.style({ width: `${wear.share * 100}%` }).class(
+                cx(
+                  css({
+                    height: '100%',
+                    borderRadius: 'full',
+                    transitionProperty: 'width',
+                    transitionDuration: 'normal',
+                    transitionTimingFunction: 'out',
+                  }),
+                  wear.needed
+                    ? css({ backgroundColor: 'warn' })
+                    : css({ backgroundColor: 'mutedForeground' }),
+                ),
+              ),
+            ),
+        ),
+      h.div.class(css({ textAlign: 'right' })).children(cost),
+      h.div.class(css({ display: 'flex' })).children(action),
+    )
 
 const engineeringShelf = (
   model: Model,
@@ -5401,72 +5626,146 @@ const engineeringShelf = (
   const t = copy(h)
   const game = model.board.game
   const service = serviceOf(game)
-  const done = tasks.filter((id) => service.fixes.some((fix) => fix === id))
-  const live = tasks.filter((id) => !done.includes(id))
-  const refusalOf = (id: TaskId) =>
-    id === 'runbook' || plan.items.has(id) ? null : taskRefusal(game, id)
-  const idle = live.filter((id) => refusalOf(id) !== null)
-  const ready = live.filter((id) => refusalOf(id) === null)
-  const needed = ready.filter((id) => taskNeed(t, game, id) !== null)
-  const anytime = ready.filter((id) => !needed.includes(id))
+  const isDone = (id: TaskId) => service.fixes.some((fix) => fix === id)
+  const urgent = tasks.filter(incidentTask)
+  const recurring = tasks
+    .filter(recurs)
+    .map((id) => ({ id, wear: wearOf(t, game, id), text: t.catalog.tasks[id] }))
+  const fixes = tasks.filter((id) => !incidentTask(id) && !recurs(id))
+  const done = fixes.filter(isDone)
+  const refusalOf = (id: TaskId) => (plan.items.has(id) ? null : taskRefusal(game, id))
+  const left = fixes.filter((id) => !isDone(id))
+  const order = (id: TaskId) => (plan.building.has(id) ? 0 : (plan.line.get(id) ?? Infinity))
+  const ready = left
+    .filter((id) => refusalOf(id) === null)
+    .toSorted((a, b) => order(a) - order(b) || TASKS[a].dh - TASKS[b].dh)
+  const blocked = left.filter((id) => refusalOf(id) !== null)
+  const cost = (id: TaskId) => costCell(t, plan, id, TASKS[id].dh, h)
+  const key = (id: TaskId) => shelfAction(t, plan, id, t.team.queue, Message.TaskQueued({ id }), h)
   const row = (id: TaskId) => {
-    const need = taskNeed(t, game, id)
-    const runbooks = game.runbooks.length
-    const effect =
-      id === 'runbook' && runbooks > 0
-        ? t.team.runbooksWritten(t.catalog.tasks[id].effect, runbooks)
-        : t.catalog.tasks[id].effect
-    return shelfRow(
+    const incident = activeIncident(game)?.kind
+    return featureCard(
       id,
-      Wrench,
-      kindOf(t).task.fill,
       codeOf('task', id),
       t.catalog.tasks[id].name,
       [
-        h.span.class(NOTE).children(effect),
-        need
-          ? h.span.class(NOTE_WARN).children(need)
-          : id === 'refactor' && service.debt > 0
-            ? h.span.class(NOTE).children(t.team.debtIs(Math.round(service.debt * 100)))
-            : undefined,
-        id === 'runbook' ? runbookPicker(game, h) : undefined,
+        h.span.class(NOTE).children(t.catalog.tasks[id].effect),
+        incident && TASKS[id].ends.includes(incident)
+          ? h.span.class(NOTE_WARN).children(t.team.incidentOn(t.catalog.incidents[incident].name))
+          : undefined,
       ],
-      costCell(t, plan, id, TASKS[id].dh, h),
-      id === 'runbook'
-        ? undefined
-        : shelfAction(t, plan, id, t.team.queue, Message.TaskQueued({ id }), h),
+      cost(id),
+      key(id),
+      plan.items.has(id),
       h,
-      plan.items.has(id) ? 'queued' : need ? 'needed' : 'plain',
     )
   }
   return {
-    needed: needed.length,
+    needed: urgent.length + recurring.filter(({ wear }) => wear.needed).length,
     children: [
-      needed.length > 0 ? h.p.key('needed').class(SUBHEAD).children(t.team.neededNow) : undefined,
-      needed.length > 0
+      urgent.length > 0 ? h.p.key('needed').class(SUBHEAD).children(t.team.neededNow) : undefined,
+      urgent.length > 0
         ? h.ul
             .key('needed-shelf')
-            .class(SHELF)
-            .children(...needed.map(row))
+            .class(FEATURE_GRID)
+            .children(...urgent.map(row))
         : undefined,
-      anytime.length > 0 ? h.p.key('anytime').class(SUBHEAD).children(t.team.anytime) : undefined,
-      anytime.length > 0
+      recurring.length > 0
+        ? h.p.key('recurring').class(SUBHEAD).children(t.team.recurring)
+        : undefined,
+      recurring.length > 0
         ? h.ul
-            .key('anytime-shelf')
-            .class(SHELF)
-            .children(...anytime.map(row))
+            .key('recurring-shelf')
+            .class(
+              css({
+                margin: '0',
+                padding: '0',
+                listStyle: 'none',
+                borderRadius: 'xl',
+                layerStyle: 'raised',
+                boxShadow: 'raised',
+              }),
+            )
+            .children(
+              ...recurring.map(({ id, wear, text }) => {
+                const picks = id === 'runbook' && runbookKinds(game).length > 0
+                const open = id === 'runbook' ? picks : refusalOf(id) === null
+                return recurringRow(
+                  id,
+                  text.name,
+                  [
+                    h.span
+                      .class(NOTE)
+                      .children(
+                        id === 'runbook' && game.runbooks.length > 0
+                          ? t.team.runbooksWritten(text.effect, game.runbooks.length)
+                          : text.effect,
+                      ),
+                    picks ? runbookPicker(game, h) : undefined,
+                  ],
+                  wear,
+                  open ? cost(id) : undefined,
+                  open
+                    ? id === 'runbook'
+                      ? undefined
+                      : key(id)
+                    : h.span
+                        .class(
+                          css({
+                            display: 'grid',
+                            flex: '1',
+                            height: '8',
+                            placeItems: 'center end',
+                            paddingInline: '3',
+                            color: 'mutedForeground',
+                          }),
+                        )
+                        .children(
+                          id === 'runbook'
+                            ? undefined
+                            : icon(
+                                h,
+                                id === 'load-test' ? Hourglass : Check,
+                                css({ width: '3.5', height: '3.5' }),
+                              ),
+                        ),
+                  h,
+                )
+              }),
+            )
         : undefined,
-      idle.length > 0 ? h.p.key('idle').class(SUBHEAD).children(t.team.notNeeded) : undefined,
-      ...idle.map((id) => {
-        const refusal = taskRefusal(game, id)
-        return shelfLine(
-          `idle-${id}`,
-          Minus,
-          t.catalog.tasks[id].name,
-          refusal ? refusalIn(t, refusal) : null,
-          h,
-        )
-      }),
+      fixes.length > 0
+        ? h.p
+            .key('one-time')
+            .class(cx(SUBHEAD, css({ display: 'flex', gap: '2' })))
+            .children(
+              t.team.oneTime,
+              h.span.class(FIGURE).children(`${done.length}/${fixes.length}`),
+            )
+        : undefined,
+      ready.length > 0
+        ? h.ul
+            .key('one-time-shelf')
+            .class(FEATURE_GRID)
+            .children(...ready.map(row))
+        : undefined,
+      blocked.length > 0
+        ? h.div
+            .key('blocked-lines')
+            .class(FEATURE_GRID)
+            .children(
+              ...blocked.map((id) => {
+                const refusal = refusalOf(id)
+                return shelfLine(
+                  `blocked-${id}`,
+                  Minus,
+                  t.catalog.tasks[id].name,
+                  refusal ? refusalIn(t, refusal) : null,
+                  h,
+                )
+              }),
+            )
+        : undefined,
       done.length > 0
         ? shelfLine(
             'done',
@@ -5484,15 +5783,6 @@ const runbookPicker = (game: Game, h: H<Message>): Content => {
   const t = copy(h)
 
   const kinds = runbookKinds(game)
-  if (kinds.length === 0)
-    return h.span
-      .class(
-        css({
-          fontSize: 'type.11-5',
-          color: 'mutedForeground',
-        }),
-      )
-      .children(t.team.handleIncidentFirst)
   return h.div
     .class(
       css({
@@ -5664,29 +5954,33 @@ const work = (model: Model, h: H<Message>): Content => {
         .class(css({ display: 'flex', flexDirection: 'column', gap: '1' }))
         .children(...featureShelf(model, plan, h)),
       eng
-        ? heading(
-            t.team.engineering,
-            eng.needed > 0
-              ? h.span
-                  .class(css({ fontSize: 'type.11', color: 'warn' }))
-                  .children(t.team.needed(eng.needed))
-              : undefined,
-            h,
-          )
-        : undefined,
-      eng
         ? h.div
             .class(
               cx(
-                css({ borderRadius: 'xl' }),
+                /* The glow rings this box, so the box reaches past the cards by its padding. */
+                css({
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2',
+                  margin: '-2',
+                  padding: '2',
+                  borderRadius: '2xl',
+                }),
                 'enter-pop',
                 glowing(model, 'engineering') && 'cue-glow',
               ),
             )
             .children(
-              h.div
-                .class(css({ display: 'flex', flexDirection: 'column', gap: '1' }))
-                .children(...eng.children),
+              heading(
+                t.team.engineering,
+                eng.needed > 0
+                  ? h.span
+                      .class(css({ fontSize: 'type.11', color: 'warn' }))
+                      .children(t.team.needed(eng.needed))
+                  : undefined,
+                h,
+              ),
+              ...eng.children,
             )
         : undefined,
     )

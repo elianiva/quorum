@@ -199,6 +199,7 @@
     (object
       (id FeatureId)
       (name string)
+      (area FeatureArea)
       (era number)
       (dh number)
       (requires (array FeatureId))

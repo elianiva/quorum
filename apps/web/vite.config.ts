@@ -1,4 +1,3 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 import pandacss from '@pandacss/vite'
@@ -7,36 +6,6 @@ import { type Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { simVersion } from '../../packages/simulation/sim-version.ts'
 import { pwa } from './pwa/plugin.ts'
-
-const layoutHarness = (): Plugin => ({
-  name: 'layout-harness',
-  configureServer(server) {
-    server.middlewares.use('/harness/save', (request, response) => {
-      if (request.method !== 'POST') {
-        response.statusCode = 405
-        response.end('POST only')
-        return
-      }
-      let body = ''
-      request.on('data', (chunk) => {
-        body += chunk
-      })
-      request.on('end', () => {
-        try {
-          const parsed = JSON.parse(body)
-          const directory = new URL('../../.amp/in/artifacts/tidy/', import.meta.url)
-          mkdirSync(directory, { recursive: true })
-          writeFileSync(new URL('user-layout.json', directory), JSON.stringify(parsed, null, 2))
-          response.statusCode = 200
-          response.end('saved')
-        } catch (error) {
-          response.statusCode = 400
-          response.end(`bad request: ${String(error)}`)
-        }
-      })
-    })
-  },
-})
 
 /* The entry fetches the Solver only once its modules have run, and waits for it before the
    first paint. Preload it from the page so it downloads alongside the scripts. */
@@ -106,7 +75,6 @@ export default defineConfig({
     },
   },
   plugins: [
-    layoutHarness(),
     pandacss({ codegen: false }),
     simVersion(),
     preloadSolver(),

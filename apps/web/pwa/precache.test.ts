@@ -39,8 +39,6 @@ describe('the service worker install list', () => {
     'icon-maskable-512.png',
     'icon-monochrome.png',
     'og.png',
-    'harness.html',
-    'harness/board.json',
     'art/server.svg',
     'fonts/Geist.woff2',
     'screenshots/title.png',
@@ -77,19 +75,17 @@ describe('the service worker install list', () => {
     ])
   })
 
-  test('leaves art, og.png, the harness, screenshots, and splash out', () => {
+  test('leaves art, og.png, screenshots, and splash out', () => {
     const list = precacheOf(outputs, publicFiles)
     for (const path of list) {
-      expect(path).not.toMatch(/^\/(?:art|harness|splash|screenshots)\//)
+      expect(path).not.toMatch(/^\/(?:art|splash|screenshots)\//)
       expect(path).not.toBe('/og.png')
-      expect(path).not.toBe('/harness.html')
     }
   })
 
-  test('the art, og.png, the harness, and the worker itself are never precached', () => {
+  test('the art, og.png, and the worker itself are never precached', () => {
     expect(excludedFromCache('index.html')).toBe(false)
     expect(excludedFromCache('og.png')).toBe(true)
-    expect(excludedFromCache('/harness.html')).toBe(true)
     expect(excludedFromCache('art/server.svg')).toBe(true)
     expect(excludedFromCache('sw.js')).toBe(true)
   })
@@ -105,7 +101,6 @@ test('the worker carries its build ID and install list', () => {
   expect(source).toContain("fetch(request, { cache: 'no-cache' })")
   expect(source).toContain('client.navigate(client.url)')
   expect(source).toContain("url.pathname === '/sw.js'")
-  expect(source).toContain("url.pathname === '/harness.html'")
   expect(source).toContain('{ ignoreVary: true }')
 })
 

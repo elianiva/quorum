@@ -88,7 +88,7 @@ function bypass(request, url) {
   if (request.method !== 'GET') return true
   if (url.origin !== self.location.origin) return true
   if (SERVER.test(url.pathname)) return true
-  return url.pathname === '/sw.js' || url.pathname === '/harness.html'
+  return url.pathname === '/sw.js'
 }
 
 function refreshShell(request) {

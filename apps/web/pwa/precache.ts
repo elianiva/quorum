@@ -23,13 +23,7 @@ const PUBLIC = new Set([
 
 export const excludedFromCache = (path: string): boolean => {
   const clean = path.replace(/^\/+/, '')
-  return (
-    clean === 'og.png' ||
-    clean === 'harness.html' ||
-    clean === 'sw.js' ||
-    clean.startsWith('harness/') ||
-    clean.startsWith('art/')
-  )
+  return clean === 'og.png' || clean === 'sw.js' || clean.startsWith('art/')
 }
 
 export const precacheOf = (

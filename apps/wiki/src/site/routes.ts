@@ -11,6 +11,3 @@ export const pathOf = (route: SiteRoute): string => {
   const path = route.params['*']
   return path === '' ? '/' : `/${path.replace(/^\/+/, '')}`
 }
-
-export const pageRoute = (path: string): SiteRoute =>
-  path === '/' ? SiteRoute.Home() : SiteRoute.Page({ params: { '*': path.replace(/^\/+/, '') } })

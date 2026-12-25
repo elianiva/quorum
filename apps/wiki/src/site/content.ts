@@ -37,9 +37,6 @@ const documents: Record<Locale, Map<string, Markdown.Document>> = {
   ja: new Map(),
 }
 
-export const isProseLoaded = (locale: Locale, path: string): boolean =>
-  locale === 'en' ? documents.en.has(path) : documents[locale].has(path) || documents.en.has(path)
-
 export const needsProse = (locale: Locale, path: string): boolean =>
   CONTENT[locale][path] !== undefined || CONTENT.en[path] !== undefined
 
@@ -220,9 +217,6 @@ export const linkedFrom = (path: string): ReadonlyArray<string> =>
 
 export const documentOf = (path: string): Markdown.Document | null => documents.en.get(path) ?? null
 
-export const proseEntries = (_locale: Locale): ReadonlyArray<[string, ContentEntry]> =>
-  Object.entries(CONTENT.en).filter(([, entry]) => entry.frontmatter !== null)
-
 const headingsOfPage = (
   locale: Locale,
   path: string,
@@ -278,8 +272,5 @@ export const authoredPages = <Msg>(locale: Locale): ReadonlyArray<Page<Msg>> =>
 export const prosePaths: ReadonlyArray<string> = Object.entries(CONTENT.en)
   .filter(([, entry]) => entry.frontmatter === null)
   .map(([path]) => path)
-
-export const localizedEntry = (locale: Locale, path: string): ContentEntry | undefined =>
-  locale === 'en' ? undefined : CONTENT[locale][path]
 
 export { CONTENT }

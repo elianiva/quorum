@@ -19,7 +19,6 @@ import { optionControls } from '../reference/options.ts'
 import { proseStyle } from '../prose-style.ts'
 import type { Anchors } from './content.ts'
 import { plain } from './content.ts'
-import type { Heading } from './page.ts'
 import { slug } from './page.ts'
 import { IMAGE_SIZES } from 'virtual:image-sizes'
 
@@ -553,19 +552,3 @@ export const prose = <Msg>(
   }) as unknown as ReadonlyArray<View.Input<Msg, unknown>>
   return h.div.class(proseStyle).children(...blocks) as unknown as View.Content<Msg>
 }
-
-/** Headings for a document, keeping the English anchor of each translated heading. */
-export const headingsOf = (
-  document: Markdown.Document,
-  anchors?: Anchors,
-): ReadonlyArray<Heading> =>
-  document.blocks.flatMap((block) => {
-    if (block._tag !== 'Heading' || (block.level !== 2 && block.level !== 3)) return []
-    return [
-      {
-        id: anchors?.get(block) ?? slug(plain(block.content)),
-        text: plain(block.content),
-        level: block.level,
-      },
-    ]
-  })

@@ -3,9 +3,9 @@ import type { H } from 'effect/ui/html/Html'
 import { ERAS, type BuildGroup, type ResearchId } from '@quorum/simulation/catalog'
 import { css, cx } from '@quorum/styled-system/css'
 import { FIGURE } from '@quorum/ui/game/bits'
-import { langOf, type Lang, type Title } from '../../i18n/lang.ts'
+import { type Lang, type Title } from '../../i18n/lang.ts'
 import { proseAt } from '../content.ts'
-import type { Heading, Page, PageKind } from '../page.ts'
+import type { Heading, Page } from '../page.ts'
 import { slug } from '../page.ts'
 
 export type { Lang, Title }
@@ -387,18 +387,3 @@ export const page = (
   text: '',
   ...fields,
 })
-
-export const langOfPage = (page: Page): Lang => langOf(page.locale)
-
-export const kinds = (
-  l: Lang,
-  list: ReadonlyArray<keyof Lang['cat']['KINDS']>,
-  everyKind: string,
-): string =>
-  list.length === 0
-    ? '—'
-    : list.map((kind) => l.cat.KINDS[kind].label).join(', ') === ''
-      ? everyKind
-      : list.map((kind) => l.cat.KINDS[kind].label).join(', ')
-
-export type PageKindName = PageKind

@@ -44,10 +44,3 @@ export const withLocale = (locale: Locale, path: string): string => {
   if (path.startsWith('/#')) return `${prefix}${path.slice(1)}`
   return `${prefix}${path}`
 }
-
-export const isWikiHref = (href: string): boolean => {
-  if (!href.startsWith('/') || href.startsWith('//')) return false
-  if (localeOfPath(href) !== DEFAULT_LOCALE) return false
-  const path = href.split('#')[0] ?? href
-  return !/\.[a-z0-9]+$/i.test(path.split('/').pop() ?? '')
-}

@@ -30,8 +30,6 @@ const applyTheme = (theme: Theme): void => {
   window.dispatchEvent(new CustomEvent('quorum:theme', { detail: theme }))
 }
 
-export const themeScript = `(()=>{const root=document.documentElement;let theme;try{const stored=localStorage.getItem('${THEME_KEY}');theme=stored==='dark'||stored==='light'?stored:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}catch{theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}root.classList.toggle('dark',theme==='dark');root.dataset.theme=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute('content',theme==='dark'?'${THEME_COLORS.dark}':'${THEME_COLORS.light}')})()`
-
 export const startTheme = (): void => {
   applyTheme(currentTheme())
   document.addEventListener('click', (event) => {

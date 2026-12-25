@@ -9,7 +9,6 @@ export const islands = {
     default: (share: string, era: string) => `Default Venture: ${share} from ${era}`,
     step: 'Step',
     share: 'Share of traffic',
-    devHours: 'Dev Hours',
     growth: 'Growth',
     note: 'The other kinds give up the difference, so total traffic holds.',
   },

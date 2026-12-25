@@ -1,7 +1,4 @@
 export const inspectorDatabase = {
-  volume: 'Volume',
-  iOPSAtTheBoxSBurn: (p0: string | number | null, p1: string | number | null) =>
-    `${p0} IOPS at ${p1}× the box's Burn. Reads that miss the buffer cache and every write wait on it.`,
   topology: 'Topology',
   singlePrimary: 'Single primary',
   sharded: 'Sharded',

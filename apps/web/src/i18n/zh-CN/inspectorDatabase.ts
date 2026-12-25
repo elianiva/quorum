@@ -1,9 +1,6 @@
 import type { Messages } from '../messages.ts'
 
 export const inspectorDatabase: Messages['inspectorDatabase'] = {
-  volume: '存储卷',
-  iOPSAtTheBoxSBurn: (p0, p1) =>
-    `${p0} IOPS，消耗机器 Burn 的 ${p1} 倍。未命中缓冲区的读取和每次写入都要等待它。`,
   topology: '拓扑',
   singlePrimary: '单主',
   sharded: '分片',

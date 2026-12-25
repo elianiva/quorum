@@ -14,7 +14,6 @@ export const toasts: Messages['toasts'] = {
     runbook: 'ランブック',
     schedule: 'スケジュール',
     secondTeam: '2つ目のチーム',
-    serviceSplit: 'サービスの分割',
     standby: 'スタンバイ',
     tokenBucket: 'トークンバケット',
     view: 'ビュー',

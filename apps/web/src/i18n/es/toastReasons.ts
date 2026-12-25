@@ -36,7 +36,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   alreadyLinked: 'Ya está enlazado.',
   anApplyIsLanding: 'Un apply está en curso.',
   cancelTheMigrationInstead: 'Cancela la migración en su lugar.',
-  chooseAtLeastOneFeatureToMove: 'Elige al menos una funcionalidad que mover.',
   chooseTheIncidentARunbookCovers: 'Elige el incidente que cubre un runbook.',
   dependencyScanningCaughtTheDropperBeforeIt:
     'El escaneo de dependencias detectó el dropper antes de que se ejecutara.',
@@ -69,7 +68,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   movingAuthInHouseIsOnThe: 'Internalizar la autenticación está en el backlog.',
   noAppServerRunsNodeJsOr:
     'Ningún servidor de aplicaciones ejecuta Node.js ni Python en un bucle de eventos.',
-  noCompanyIsOpenAskThePlayer: 'No hay ninguna empresa abierta. Pide al jugador que abra una.',
   noH100CapacityThisMonth: 'No hay capacidad de H100 este mes.',
   noNodeInThatZoneHasA:
     'Ningún nodo de esa zona tiene un standby que promover. Primero dale un standby a uno.',
@@ -138,7 +136,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   onlyADatabaseHoldsAMaterializedView: 'Solo una base de datos guarda una vista materializada.',
   onlyADatabaseKeepsBackups: 'Solo una base de datos guarda copias de seguridad.',
   onlyADatabaseKeepsRows: 'Solo una base de datos guarda filas.',
-  onlyADatabaseOrReadReplicaHas: 'Solo una base de datos o una réplica de lectura tiene motor.',
   onlyADatabaseShards: 'Solo una base de datos hace sharding.',
   onlyADatabasePoolerCacheSearchEngine:
     'Solo una base de datos, un pooler, una caché, un motor de búsqueda o una cola guarda un standby.',
@@ -204,7 +201,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   spotPricingNeedsResearchSpotInstances: 'El precio spot necesita investigación: instancias spot.',
   takeABackupBeforeDrillingARestore:
     'Haz una copia de seguridad antes de ensayar una restauración.',
-  thatIsGone: 'Eso ya no está.',
   thatIsNotASave: 'Eso no es una partida guardada.',
   thatLinkWouldMakeALoop: 'Ese enlace crearía un bucle.',
   thatMaxLengthIsNotOnOffer: 'Esa longitud máxima no está disponible.',
@@ -212,7 +208,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   thatRegionIsNotAMirror: 'Esa región no es un espejo.',
   thatRegionIsOpen: 'Esa región ya está abierta.',
   thatSaveCouldNotBeRead: 'No se pudo leer esa partida guardada.',
-  thatTeamIsGone: 'Ese equipo ya no está.',
   thatThresholdIsNotOnOffer: 'Ese umbral no está disponible.',
   theAutopilotPerkHasNotReachedThat: 'La ventaja Autopilot no ha llegado a esa política.',
   theDevHoursPoolIsEmpty: 'La reserva de horas de desarrollo está vacía.',
@@ -226,7 +221,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   theMinIsAboveTheMax: 'El mínimo está por encima del máximo.',
   theNextStepIsStillBeingBuilt: 'El siguiente paso todavía se está construyendo.',
   theReplayIsForAnotherChallenge: 'La repetición es de otro desafío.',
-  thereIsNoAppServer: 'No hay ningún servidor de aplicaciones.',
   thereIsNoAuthProviderToMove: 'No hay ningún proveedor de autenticación que reemplazar.',
   thereIsNoKubernetesClusterToUpgrade: 'No hay ningún clúster de Kubernetes que mejorar.',
   thereIsNoPaymentProviderToSwitch: 'No hay ningún proveedor de pagos al que cambiar.',

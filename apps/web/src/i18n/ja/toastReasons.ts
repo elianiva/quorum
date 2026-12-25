@@ -32,7 +32,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   alreadyLinked: 'リンク済みです。',
   anApplyIsLanding: 'Applyが適用中です。',
   cancelTheMigrationInstead: '代わりにマイグレーションを中止してください。',
-  chooseAtLeastOneFeatureToMove: '移動する機能を1つ以上選んでください。',
   chooseTheIncidentARunbookCovers: 'ランブックが扱うインシデントを選んでください。',
   dependencyScanningCaughtTheDropperBeforeIt:
     '依存関係スキャンが、実行される前にドロッパーを捕まえました。',
@@ -64,8 +63,6 @@ export const reasons: Messages['toasts']['reasons'] = {
     'Meilisearchは1ノードで動きます。シャード、レプリカ、ヒープはありません。',
   movingAuthInHouseIsOnThe: '認証の内製化はバックログにあります。',
   noAppServerRunsNodeJsOr: 'Node.jsやPythonをイベントループで動かすアプリサーバーはありません。',
-  noCompanyIsOpenAskThePlayer:
-    '開いている会社がありません。プレイヤーに会社を開くよう伝えてください。',
   noH100CapacityThisMonth: '今月はH100の空きがありません。',
   noNodeInThatZoneHasA:
     'そのゾーンのどのノードにも昇格できるスタンバイがありません。まずどれかにスタンバイを付けてください。',
@@ -133,7 +130,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   onlyADatabaseHoldsAMaterializedView: 'マテリアライズドビューを持てるのはデータベースだけです。',
   onlyADatabaseKeepsBackups: 'バックアップを保持するのはデータベースだけです。',
   onlyADatabaseKeepsRows: '行を保持するのはデータベースだけです。',
-  onlyADatabaseOrReadReplicaHas: 'エンジンを持つのはデータベースかリードレプリカだけです。',
   onlyADatabaseShards: 'シャーディングできるのはデータベースだけです。',
   onlyADatabasePoolerCacheSearchEngine:
     'スタンバイを維持できるのは、データベース、コネクションプーラー、キャッシュ、検索エンジン、キューだけです。',
@@ -201,7 +197,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   spotPricingNeedsResearchSpotInstances:
     'スポット料金にはリサーチが必要です: スポットインスタンス。',
   takeABackupBeforeDrillingARestore: 'リストア訓練の前にバックアップを取ってください。',
-  thatIsGone: 'もうありません。',
   thatIsNotASave: 'これはセーブではありません。',
   thatLinkWouldMakeALoop: 'そのリンクはループになります。',
   thatMaxLengthIsNotOnOffer: 'その最大長は選択肢にありません。',
@@ -209,7 +204,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   thatRegionIsNotAMirror: 'そのリージョンはミラーではありません。',
   thatRegionIsOpen: 'そのリージョンは開いています。',
   thatSaveCouldNotBeRead: 'そのセーブは読み込めませんでした。',
-  thatTeamIsGone: 'そのチームはもうありません。',
   thatThresholdIsNotOnOffer: 'そのしきい値は選択肢にありません。',
   theAutopilotPerkHasNotReachedThat: 'オートパイロットのパークはそのポリシーに届いていません。',
   theDevHoursPoolIsEmpty: '開発工数のプールが空です。',
@@ -223,7 +217,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   theMinIsAboveTheMax: '最小が最大を超えています。',
   theNextStepIsStillBeingBuilt: '次のステップはまだ作られています。',
   theReplayIsForAnotherChallenge: 'そのリプレイは別のチャレンジのものです。',
-  thereIsNoAppServer: 'アプリサーバーがありません。',
   thereIsNoAuthProviderToMove: '移せる認証プロバイダがありません。',
   thereIsNoKubernetesClusterToUpgrade: 'アップグレードするKubernetesクラスターがありません。',
   thereIsNoPaymentProviderToSwitch: '切り替える決済プロバイダがありません。',

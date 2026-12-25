@@ -35,7 +35,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   alreadyLinked: 'Déjà lié.',
   anApplyIsLanding: 'Une application est en cours.',
   cancelTheMigrationInstead: 'Annulez plutôt la migration.',
-  chooseAtLeastOneFeatureToMove: 'Choisissez au moins une fonctionnalité à déplacer.',
   chooseTheIncidentARunbookCovers: 'Choisissez l’incident couvert par la procédure.',
   dependencyScanningCaughtTheDropperBeforeIt:
     'L’analyse des dépendances a arrêté le dropper avant son exécution.',
@@ -68,8 +67,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   movingAuthInHouseIsOnThe: 'Le rapatriement de l’authentification est dans le backlog.',
   noAppServerRunsNodeJsOr:
     'Aucun serveur applicatif n’exécute Node.js ou Python sur une boucle d’événements.',
-  noCompanyIsOpenAskThePlayer:
-    'Aucune entreprise n’est ouverte. Demandez au joueur d’en ouvrir une.',
   noH100CapacityThisMonth: 'Pas de capacité H100 ce mois-ci.',
   noNodeInThatZoneHasA:
     'Aucun nœud de cette zone n’a de réplique de secours à promouvoir. Donnez-en une à l’un d’eux d’abord.',
@@ -138,8 +135,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   onlyADatabaseHoldsAMaterializedView: 'Seule une base de données contient une vue matérialisée.',
   onlyADatabaseKeepsBackups: 'Seule une base de données conserve des sauvegardes.',
   onlyADatabaseKeepsRows: 'Seule une base de données conserve des lignes.',
-  onlyADatabaseOrReadReplicaHas:
-    'Seule une base de données ou une réplique en lecture a un moteur.',
   onlyADatabaseShards: 'Seule une base de données se partitionne en shards.',
   onlyADatabasePoolerCacheSearchEngine:
     "Seuls une base de données, un pooler, un cache, un moteur de recherche ou une file d'attente restent en veille.",
@@ -211,7 +206,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   spotPricingNeedsResearchSpotInstances:
     'La tarification Spot exige une recherche : Instances Spot.',
   takeABackupBeforeDrillingARestore: 'Faites une sauvegarde avant de tester une restauration.',
-  thatIsGone: "C'est parti.",
   thatIsNotASave: 'Ce n’est pas une sauvegarde.',
   thatLinkWouldMakeALoop: 'Ce lien ferait une boucle.',
   thatMaxLengthIsNotOnOffer: 'Cette longueur max. n’est pas proposée.',
@@ -219,7 +213,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   thatRegionIsNotAMirror: 'Cette région n’est pas un miroir.',
   thatRegionIsOpen: 'Cette région est ouverte.',
   thatSaveCouldNotBeRead: 'Cette sauvegarde n’a pas pu être lue.',
-  thatTeamIsGone: 'Cette équipe n’existe plus.',
   thatThresholdIsNotOnOffer: 'Ce seuil n’est pas proposé.',
   theAutopilotPerkHasNotReachedThat:
     'L’avantage Pilote automatique n’atteint pas encore cette politique.',
@@ -234,7 +227,6 @@ export const reasons: Messages['toasts']['reasons'] = {
   theMinIsAboveTheMax: 'Le min est au dessus du max.',
   theNextStepIsStillBeingBuilt: 'La prochaine étape est encore en construction.',
   theReplayIsForAnotherChallenge: 'Cet enregistrement correspond à un autre défi.',
-  thereIsNoAppServer: "Il n'y a pas de serveur d'applications.",
   thereIsNoAuthProviderToMove: 'Il n’y a aucun fournisseur d’authentification à quitter.',
   thereIsNoKubernetesClusterToUpgrade: 'Aucun cluster Kubernetes à mettre à niveau.',
   thereIsNoPaymentProviderToSwitch: 'Il n’y a aucun fournisseur de paiement à changer.',

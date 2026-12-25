@@ -14,7 +14,6 @@ export const toasts: Messages['toasts'] = {
     runbook: '运维手册',
     schedule: '排期',
     secondTeam: '第二支团队',
-    serviceSplit: '服务拆分',
     standby: '备用实例',
     tokenBucket: '令牌桶',
     view: '视图',

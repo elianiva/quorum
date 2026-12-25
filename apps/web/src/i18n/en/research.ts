@@ -1,11 +1,9 @@
 export const research = {
   researched: 'Researched',
-  cost: (p0: string | number | null) => `Cost · ${p0}`,
   held: (p0: string | number | null) => `${p0} held`,
   s: (p0: string | number | null) => `+${p0}/s`,
   glossary: (p0: string | number | null) => `Open in the wiki glossary: ${p0}`,
   studyQueue: 'Study queue',
-  queue: 'Queue',
   moveUp: 'Move up',
   moveDown: 'Move down',
   reorder: (p0: string | number | null) => `Reorder ${p0} in the Study queue`,

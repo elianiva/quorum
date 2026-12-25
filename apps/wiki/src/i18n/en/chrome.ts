@@ -62,8 +62,6 @@ export const chrome = {
       ' before you decide. It changes every week, so this page can lag behind the game. ',
     changelogLink: 'See the changelog',
     era: (index: number, name: string) => `Era ${index} · ${name}`,
-    spoilerAbout: (era: string) => `This page is about the ${era} Era. `,
-    spoilerHidden: 'You chose to hide later Eras. Show it anyway.',
     untranslated: 'This page is not translated into this language yet.',
     notFound: {
       heading: 'No page here',
@@ -139,8 +137,6 @@ export const chrome = {
   pathNav: {
     review: 'Review what you missed',
     resume: 'Pick up where you left off',
-    stepTitle: (step: number, title: string) => `${step}. ${title}`,
-    stepLabel: (step: number, title: string) => `Step ${step}: ${title}`,
     guidedPath: (title: string) => `Guided path: ${title}`,
     path: (title: string) => `Path: ${title}`,
     place: (index: number, count: number) => `${index} of ${count}`,
@@ -237,7 +233,6 @@ export const chrome = {
     after: (era: string) => `After ${era}`,
     chooseEra: 'Choose the last Era you reached',
     showEvery: 'Show every Era',
-    upTo: (era: string) => `Up to ${era}`,
   },
   quiz: {
     title: 'Check yourself',

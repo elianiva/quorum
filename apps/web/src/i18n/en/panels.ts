@@ -61,7 +61,6 @@ export const panels = {
   newResearch: (p0: string | number | null) => `${p0} research items in this Era`,
   slo: 'SLO',
   dilution: 'Dilution',
-  users: (p0: string | number | null) => `${p0} users`,
   apdexTarget: 'Apdex target',
   prices: 'Prices',
   continueText: 'Continue',

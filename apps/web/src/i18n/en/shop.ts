@@ -1,6 +1,5 @@
 export const shop = {
   title: 'Parts catalog',
-  subtitle: 'Build this Node part by part. Prices move with the week.',
   instanceTitle: 'Instance catalog',
   instanceHint:
     'The CPU and memory come with the instance type. Research Custom instances to buy them separately.',
@@ -33,7 +32,6 @@ export const shop = {
   burn: 'Burn',
   empty: 'Empty slot',
   swap: 'Swap',
-  emptyHint: 'Choose a part to install.',
   install: 'Install',
   installed: 'Installed',
   armLocked: 'Research ARM instances to unlock',

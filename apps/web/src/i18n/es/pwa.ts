@@ -5,10 +5,7 @@ export const pwa: Messages['pwa'] = {
   installQuorum: 'Instalar Quorum',
   installDetail: 'Juega desde tu pantalla de inicio o tu escritorio, en su propia ventana.',
   installPrompt: 'Instala Quorum para jugar en su propia ventana.',
-  notNow: 'Ahora no',
   updated: 'Quorum se actualizó a la última versión.',
-  offline: 'Sin conexión',
-  offlineStatus: 'Sin conexión. El juego sigue en este navegador.',
   offlineNote: 'Las salas y las claves de función necesitan conexión.',
   moveNote:
     'iPhone y iPad guardan un almacenamiento aparte para la app instalada. Abre una Empresa, copia su archivo en Ajustes › Guardar y pégalo en la app instalada.',

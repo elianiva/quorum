@@ -65,7 +65,6 @@ export const panels: Messages['panels'] = {
   newResearch: (p0: string | number | null) => `${p0} investigaciones en esta era`,
   slo: 'SLO',
   dilution: 'Dilución',
-  users: (p0: string | number | null) => `${p0} usuarios`,
   apdexTarget: 'Objetivo de Apdex',
   prices: 'Precios',
   continueText: 'Continuar',

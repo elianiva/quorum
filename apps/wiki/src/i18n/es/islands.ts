@@ -11,7 +11,6 @@ export const islands: Messages['islands'] = {
     default: (share, era) => `Empresa por defecto: ${share} desde ${era}`,
     step: 'Paso',
     share: 'Cuota de tráfico',
-    devHours: 'Horas de desarrollo',
     growth: 'Crecimiento',
     note: 'Los demás tipos ceden la diferencia, así que el tráfico total se mantiene.',
   },

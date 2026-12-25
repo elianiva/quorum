@@ -2,12 +2,10 @@ import type { Messages } from '../messages.ts'
 
 export const research: Messages['research'] = {
   researched: '已研究',
-  cost: (p0) => `成本 · ${p0}`,
   held: (p0) => `持有 ${p0}`,
   s: (p0) => `+${p0}/秒`,
   glossary: (p0) => `在 Wiki 术语表中打开：${p0}`,
   studyQueue: '研究队列',
-  queue: '队列',
   moveUp: '上移',
   moveDown: '下移',
   reorder: (p0: string | number | null) => `在研究队列中调整${p0}的顺序`,

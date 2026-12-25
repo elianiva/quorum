@@ -1,9 +1,6 @@
 import type { Messages } from '../messages.ts'
 
 export const inspectorDatabase: Messages['inspectorDatabase'] = {
-  volume: 'ボリューム',
-  iOPSAtTheBoxSBurn: (p0, p1) =>
-    `${p0} IOPSで、ボックスの支出の${p1}倍。バッファキャッシュに当たらない読み取りと、すべての書き込みがそれを待ちます。`,
   topology: 'トポロジー',
   singlePrimary: '単一プライマリ',
   sharded: 'シャード',

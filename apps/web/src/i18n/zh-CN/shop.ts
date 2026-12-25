@@ -1,6 +1,5 @@
 export const shop = {
   title: '部件目录',
-  subtitle: '逐个部件构建这个节点。价格会在一周内变化。',
   instanceTitle: '实例目录',
   instanceHint: 'CPU 和内存随实例类型提供。研究自定义实例后可以单独购买。',
   partsLocked: '自定义实例解锁独立部件。',
@@ -31,7 +30,6 @@ export const shop = {
   burn: 'Burn',
   empty: '空插槽',
   swap: '交换空间',
-  emptyHint: '选择要安装的部件。',
   install: '安装',
   installed: '已安装',
   armLocked: '研究 ARM 实例以解锁',

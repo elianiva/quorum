@@ -11,7 +11,6 @@ export const islands: Messages['islands'] = {
     default: (share, era) => `既定の事業: ${share}（${era}から）`,
     step: 'ステップ',
     share: 'トラフィックの割合',
-    devHours: '開発時間',
     growth: '成長',
     note: 'ほかの種別が差分を譲るので、合計のトラフィックは保たれます。',
   },

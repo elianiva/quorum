@@ -3,8 +3,6 @@ import type { Messages } from '../messages.ts'
 export const tradeoff: Messages['tradeoff'] = {
   sixAxesNowAndWithThis: 'Six axes : maintenant et avec cette option',
   cancelEscape: 'Annuler (Échap)',
-  migrationDHAcrossAllAppServers: (p0) =>
-    `Migration : ${p0} DH pour tous les serveurs applicatifs. Le développement ralentit et le déploiement peut révéler des bugs. Après le démarrage, gérez le travail et le trafic dans Équipe.`,
   confirmEnter: 'Confirmer (Entrée)',
   startMigration: 'Démarrer la migration',
   confirm: 'Confirmer',

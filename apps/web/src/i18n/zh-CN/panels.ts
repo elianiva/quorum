@@ -63,7 +63,6 @@ export const panels: Messages['panels'] = {
   newResearch: (p0) => `本期有 ${p0} 项研究`,
   slo: 'SLO',
   dilution: '稀释',
-  users: (p0) => `${p0} 位用户`,
   apdexTarget: 'Apdex 目标',
   prices: '价格',
   continueText: '继续',

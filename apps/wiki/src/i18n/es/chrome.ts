@@ -67,8 +67,6 @@ export const chrome: Chrome = {
       ' antes de decidir. Cambia cada semana, así que esta página puede ir por detrás del juego. ',
     changelogLink: 'Consulta el registro de cambios',
     era: (index, name) => `Era ${index} · ${name}`,
-    spoilerAbout: (era) => `Esta página trata de la Era ${era}. `,
-    spoilerHidden: 'Elegiste ocultar las Eras posteriores. Mostrarla de todos modos.',
     untranslated: 'Esta página aún no está traducida al español.',
     notFound: {
       heading: 'No hay ninguna página aquí',
@@ -151,8 +149,6 @@ export const chrome: Chrome = {
   pathNav: {
     review: 'Repasa lo que fallaste',
     resume: 'Sigue donde lo dejaste',
-    stepTitle: (step, title) => `${step}. ${title}`,
-    stepLabel: (step, title) => `Paso ${step}: ${title}`,
     guidedPath: (title) => `Ruta guiada: ${title}`,
     path: (title) => `Ruta: ${title}`,
     place: (index, count) => `${index} de ${count}`,
@@ -249,7 +245,6 @@ export const chrome: Chrome = {
     after: (era) => `Después de ${era}`,
     chooseEra: 'Elige la última Era que alcanzaste',
     showEvery: 'Mostrar todas las Eras',
-    upTo: (era) => `Hasta ${era}`,
   },
   quiz: {
     title: 'Compruébalo',

@@ -65,8 +65,6 @@ export const chrome: Chrome = {
     disclaimerMid: '。これは毎週変わるので、このページはゲームより遅れることがあります。',
     changelogLink: '変更履歴を見る',
     era: (index, name) => `時代 ${index} · ${name}`,
-    spoilerAbout: (era) => `このページは${era}時代についてです。`,
-    spoilerHidden: '後の時代を隠す設定です。それでも表示します。',
     untranslated: 'このページはまだ日本語に翻訳されていません。',
     notFound: {
       heading: 'ここにページはありません',
@@ -147,8 +145,6 @@ export const chrome: Chrome = {
   pathNav: {
     review: '間違えた問題の復習',
     resume: '前回の続きから',
-    stepTitle: (step, title) => `${step}. ${title}`,
-    stepLabel: (step, title) => `ステップ ${step}：${title}`,
     guidedPath: (title) => `ガイド付きの道筋：${title}`,
     path: (title) => `道筋：${title}`,
     place: (index, count) => `${index} / ${count}`,
@@ -245,7 +241,6 @@ export const chrome: Chrome = {
     after: (era) => `${era}より後`,
     chooseEra: '到達した最後の時代を選ぶ',
     showEvery: 'すべての時代を表示',
-    upTo: (era) => `${era}まで`,
   },
   quiz: {
     title: '理解度チェック',

@@ -16,7 +16,6 @@ export const toasts: Messages['toasts'] = {
     runbook: 'Un runbook',
     schedule: 'Un horario',
     secondTeam: 'Un segundo equipo',
-    serviceSplit: 'Una división de servicio',
     standby: 'Un standby',
     tokenBucket: 'Un token bucket',
     view: 'Una vista',

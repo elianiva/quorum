@@ -2,12 +2,10 @@ import type { Messages } from '../messages.ts'
 
 export const research: Messages['research'] = {
   researched: '研究済み',
-  cost: (value) => `コスト · ${value}`,
   held: (value) => `${value} 保有`,
   s: (value) => `+${value}/s`,
   glossary: (value) => `Wiki用語集で開く: ${value}`,
   studyQueue: '研究キュー',
-  queue: 'キュー',
   moveUp: '上へ',
   moveDown: '下へ',
   reorder: (value) => `研究キューで${value}を並べ替える`,

@@ -2,12 +2,10 @@ import type { Messages } from '../messages.ts'
 
 export const research: Messages['research'] = {
   researched: 'Acquis',
-  cost: (p0) => `Coût · ${p0}`,
   held: (p0) => `${p0} en réserve`,
   s: (p0) => `+${p0}/s`,
   glossary: (p0) => `Ouvrir dans le glossaire du wiki : ${p0}`,
   studyQueue: "File d'attente des études",
-  queue: 'File d’attente',
   moveUp: 'Monter',
   moveDown: 'Descendre',
   reorder: (p0: string | number | null) => `Réorganiser ${p0} dans la file d’attente des études`,

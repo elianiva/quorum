@@ -2,12 +2,10 @@ import type { Messages } from '../messages.ts'
 
 export const research: Messages['research'] = {
   researched: 'Investigado',
-  cost: (p0: string | number | null) => `Coste · ${p0}`,
   held: (p0: string | number | null) => `${p0} en reserva`,
   s: (p0: string | number | null) => `+${p0}/s`,
   glossary: (p0: string | number | null) => `Abrir en el glosario de la wiki: ${p0}`,
   studyQueue: 'Cola de estudios',
-  queue: 'Cola',
   moveUp: 'Subir',
   moveDown: 'Bajar',
   reorder: (p0: string | number | null) => `Reordenar ${p0} en la cola de estudios`,

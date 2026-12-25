@@ -5,10 +5,7 @@ export const pwa: Messages['pwa'] = {
   installQuorum: '安装 Quorum',
   installDetail: '从主屏幕或桌面打开，在独立窗口中游玩。',
   installPrompt: '安装 Quorum，在独立窗口中游玩。',
-  notNow: '稍后',
   updated: 'Quorum 已更新到最新版本。',
-  offline: '离线',
-  offlineStatus: '离线。游戏会继续在这个浏览器中运行。',
   offlineNote: '房间和功能密钥需要网络连接。',
   moveNote:
     'iPhone 和 iPad 为安装后的应用使用单独的存储空间。打开一个公司，在设置 › 存档中复制它的文件，安装后再粘贴进去。',

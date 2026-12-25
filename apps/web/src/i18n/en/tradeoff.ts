@@ -1,8 +1,6 @@
 export const tradeoff = {
   sixAxesNowAndWithThis: 'Six axes: now and with this option',
   cancelEscape: 'Cancel (Escape)',
-  migrationDHAcrossAllAppServers: (p0: string | number | null) =>
-    `Migration: ${p0} DH across all App Servers. Feature work slows and rollout can expose bugs. Manage work and shift traffic in Team after starting.`,
   confirmEnter: 'Confirm (Enter)',
   startMigration: 'Start migration',
   confirm: 'Confirm',

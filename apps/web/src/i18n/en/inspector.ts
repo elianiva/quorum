@@ -91,7 +91,6 @@ export const inspector = {
   partsMemory: 'Memory',
   partsDisk: 'IOPS',
   openShop: 'Open parts catalog',
-  partsAppDisk: 'The App Server IOPS slot is swap. There is no IOPS part to buy.',
   partsMemoryHint: 'A kit sets the GB per vCPU. The RAM slot shows what this CPU gets.',
   partsDiskHint: 'The volume class sets the IOPS and the burn of the database disk.',
   partsBurn: (p0: string | number | null) => `×${p0} burn`,
@@ -103,7 +102,6 @@ export const inspector = {
   larger2: (p0: string | number | null) => `Larger · ${p0}`,
   zone: 'Zone',
   noStandby: 'No standby',
-  standby: 'Standby',
   standbyAsync: 'Standby (async)',
   standbySync: 'Standby (sync)',
   region: 'Region',
@@ -176,15 +174,6 @@ export const inspector = {
   pricingReservedFor: (days: string | number) => `Pricing · reserved for ${days} more d`,
   buyTenSizes: 'Buy ten sizes',
   buyToTheLargestSize: 'Buy to the largest size',
-  everyKind: 'Every kind',
-  checksEvery: (policy: string, interval: string | number) =>
-    `${policy} · checks every ${interval}`,
-  checksEveryDeep: (policy: string, interval: string | number) =>
-    `${policy} · checks every ${interval} · deep`,
-  ttl: (duration: string | number) => `TTL ${duration}`,
-  paranoia: (level: string | number) => `Paranoia ${level}`,
-  paranoiaUnderAttack: (level: string | number) => `Paranoia ${level} · under attack`,
-  whereTrafficStarts: 'Where traffic starts',
   dayAt: (day: string | number, time: string) => `Day ${day} · ${time}`,
   rateAndShare: (rate: string | number, share: string | number) => `${rate}/s · ${share}`,
   rightsizingReport:

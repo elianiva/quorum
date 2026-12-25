@@ -1,6 +1,5 @@
 export const shop = {
   title: 'Catalogue de pièces',
-  subtitle: 'Construisez ce Nœud pièce par pièce. Les prix changent au fil de la semaine.',
   instanceTitle: "Catalogue d'instances",
   instanceHint:
     "Le CPU et la mémoire viennent avec le type d'instance. Débloquez Instances personnalisées pour les acheter séparément.",
@@ -33,7 +32,6 @@ export const shop = {
   burn: 'Burn',
   empty: 'Emplacement vide',
   swap: 'Swap',
-  emptyHint: 'Choisissez une pièce à installer.',
   install: 'Installer',
   installed: 'Installée',
   armLocked: 'Recherchez les instances ARM pour débloquer',

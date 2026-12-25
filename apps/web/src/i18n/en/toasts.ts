@@ -15,7 +15,6 @@ export const toasts = {
     runbook: 'A runbook',
     schedule: 'A schedule',
     secondTeam: 'A second team',
-    serviceSplit: 'A service split',
     standby: 'A standby',
     tokenBucket: 'A token bucket',
     view: 'A view',

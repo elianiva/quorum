@@ -1,6 +1,5 @@
 export const shop = {
   title: 'パーツカタログ',
-  subtitle: 'このノードをパーツごとに組み立てます。価格は週の間に変わります。',
   instanceTitle: 'インスタンスカタログ',
   instanceHint:
     'CPUとメモリはインスタンスタイプに含まれます。カスタムインスタンスを研究すると別々に購入できます。',
@@ -33,7 +32,6 @@ export const shop = {
   burn: 'Burn',
   empty: '空のスロット',
   swap: 'スワップ',
-  emptyHint: '取り付けるパーツを選んでください。',
   install: '取り付ける',
   installed: '取り付け済み',
   armLocked: 'ARM インスタンスを研究して解放',

@@ -5,10 +5,7 @@ export const pwa: Messages['pwa'] = {
   installQuorum: 'Quorum をインストール',
   installDetail: 'ホーム画面またはデスクトップから、専用のウィンドウで遊べます。',
   installPrompt: 'Quorum をインストールして、専用のウィンドウで遊びましょう。',
-  notNow: 'あとで',
   updated: 'Quorum は最新バージョンに更新されました。',
-  offline: 'オフライン',
-  offlineStatus: 'オフラインです。ゲームはこのブラウザで続けられます。',
   offlineNote: 'ルームと機能キーには接続が必要です。',
   moveNote:
     'iPhone と iPad では、インストールしたアプリに別のストレージが使われます。会社を開いて設定 › セーブ でファイルをコピーし、インストール後に貼り付けてください。',

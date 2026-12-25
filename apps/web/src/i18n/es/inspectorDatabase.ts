@@ -1,9 +1,6 @@
 import type { Messages } from '../messages.ts'
 
 export const inspectorDatabase: Messages['inspectorDatabase'] = {
-  volume: 'Volumen',
-  iOPSAtTheBoxSBurn: (p0: string | number | null, p1: string | number | null) =>
-    `${p0} IOPS a ${p1}× el gasto de la máquina. Las lecturas que no aciertan en la caché de búfer y todas las escrituras la esperan.`,
   topology: 'Topología',
   singlePrimary: 'Primario único',
   sharded: 'Con sharding',

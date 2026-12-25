@@ -47,16 +47,17 @@ import {
 import { History } from './history.ts'
 import { SavedInbox } from './inbox.ts'
 import { saveJson } from './save-file.ts'
-import { play, setMuted, setVolume, SOUND_NAMES } from './sound.ts'
-import { pruneAgentRooms, setAgentAccess } from './agent-room.ts'
+import { play, SOUND_NAMES } from './sound.ts'
+import { pruneAgentRooms } from './agent-room.ts'
+import { applySettings } from './apply-settings.ts'
 import { appendLog, clearLog, downloadLog, LogEntry } from './playlog.ts'
 import { linkPreviewOf } from './link-preview.ts'
-import { forward, setAnalyticsEnabled } from '../platform/analytics.ts'
+import { forward } from '../platform/analytics.ts'
 import { SurveySubmission } from '@quorum/rpc'
 import { ClientMessage } from '@quorum/simulation/room'
 import { Sample } from '@quorum/simulation/state'
 import { ApiRpc } from '@/platform/rpc.ts'
-import { annotateSpan, reportSurveyFailure, setSentryConsent, traced } from '../platform/sentry.ts'
+import { annotateSpan, reportSurveyFailure, traced } from '../platform/sentry.ts'
 import { send as sendRoom } from '../platform/room-socket.ts'
 
 const navigate = (method: 'pushState' | 'replaceState', url: string): Effect.Effect<void> =>
@@ -372,31 +373,6 @@ export const WritePrefs = Command.make('WritePrefs', { args: { prefs: Prefs } },
     return Message.Synced()
   }),
 )
-
-export type Settings = Readonly<{
-  muted: boolean
-  volume: number
-  motion: Motion
-  locale: Locale
-  agentAccess: boolean
-  text: TextSize
-  theme: Theme
-  analytics: boolean
-}>
-
-export const applySettings = (root: HTMLElement, settings: Settings): void => {
-  setMuted(settings.muted)
-  setVolume(settings.volume)
-  setAgentAccess(settings.agentAccess)
-  setAnalyticsEnabled(settings.analytics)
-  setSentryConsent(settings.analytics)
-  root.lang = settings.locale
-  if (settings.motion === 'reduce') root.dataset['motion'] = 'reduce'
-  else delete root.dataset['motion']
-  if (settings.text === 'large') root.dataset['text'] = '150'
-  else delete root.dataset['text']
-  root.classList.toggle('dark', settings.theme === 'dark')
-}
 
 export const ApplySettings = Command.make(
   'ApplySettings',

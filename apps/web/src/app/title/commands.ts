@@ -8,7 +8,7 @@ import { Effect, Result, Schema } from 'effect'
 import { Locale } from '../../i18n/index.ts'
 import { loadLocale } from '../../i18n/messages.ts'
 import { copyIn } from '../../i18n/messages.ts'
-import { setAgentAccess } from '../../game/agent-room.ts'
+import { applySettings } from '../../game/apply-settings.ts'
 import { companyDb, deleteCompany, readCompany, writeCompany } from '../../game/company-files.ts'
 import { EMPTY_HISTORY } from '../../game/history.ts'
 import { LogoId } from '../../game/logos.ts'
@@ -23,14 +23,8 @@ import {
   SaveIndex,
   withFile,
 } from '../../game/saves.ts'
-import { setMuted, setVolume } from '../../game/sound.ts'
 import { FOUNDER_KEY, PREFS_KEY, SAVE_INDEX_KEY, writeStored } from '../../game/storage.ts'
-import {
-  PRIVACY_URL,
-  forward,
-  setAnalyticsEnabled,
-  trackInstallPrompt,
-} from '../../platform/analytics.ts'
+import { PRIVACY_URL, forward, trackInstallPrompt } from '../../platform/analytics.ts'
 import { appendLog, LogEntry } from '../../game/playlog.ts'
 import { promptInstall } from '../../platform/pwa.ts'
 import { loadPrefs } from '../../game/prefs-store.ts'
@@ -54,7 +48,7 @@ export const LoadFounder = Command.make('LoadFounder', {}, () =>
 export const LoadPrefs = Command.make('LoadPrefs', {}, () =>
   Effect.promise(async () => {
     const prefs = loadPrefs()
-    applySettings(prefs)
+    applySettings(documentRoot(), prefs)
     await loadLocale(prefs.locale)
     return TitleMessage.PrefsLoaded({ prefs })
   }),
@@ -141,27 +135,15 @@ export const WritePrefs = Command.make('WritePrefs', { args: { prefs: Prefs } },
   }),
 )
 
-const applySettings = (prefs: Prefs): void => {
-  setMuted(prefs.muted)
-  setVolume(prefs.volume)
-  setAgentAccess(prefs.agentAccess)
-  setAnalyticsEnabled(prefs.analytics)
-  if (typeof document === 'undefined') return
-  const root = document.documentElement
-  root.lang = prefs.locale
-  if (prefs.motion === 'reduce') root.dataset['motion'] = 'reduce'
-  else delete root.dataset['motion']
-  if (prefs.text === 'large') root.dataset['text'] = '150'
-  else delete root.dataset['text']
-  root.classList.toggle('dark', prefs.theme === 'dark')
-}
+const documentRoot = (): HTMLElement | null =>
+  typeof document === 'undefined' ? null : document.documentElement
 
 export const ApplySettings = Command.make(
   'ApplySettings',
   { args: { prefs: Prefs } },
   ({ prefs }) =>
     Effect.sync(() => {
-      applySettings(prefs)
+      applySettings(documentRoot(), prefs)
       return TitleMessage.Synced()
     }),
 )

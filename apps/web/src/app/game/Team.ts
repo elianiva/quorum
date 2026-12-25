@@ -207,6 +207,10 @@ type Child = View.Input<Message>
 type DragModel = Model['board']['team']['drag']
 type DragMessage = Parameters<typeof TeamMessage.DragChanged>[0]['message']
 
+/* The work board shares this drag, so the dragged item can also name a work item. */
+const draggedEngineer = (game: Game, drag: DragModel): Option.Option<string> =>
+  Option.filter(dragItemId(drag), (id) => game.engineers.some((engineer) => engineer.id === id))
+
 const dragChanged = (message: DragMessage): Message =>
   Message.TeamChanged({ message: TeamMessage.DragChanged({ message }) })
 
@@ -3181,7 +3185,7 @@ const floor = (model: Model, h: H<Message>): Content => {
       Option.match(dragGhostStyle(model.board.team.drag), {
         onNone: () => undefined,
         onSome: (style) =>
-          Option.match(dragItemId(model.board.team.drag), {
+          Option.match(draggedEngineer(game, model.board.team.drag), {
             onNone: () => undefined,
             onSome: (id) =>
               h.div

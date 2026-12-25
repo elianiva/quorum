@@ -2994,33 +2994,169 @@ const servicesCard = (model: Model, h: H<Message>): Content => {
     )
 }
 
+const DEPLOY_BLOCKS = 20
+/* The Game keeps its last four Postmortems. */
+const RECOVERY_BARS = 4
+
+const DORA_EMPTY = css({
+  backgroundColor: 'color-mix(in oklab, var(--foreground) 10%, transparent)',
+})
+
+/* One day, cut into a block per deploy. A part of a deploy gets a narrower block. */
+const dayOfDeploys = (perDay: number, h: H<Message>): Content =>
+  h.div.class(css({ display: 'flex', width: '100%', height: '100%', gap: '3px' })).children(
+    ...Array.from({ length: Math.ceil(perDay) }, (_, index) =>
+      h.span
+        .key(`slot-${index}`)
+        .style({ flexGrow: String(Math.min(1, perDay - index)) })
+        .class(css({ flexBasis: '0', minWidth: '0', borderRadius: 'xs', backgroundColor: 'ok' }))
+        .children(),
+    ),
+  )
+
+/* The next release on its way to production: the fill reaches the rocket at the deploy slot. */
+const releaseUnderWay = (share: number, h: H<Message>): Content =>
+  h.div.class(css({ display: 'flex', width: '100%', height: '100%', gap: '3px' })).children(
+    h.div
+      .class(cx(css({ flex: '1', overflow: 'hidden', borderRadius: 'md' }), DORA_EMPTY))
+      .children(
+        h.div
+          .style({ width: `${share * 100}%` })
+          .class(css({ height: '100%', borderRightRadius: 'xs', backgroundColor: 'ok' }))
+          .children(),
+      ),
+    h.div
+      .class(
+        cx(
+          css({
+            display: 'grid',
+            width: '10',
+            flexShrink: '0',
+            placeItems: 'center',
+            borderRadius: 'md',
+            color: 'ok',
+          }),
+          DORA_EMPTY,
+        ),
+      )
+      .children(icon(h, Rocket, css({ width: '5', height: '5' }))),
+  )
+
+/* A block per deploy, with the bad ones in red. Past 20 deploys, the blocks show the same share. */
+const deployBlocks = (deploys: number, bad: number, h: H<Message>): Content => {
+  const drawn = Math.min(deploys, DEPLOY_BLOCKS)
+  const failed = bad === 0 ? 0 : Math.max(1, Math.round((bad / Math.max(1, deploys)) * drawn))
+  return h.div
+    .class(
+      css({
+        display: 'grid',
+        width: '100%',
+        height: '100%',
+        gridTemplateColumns: 'repeat(10, minmax(0, 1fr))',
+        gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
+        gap: '3px',
+      }),
+    )
+    .children(
+      ...Array.from({ length: DEPLOY_BLOCKS }, (_, index) =>
+        h.span
+          .key(`deploy-${index}`)
+          .class(
+            cx(
+              css({ borderRadius: 'xs' }),
+              index < failed
+                ? css({ backgroundColor: 'danger' })
+                : index < drawn
+                  ? css({ backgroundColor: 'ok' })
+                  : DORA_EMPTY,
+            ),
+          )
+          .children(),
+      ),
+    )
+}
+
+/* A column per Bad deploy, filled as high as its recovery took, with the newest last. */
+const recoveries = (times: ReadonlyArray<number>, h: H<Message>): Content => {
+  const longest = Math.max(1, ...times)
+  return h.div
+    .class(
+      css({
+        display: 'grid',
+        width: '100%',
+        height: '100%',
+        gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+        gap: '3px',
+      }),
+    )
+    .children(
+      ...Array.from({ length: RECOVERY_BARS }, (_, index) => {
+        const time = times[index]
+        return h.div
+          .key(`recovery-${index}`)
+          .class(
+            cx(
+              css({
+                display: 'flex',
+                alignItems: 'flex-end',
+                overflow: 'hidden',
+                borderRadius: 'sm',
+              }),
+              DORA_EMPTY,
+            ),
+          )
+          .children(
+            time === undefined
+              ? undefined
+              : h.div
+                  .style({ height: `${Math.max(15, (time / longest) * 100)}%` })
+                  .class(css({ width: '100%', borderTopRadius: 'xs', backgroundColor: 'warn' }))
+                  .children(),
+          )
+      }),
+    )
+}
+
 const doraCard = (game: Game, h: H<Message>): Child => {
   const t = copy(h)
 
   if (game.sandbox || !pipelineOf(game)) return undefined
   const dora = doraMetrics(game)
-  const stat = (label: string, value: string): Content =>
+  const untilDeploy = serviceOf(game).nextDeployAt - game.time
+  const recovered = game.postmortems
+    .filter((entry) => entry.kind === 'bad-deploy')
+    .map((entry) => entry.mttr)
+  const tile = (label: string, value: string | null, picture: Content): Content =>
     h.div
       .class(
-        css({
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '1',
-          minWidth: '0',
-        }),
+        cx(
+          WELL,
+          css({
+            display: 'flex',
+            minWidth: '0',
+            flexDirection: 'column',
+            borderRadius: 'lg',
+            padding: '2.5',
+          }),
+        ),
       )
       .children(
-        h.span.class(EYEBROW).children(label),
-        h.span
+        h.div
+          .attr('aria-hidden', 'true')
+          .class(css({ height: '10', marginBottom: '2.5' }))
+          .children(picture),
+        h.dt
+          .class(css({ order: '1', fontSize: 'type.11-5', color: 'mutedForeground' }))
+          .children(label),
+        h.dd
           .class(
             cx(
               FIGURE,
-              css({
-                fontSize: 'type.16',
-              }),
+              css({ margin: '0', fontSize: 'type.15' }),
+              value === null && css({ color: 'mutedForeground' }),
             ),
           )
-          .children(value),
+          .children(value ?? '—'),
       )
   return h.section
     .key('dora')
@@ -3040,20 +3176,36 @@ const doraCard = (game: Game, h: H<Message>): Child => {
     )
     .children(
       heading(t.team.dORAMetrics, undefined, h),
-      h.div
+      h.dl
         .class(
           css({
             display: 'grid',
             gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-            columnGap: '4',
-            rowGap: '3.5',
+            gap: '2',
+            margin: '0',
           }),
         )
         .children(
-          stat(t.team.deployFrequency, t.team.perDay(dora.deploysPerDay.toFixed(1))),
-          stat(t.team.leadTime, wait(t, dora.leadTime)),
-          stat(t.team.changeFailureRate, `${Math.round(dora.changeFailureRate * 100)}%`),
-          stat(t.team.mttr, dora.mttr === null ? '—' : wait(t, dora.mttr)),
+          tile(
+            t.team.deployFrequency,
+            t.team.perDay(dora.deploysPerDay.toFixed(1)),
+            dayOfDeploys(dora.deploysPerDay, h),
+          ),
+          tile(
+            t.team.leadTime,
+            wait(t, dora.leadTime),
+            releaseUnderWay(clamp(1 - untilDeploy / dora.leadTime), h),
+          ),
+          tile(
+            t.team.changeFailureRate,
+            `${Math.round(dora.changeFailureRate * 100)}%`,
+            deployBlocks(game.deploys, game.badDeploys, h),
+          ),
+          tile(
+            t.team.mttr,
+            dora.mttr === null ? null : wait(t, dora.mttr),
+            recoveries(recovered, h),
+          ),
         ),
     )
 }

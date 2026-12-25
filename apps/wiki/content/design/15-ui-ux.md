@@ -354,6 +354,11 @@ change failure rate, and failed deployment recovery time (MTTR) once a CI/CD Pip
 ([Deploy frequency](/design/08-team-and-velocity#deploy-frequency)). It reads nothing in a Sandbox
 and nothing before a Pipeline, because the one shared pipeline has nothing to measure yet.
 
+Each metric has a picture above its number. Deploy frequency cuts one day into a block per deploy.
+Lead time fills toward a rocket until the next slot. Change failure rate draws a block per deploy, up
+to 20, with the bad ones in red, and past 20 deploys the blocks show the same share. MTTR draws a
+column for each Bad deploy among the last four Postmortems, filled as high as its recovery took.
+
 ### The Live column
 
 A live Feature's card shows what its users have and what Analytics reads from it. A Feature that owns

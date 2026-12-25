@@ -7,13 +7,30 @@ VERSION=0.0.19
 # The installer checks the toolchain against the release's checksums. This checks the installer.
 INSTALLER_SHA256=2e2c0e901fda87443130bc45e69678974c581a466e645b441b3dc0d0dfe44ab8
 
-if ! command -v clang >/dev/null || ! command -v wasm-ld >/dev/null; then
+# Debian 12 names Clang 14 `clang`, so the versioned packages are linked ahead of it on PATH.
+LLVM=19
+
+has_llvm() {
+  local version
+  version="$(clang -dumpversion 2>/dev/null)" || return 1
+  ((${version%%.*} >= 16)) && command -v wasm-ld >/dev/null
+}
+
+if ! has_llvm; then
   if ! command -v apt-get >/dev/null; then
     echo 'Install Clang 16 or newer and lld first (macOS: brew install llvm lld).' >&2
     exit 1
   fi
   sudo -n apt-get update -qq
-  sudo -n apt-get install -y -qq clang lld
+  sudo -n apt-get install -y -qq "clang-$LLVM" "lld-$LLVM"
+  for tool in clang wasm-ld; do
+    sudo -n ln -sf "/usr/lib/llvm-$LLVM/bin/$tool" "/usr/local/bin/$tool"
+  done
+  hash -r
+  if ! has_llvm; then
+    echo "Clang on PATH is still older than 16: $(command -v clang)" >&2
+    exit 1
+  fi
 fi
 
 if [[ "$("$HOME/.blood/bin/blood" --version 2>/dev/null || true)" != "blood $VERSION "* ]]; then

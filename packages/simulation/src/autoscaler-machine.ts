@@ -56,5 +56,3 @@ export const autoscalerMachine = Machine.make({ root: States, events: Events }).
 
 export const step = (scaler: Autoscaler, event: AutoscalerEvent): Autoscaler =>
   planState(autoscalerMachine, scaler, event)
-
-export const isScaling = Autoscaler.guards.Scaling

@@ -1090,7 +1090,7 @@ const readLedger = (solver: Solver, game: Game): Ledger => {
     velocity: num(),
     failing: kindList() as Array<RequestKind>,
     forecastPeak: forecastPeakOf(game, demand),
-    bottleneck: nodeId(num()),
+    bottleneck: null,
     bottleneckByKind: {} as Building<string | null>,
   }
   for (let left = num(); left > 0; left -= 1) {

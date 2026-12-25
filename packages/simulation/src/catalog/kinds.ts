@@ -1,10 +1,5 @@
 // The kind lists are written in content/kinds.qm and compiled by qmc.
-import {
-  BACKEND_KINDS,
-  REQUEST_KINDS,
-  type BackendKind,
-  type RequestKind,
-} from '../generated/kinds.ts'
+import { REQUEST_KINDS, type RequestKind } from '../generated/kinds.ts'
 export {
   BACKEND_KINDS,
   DATA_KINDS,
@@ -32,12 +27,9 @@ export {
 } from '../generated/kinds.ts'
 import { KINDS } from '../generated/kinds.ts'
 
-import type { InsightPool, Kind } from '../generated/types.ts'
+import type { InsightPool } from '../generated/types.ts'
 
 export type { InsightPool, Kind, KindInfo, RequestProfile } from '../generated/types.ts'
-
-export const isBackendKind = (kind: Kind): kind is BackendKind =>
-  (BACKEND_KINDS as ReadonlyArray<Kind>).includes(kind)
 
 export const POOLS: Record<InsightPool, Readonly<{ label: string; color: number }>> = {
   ...(Object.fromEntries(

@@ -50,6 +50,4 @@ export const nodeServiceMachine = Machine.make({ root: States, events: Events })
 export const step = (service: NodeService, event: NodeServiceEvent): NodeService =>
   planState(nodeServiceMachine, service, event)
 
-export const isShut = hasTag('Shut')
-
 export const isDraining = hasTag('Draining')

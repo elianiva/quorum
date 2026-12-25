@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
 import {
   CHALLENGES,
-  bucketOf,
   challengeById,
   dailyDrill,
   runChallenge,
@@ -50,9 +49,7 @@ describe('Challenges', () => {
         const start = run(challenge, challenge.start())
         expect(start.passed).toBe(false)
         for (const axis of ['cost', 'tail', 'complexity'] as const)
-          expect(bucketOf(challenge.edges[axis], passed[axis])).toBeLessThan(
-            challenge.edges[axis].length,
-          )
+          expect(passed[axis]).toBeLessThanOrEqual(Math.max(...challenge.edges[axis]))
       },
     )
 

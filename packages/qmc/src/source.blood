@@ -13,11 +13,6 @@ pub fn Span.new(file: u32, start: u64, end: u64) -> Span {
     Span { file, start: start.to_u32(), end: end.to_u32() }
 }
 
-/// The span from the start of `from` to the end of `to`, in the same file.
-pub fn Span.to(from: Span, to: Span) -> Span {
-    Span { end: std.num.max(to.end, from.end), ..from }
-}
-
 pub struct SourceFile {
     pub name: str
     pub text: str

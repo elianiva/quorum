@@ -259,8 +259,8 @@ and a bare name in that column is the key itself, so `:language php` and
 `:export-solver` marks a table or def whose columns the Solver catalog exports. Every row of such a
 table fills every column with one type of value, because the Solver reads each column as one
 array. A table that also has
-`:ids` gets a namespace named after the id array without `_IDS`, so `SEARCH_VARIANT_IDS` becomes
-`search_variant`. The `(solver …)` form in `content/solver.qm` declares everything else the Solver
+`:ids` gets a namespace named after the id array without `_IDS`, so `SEARCH_HEAP_IDS` becomes
+`search_heap`. The `(solver …)` form in `content/solver.qm` declares everything else the Solver
 reads; see [The Solver catalog](#the-solver-catalog).
 
 ```lisp

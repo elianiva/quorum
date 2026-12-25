@@ -5,7 +5,7 @@
 ; the catalog exports is written too, and an :export-solver table writes all of its columns.
 (solver
   (axis kind :of (request-kinds backend-kinds) :count NK :names KINDS :module kind)
-  (axis request :of request-kinds :count NR :test is_request_kind)
+  (axis request :of request-kinds :count NR)
   (axis backend :of backend-kinds :count NB :module backend)
   (columns profiles :over request
     (PROFILE_CPU cpu)
@@ -24,8 +24,8 @@
   (matrix PROFILE_ASYNC_CALLS profiles :field asyncCalls :rows request :cols kind :default 0)
   (columns kinds :over kind
     (KIND_VALUE value :default 0))
-  (axis language :of language-ids :count LANGUAGE_COUNT :names LANGUAGE_IDS :module language)
-  (axis runtime :of runtime-ids :count RUNTIME_COUNT :names RUNTIME_IDS :module runtime)
+  (axis language :of language-ids :names LANGUAGE_IDS :module language)
+  (axis runtime :of runtime-ids :names RUNTIME_IDS :module runtime)
   (columns runtimes :over runtime
     (RUNTIME_LANGUAGE language :index language)
     (RUNTIME_MODEL model :enum Concurrency)
@@ -52,15 +52,10 @@
   (columns languages :over language
     (LANGUAGE_VELOCITY velocity)
     (LANGUAGE_SESSION_KB sessionKB)
-    (LANGUAGE_ARM_SPEED armSpeed)
-    (LANGUAGE_BLAST blast))
+    (LANGUAGE_ARM_SPEED armSpeed))
   (columns cold-start-ms :over language
     (COLD_START_MS :default native-cold-ms))
-  (axis framework
-    :of    framework-ids
-    :count FRAMEWORK_COUNT
-    :names FRAMEWORK_IDS
-    :index framework_index)
+  (axis framework :of framework-ids :names FRAMEWORK_IDS)
   (columns frameworks :over framework
     (FRAMEWORK_OVERHEAD overhead)
     (FRAMEWORK_VELOCITY velocity)
@@ -77,9 +72,8 @@
     (COLLECTOR_MEMORY memory))
   (columns gogc
     (GOGC_CPU cpu)
-    (GOGC_MEMORY memory)
-    (GOGC_VALUES gogc))
-  (axis db :of db-engines :index db_engine_index)
+    (GOGC_MEMORY memory))
+  (axis db :of db-engines)
   (columns db-engines :over db
     (DB_CONNECTIONS connections)
     (DB_CONNECTION_MB connectionMB)
@@ -98,18 +92,15 @@
     (SHARD_HOT hot)
     (SHARD_CROSS cross)
     (SHARD_FAR_MS farMs))
-  (axis component :of component-ids :count COMPONENT_COUNT :names COMPONENT_IDS :module component)
+  (axis component :of component-ids :names COMPONENT_IDS :module component)
   (masks components :over component :bits kind
     (COMPONENT_ACCEPTS accepts)
     (COMPONENT_SENDS sends)
     (COMPONENT_FALLBACK fallback))
   (columns components :over component
-    (COMPONENT_STACK stack)
     (COMPONENT_LIMITING limiting)
-    (COMPONENT_COLD_START coldStart)
     (COMPONENT_TAP tap)
     (COMPONENT_LATENCY latency :default 0)
-    (COMPONENT_STEPS steps)
     (COMPONENT_FIXED fixed))
   (columns flat-capacity :over component
     (FLAT_CAPACITY :default 0))
@@ -124,11 +115,6 @@
   (pairs REGION_RTT rtt :over region :join "-" :default 0)
   (axis venture :of venture-ids)
   (columns ventures :over venture
-    (VENTURE_VALUE value)
-    (VENTURE_MARKET market)
-    (VENTURE_AMPLITUDE amplitude)
-    (VENTURE_PEAK peak)
-    (VENTURE_WEEKEND weekend)
     (VENTURE_DEADLINE constraint.deadline :default -1)
     (VENTURE_STALE_FINE constraint.staleFine))
   (axis research :of research-ids :count RESEARCH_COUNT :names RESEARCH_IDS :module research)

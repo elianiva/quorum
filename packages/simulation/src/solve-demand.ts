@@ -8,7 +8,6 @@ import {
   DIURNAL_AMPLITUDE,
   REQUEST_KINDS,
   RPS_PER_USER,
-  WEEKEND_FACTOR,
   type RequestKind,
 } from './catalog.ts'
 import { ventureOf } from './founding.ts'
@@ -18,16 +17,6 @@ import { has } from './lookups.ts'
 import { regional, regionalCycle, userSharesOf } from './regions.ts'
 import { type Game } from './state.ts'
 import { activeIncident } from './state.ts'
-
-export const diurnal = (time: number): number => {
-  const minute = calendarMinute(time) % 1440
-  return 1 + DIURNAL_AMPLITUDE * cosTurns((minute - 20 * 60) / 1440)
-}
-
-export const weekly = (time: number): number => {
-  const day = Math.floor(calendarMinute(time) / 1440) % 7
-  return day >= 5 ? WEEKEND_FACTOR : 1
-}
 
 export const ventureDiurnal = (game: Game): number => {
   const venture = ventureOf(game)

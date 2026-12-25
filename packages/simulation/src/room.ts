@@ -57,8 +57,6 @@ export const Vote = Schema.Struct({
 })
 export type Vote = typeof Vote.Type
 
-export const VOTE_ACTIONS = { fund: 'raise', decline: 'decline', exit: 'exit' } as const
-
 export const votePasses = (vote: Vote, connected: ReadonlyArray<string>): boolean =>
   connected.length > 0 &&
   vote.yes.filter((id) => connected.includes(id)).length * 2 > connected.length
@@ -252,9 +250,6 @@ export const applyIntents = (
     : Result.fail(Refusal.NotAllowed({ reason: 'That move did not apply.' }))
 }
 
-export const applyIntent = (game: Game, entry: Intent): Result.Result<Game, Refusal> =>
-  applyIntents(game, [entry])
-
 export const RefusalWire = Schema.TaggedUnion({
   Locked: { what: Schema.String, research: Schema.String },
   TooEarly: { what: Schema.String, era: Schema.String },
@@ -267,18 +262,6 @@ export const RefusalWire = Schema.TaggedUnion({
   Missing: {},
 })
 export type RefusalWire = typeof RefusalWire.Type
-
-export const RoomSnapshot = Schema.Struct({
-  revision: Schema.Finite,
-  time: Schema.Finite,
-  game: Game,
-  samples: Schema.Array(Sample),
-  seats: Schema.Array(Seat),
-  owner: Schema.String,
-  speed: Schema.Finite,
-  vote: Schema.NullOr(Vote),
-})
-export type RoomSnapshot = typeof RoomSnapshot.Type
 
 export const ClientMessage = Schema.TaggedUnion({
   Hello: {

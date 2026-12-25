@@ -18,8 +18,4 @@
 
 (def cdc-rate 20_000)
 
-(def cdc-changes
-  :type const
-  ["q-write" "q-tx" "k-write"])
-
 (def cdc-ms 2)

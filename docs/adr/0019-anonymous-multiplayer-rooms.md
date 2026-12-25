@@ -16,7 +16,7 @@ join it, and the save comes back when the host stops.
 ## The wire
 
 A Seat sends an Intent: the name of a Simulation action and its arguments. The Room runs the same
-action the board runs, through `applyIntent` in `packages/simulation/src/room.ts`, so it refuses
+action the board runs, through `applyIntents` in `packages/simulation/src/room.ts`, so it refuses
 what the board refuses. A result that the `Game` schema cannot read is refused rather than
 broadcast. The browser applies its Intent locally first, then replaces the Board with the next
 snapshot, so a refusal costs one round trip and never a divergence.

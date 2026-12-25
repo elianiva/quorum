@@ -2,7 +2,6 @@ import { Schema } from 'effect'
 import {
   BREADTH,
   REGION_BREADTH,
-  ERA_RECIPES,
   FEATURES,
   INSIGHT_POOLS,
   POOL_FLOOR,
@@ -374,5 +373,3 @@ export const advanceStudies = (
     backlog: game.backlog.filter((item) => !(item.kind === 'spike' && item.ref === head.id)),
   }
 }
-
-export const eraPools = (stage: number): ReadonlyArray<InsightPool> => ERA_RECIPES[stage] ?? []

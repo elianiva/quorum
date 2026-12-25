@@ -62,7 +62,6 @@
 (table search-variants
   :key           id
   :export-solver
-  :ids           search-variant-ids
   [id             name             jvm    capacity  fixedMs  burn  relevance  cap]
   [elasticsearch  "Elasticsearch"  true          1       15     1          0     0]
   [opensearch     "OpenSearch"     true          1       15     1          0     0]

@@ -44,9 +44,3 @@ export const step = (breaker: Breaker, event: BreakerEvent): Breaker =>
   planState(breakerMachine, breaker, event)
 
 export const isOpen = hasTag('Open')
-
-export const openUntil = (breaker: Breaker): number | null =>
-  Breaker.match(breaker, {
-    Closed: () => null,
-    Open: ({ until }) => until,
-  })

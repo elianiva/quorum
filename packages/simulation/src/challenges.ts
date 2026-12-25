@@ -103,7 +103,6 @@ const seriesCLinks = (
 ]
 
 export type ScoreAxis = 'cost' | 'tail' | 'complexity'
-export const SCORE_AXES: ReadonlyArray<ScoreAxis> = ['cost', 'tail', 'complexity']
 
 export type Challenge = Readonly<{
   id: string
@@ -2029,9 +2028,4 @@ export const runChallenge = (
     totals = next.totals
   }
   return Result.succeed(resultOf(challenge, game, totals))
-}
-
-export const bucketOf = (edges: ReadonlyArray<number>, value: number): number => {
-  const index = edges.findIndex((edge) => value <= edge)
-  return index < 0 ? edges.length : index
 }

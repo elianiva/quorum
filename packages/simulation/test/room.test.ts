@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
 import { newGame, preseedGame } from '../src/company.ts'
 import {
-  applyIntent,
   applyIntents,
   ClientMessage,
   intent,
@@ -11,7 +10,6 @@ import {
   planOf,
   RefusalWire,
   ROOM_MAX_INTENTS_PER_FRAME,
-  RoomSnapshot,
   ServerMessage,
   votePasses,
   workIntent,
@@ -36,12 +34,12 @@ describe('plans', () => {
   test('a restore of the board is a move a seat can make', () => {
     const plan = planOf('restoreBoard', [game.nodes, game.links, game.nextId, -5])
     expect(plan).not.toBeNull()
-    const applied = applyIntent(game, plan!)
+    const applied = applyIntents(game, [plan!])
     expect(Result.isSuccess(applied)).toBe(true)
     if (Result.isSuccess(applied)) expect(applied.success.cash).toBe(game.cash - 5)
     expect(
       Result.isFailure(
-        applyIntent(game, intent('restoreBoard', game.nodes, game.links, 1, -game.cash - 1)),
+        applyIntents(game, [intent('restoreBoard', game.nodes, game.links, 1, -game.cash - 1)]),
       ),
     ).toBe(true)
   })
@@ -84,33 +82,33 @@ describe('plans', () => {
 
 describe('intents', () => {
   test('an action intent runs the same action the board runs', () => {
-    const applied = applyIntent(game, intent('move', node.id, 45, 60))
+    const applied = applyIntents(game, [intent('move', node.id, 45, 60)])
     const direct = Actions.move(game, node.id, 45, 60)
     expect(Result.isSuccess(applied)).toBe(true)
     if (Result.isSuccess(applied)) expect(applied.success).toEqual(direct)
   })
 
   test('an action that returns a Game is accepted', () => {
-    const applied = applyIntent(game, intent('move', node.id, 12, 34))
+    const applied = applyIntents(game, [intent('move', node.id, 12, 34)])
     expect(Result.isSuccess(applied)).toBe(true)
     if (Result.isSuccess(applied))
       expect(applied.success.nodes.find((entry) => entry.id === node.id)?.x).toBe(12)
   })
 
   test('the same refusal the board gives comes back', () => {
-    const applied = applyIntent(game, intent('sell', 'nope'))
+    const applied = applyIntents(game, [intent('sell', 'nope')])
     expect(Result.isFailure(applied)).toBe(true)
     if (Result.isFailure(applied)) expect(applied.failure._tag).toBe('Missing')
   })
 
   test('a name outside the registry is refused', () => {
-    const applied = applyIntent(game, { ns: 'actions', name: 'raise', args: [] })
+    const applied = applyIntents(game, [{ ns: 'actions', name: 'raise', args: [] }])
     expect(Result.isFailure(applied)).toBe(true)
   })
 
   test('a Seat cannot decline a round on its own', () => {
     const offered = { ...game, users: ERAS[0]!.raiseAt, round: { _tag: 'Offered' } as const }
-    const applied = applyIntent(offered, { ns: 'actions', name: 'decline', args: [] })
+    const applied = applyIntents(offered, [{ ns: 'actions', name: 'decline', args: [] }])
     expect(Result.isFailure(applied)).toBe(true)
   })
 
@@ -120,7 +118,7 @@ describe('intents', () => {
     if (Result.isFailure(placed)) return
     const lb = placed.success.nodes.find((entry) => entry.type === 'lb')
     if (!lb) throw new Error('no Load Balancer')
-    const applied = applyIntent(placed.success, intent('setPolicy', lb.id, 'round-robin'))
+    const applied = applyIntents(placed.success, [intent('setPolicy', lb.id, 'round-robin')])
     expect(Result.isSuccess(applied)).toBe(true)
     if (Result.isSuccess(applied))
       expect(applied.success.nodes.find((entry) => entry.id === lb.id)?.policy).toBe('round-robin')
@@ -147,9 +145,11 @@ describe('intents', () => {
   })
 
   test('the work and mirror tables are separate', () => {
-    expect(Result.isFailure(applyIntent(game, workIntent('removeTeam', 'nope')))).toBe(true)
-    expect(Result.isFailure(applyIntent(game, mirrorIntent('refreshMirror', 'eu')))).toBe(true)
-    expect(Result.isFailure(applyIntent(game, { ns: 'work', name: 'move', args: [] }))).toBe(true)
+    expect(Result.isFailure(applyIntents(game, [workIntent('removeTeam', 'nope')]))).toBe(true)
+    expect(Result.isFailure(applyIntents(game, [mirrorIntent('refreshMirror', 'eu')]))).toBe(true)
+    expect(Result.isFailure(applyIntents(game, [{ ns: 'work', name: 'move', args: [] }]))).toBe(
+      true,
+    )
   })
 
   test('a malformed result never leaves the Room', () => {
@@ -183,6 +183,7 @@ describe('votes', () => {
 describe('the wire', () => {
   test('a snapshot round-trips', () => {
     const snapshot = {
+      _tag: 'Snapshot' as const,
       revision: 3,
       time: 12.5,
       game: { ...game, history: [] },
@@ -192,8 +193,8 @@ describe('the wire', () => {
       speed: 1,
       vote: null,
     }
-    const encoded = Schema.encodeSync(RoomSnapshot)(snapshot)
-    const decoded = Schema.decodeUnknownSync(RoomSnapshot)(structuredClone(encoded))
+    const encoded = Schema.encodeSync(ServerMessage)(snapshot)
+    const decoded = Schema.decodeUnknownSync(ServerMessage)(structuredClone(encoded))
     expect(decoded).toEqual(snapshot)
   })
 

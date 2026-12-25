@@ -38,9 +38,6 @@ export const leverMultiplier = (step: number): number =>
 
 export const leverDh = (step: number): number => LEVER_DH[Math.max(1, step) - 1] ?? 0
 
-export const leverGrowth = (step: number): number =>
-  step <= 0 ? 1 : (LEVER_GROWTH[Math.min(MAX_LEVER_STEP, step) - 1] ?? 1)
-
 export const leverGrowthTotal = (step: number): number => {
   let factor = 1
   for (let each = 1; each <= Math.min(MAX_LEVER_STEP, step); each += 1)

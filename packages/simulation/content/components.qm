@@ -23,8 +23,6 @@
   (managed "Managed"
     :family data))
 
-(def internet-ms 30)
-
 (def upload-mb 2)
 
 (def authenticated-kinds

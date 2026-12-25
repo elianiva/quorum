@@ -686,8 +686,6 @@ pub fn write_ledger(t: Tree, mut k: Work, routes: [Route], mut desk: Desk) -> f6
     put(mut desk.wire, velocity_of(t, desk.rows))
     put_index(mut desk.wire, failing.len)
     for index in 0..failing.len { put_index(mut desk.wire, failing.at(index)) }
-    // The host asks for the Bottleneck apart from the Ledger.
-    put(mut desk.wire, -1.0)
     put_busiest_by_kind(mut desk.wire, t, desk.rows)
     desk.percentiles.settle(mut desk.wire)
     revenue

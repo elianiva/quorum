@@ -73,7 +73,6 @@ import {
   SYNC_MS,
   REPLICA_BOX_PRICE,
   rttOf,
-  CACHE_KEYS,
   SEARCH_VARIANTS,
   SEARCH_INDEX_SHARE,
   STORE_VARIANTS,
@@ -453,9 +452,6 @@ export const leaderOfGroup = (game: Game, group: string): GameNode | null => {
   return databases.length === 1 && topologyOfGroup(game, group) === 'single' ? databases[0]! : null
 }
 
-export const replicasOfGroup = (game: Game, group: string): ReadonlyArray<GameNode> =>
-  game.nodes.filter((node) => node.type === 'replica' && dataGroupOf(game, node) === group)
-
 export const replicationPairsOf = (game: Game): ReadonlyArray<{ from: GameNode; to: GameNode }> =>
   game.nodes.flatMap((node) => {
     const primary = primaryOf(game, node)
@@ -775,8 +771,6 @@ export const syncWaitMs = (game: Game, database: GameNode): number => {
 
 export const syncStalled = (game: Game, group: string): boolean =>
   syncReplicasOf(game, group).some((replica) => isDown(replica))
-
-export const cacheKeyHit = (node: GameNode): number => CACHE_KEYS[node.cacheKey].hit
 
 export const rampedOf = (game: Game, node: GameNode): boolean => rampedIdsOf(game).has(node.id)
 

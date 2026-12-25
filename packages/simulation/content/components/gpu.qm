@@ -36,7 +36,6 @@
 (table gpu-types
   :key           id
   :export-solver
-  :ids           gpu-type-ids
   [id    name    burn  tokens  gb]
   [t4    "T4"    0.53     200  16]
   [a100  "A100"   1.8     900  80]
@@ -45,7 +44,6 @@
 (table gpu-models
   :key           id
   :export-solver
-  :ids           gpu-model-ids
   [id      name           gb  speed  value]
   [small   "Small (3B)"    6      2    0.6]
   [medium  "Medium (7B)"  14      1      1]

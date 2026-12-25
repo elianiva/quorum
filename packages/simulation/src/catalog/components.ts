@@ -65,7 +65,7 @@ export {
   LOG_REPLICAS,
   LOG_LOSS,
 } from '../generated/log.ts'
-export { CDC_MS, CDC_RATE, CDC_CHANGES } from '../generated/cdc.ts'
+export { CDC_MS, CDC_RATE } from '../generated/cdc.ts'
 export { MESH_HOP_MS, MESH_OVERHEAD, MESH_INSIGHT, MESH_TAX } from '../generated/mesh.ts'
 export { ROLLOUT_STEPS, ROLLOUT_ALL } from '../generated/ff.ts'
 export {
@@ -248,7 +248,6 @@ export { DSQL_TX, DSQL_READ_COST } from '../generated/dsql.ts'
 export { SYNC_MS, REPLICA_SYNC_MINUTES_PER_GB, REPLICA_BOX_PRICE } from '../generated/replica.ts'
 export { SEARCH_COPY_MINUTES_PER_GB } from '../generated/search.ts'
 export {
-  INTERNET_MS,
   UPLOAD_MB,
   EGRESS_ORIGIN,
   EGRESS_CDN,

@@ -35,7 +35,6 @@
 (table storage-classes
   :key           id
   :export-solver
-  :ids           storage-class-ids
   [id          name                 price  retrieval  archived]
   [standard    "Standard"               1          0  false]
   [infrequent  "Infrequent access"    0.5       0.01  false]

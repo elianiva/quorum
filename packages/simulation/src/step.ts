@@ -180,11 +180,6 @@ export const regionGrowth = (game: Game, ledger: Ledger, pace = LIVE_TUNING.pace
   return perRegion((region) => flows[region].fickle + flows[region].steady)
 }
 
-export const growthOf = (game: Game, ledger: Ledger, pace = LIVE_TUNING.pace): number => {
-  const growth = regionGrowth(game, ledger, pace)
-  return REGIONS.reduce((total, region) => total + growth[region], 0)
-}
-
 // A Sandbox does not grow, but an open breach or credential leak still costs customers. The
 // rate is the Company's one-off loss (15% and 10%) spread over the incident's normal span:
 // -ln(0.85) / 120 s and -ln(0.9) / 90 s, so the loss compounds to those shares by then.

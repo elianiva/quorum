@@ -26,7 +26,6 @@ export const FeatureEvent = Schema.TaggedUnion({
   RolloutChanged: { share: Schema.Finite },
   Sampled: { lift: LiftSample },
   RolledBack: {},
-  Removed: {},
 })
 export type FeatureEvent = typeof FeatureEvent.Type
 
@@ -43,7 +42,6 @@ export const featureMachine = Machine.make({ root: States, events: Events }).han
           target: 'Live',
           data: () => ({ _tag: 'Live', rollout: 1, target: 1, adoption: 0, lift: null }),
         },
-        Removed: { target: 'Awaiting', data: () => ({ _tag: 'Awaiting' }) },
       },
     },
     Live: {
@@ -57,7 +55,6 @@ export const featureMachine = Machine.make({ root: States, events: Events }).han
           data: ({ state, event }) => ({ ...state, lift: event.lift }),
         },
         RolledBack: { target: 'Awaiting', data: () => ({ _tag: 'Awaiting' }) },
-        Removed: { target: 'Awaiting', data: () => ({ _tag: 'Awaiting' }) },
       },
     },
   },

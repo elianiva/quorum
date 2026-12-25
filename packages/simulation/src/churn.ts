@@ -6,7 +6,6 @@ import {
   type DeviceId,
   PROFILES,
   REGIONS,
-  REGION_INFO,
   type RegionId,
   type RequestKind,
 } from './catalog.ts'
@@ -200,5 +199,3 @@ export const churnOf = (game: Game, ledger: Ledger): ReadonlyArray<RegionChurn> 
     })
     .toSorted((a, b) => a.perHour - b.perHour)
 }
-
-export const regionName = (region: RegionId): string => REGION_INFO[region].name

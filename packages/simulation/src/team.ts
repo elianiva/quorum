@@ -125,9 +125,6 @@ export const ownerOf = (game: Game, service: Service): Team =>
 export const serviceOwnedBy = (game: Game, team: Team): Service =>
   game.services.find((service) => service.owner === team.id) ?? serviceOf(game)
 
-export const pagedTeam = (game: Game): Team =>
-  ownerOf(game, serviceOfId(game, activeIncident(game)?.service ?? undefined))
-
 export const featureTouches = (id: FeatureId, kind: RequestKind): boolean => {
   const def = FEATURES[id]
   return (

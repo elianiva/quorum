@@ -124,9 +124,6 @@ export const ackAtOf = (phase: IncidentPhase): number | null =>
 
 export const hasAck = (phase: IncidentPhase): boolean => ackAtOf(phase) !== null
 
-export const isLeftAlone = (phase: IncidentPhase, remaining: number): boolean =>
-  !hasAck(phase) && remaining <= 0
-
 const StateStates = Machine.state({ states: IncidentState.cases })
 const StateEvents = Machine.eventsFromSchemas(IncidentEvent)
 

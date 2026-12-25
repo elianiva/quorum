@@ -442,7 +442,7 @@ The pacing knobs live in `catalog/tuning.ts`, and the cost and salary indexes in
   a test.
 
 Both share the calendar pace, so a calendar day lasts 60 sim seconds. The `tuning` parameter of
-`step`, `growthOf`, `directIncidents`, `raise`, and `decline` selects one.
+`step`, `directIncidents`, `raise`, and `decline` selects one.
 
 | Knob           | Challenge pace                     | Company pace                      | Why they differ                                                                                                 | Constant                                            |
 | -------------- | ---------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |

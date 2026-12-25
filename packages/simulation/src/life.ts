@@ -63,6 +63,3 @@ export const withWarm = (life: Life, warm: number): Life =>
 export const down = (life: Life, left: number, cause: DownCause): Readonly<{ life: Life }> => ({
   life: left === -1 ? stopped(cause, warmOf(life)) : restarting(left, cause, warmOf(life)),
 })
-
-export const lifeOf = (down: number, warm: number, cause: DownCause): Life =>
-  down === -1 ? stopped(cause, warm) : down > 0 ? restarting(down, cause, warm) : warming(warm)

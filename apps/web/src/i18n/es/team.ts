@@ -141,6 +141,7 @@ export const team: Messages['team'] = {
   incidentOn: (name) => `${name} está en curso`,
   engineering: 'Ingeniería',
   team: 'Equipo',
+  work: 'Trabajo',
   sPayroll: (p0: string | number | null) => `${p0}/s de nómina`,
   min: (p0: string | number | null) => `+${p0}/min`,
   boost: (p0: string | number | null) => `Impulsar ${p0}`,

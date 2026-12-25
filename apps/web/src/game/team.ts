@@ -12,7 +12,7 @@ import {
 import { FeatureArea } from '@quorum/simulation/catalog'
 import * as Drag from './drag.ts'
 import type { UpdateReturnWithOutMessage } from './step.ts'
-import { RenameTarget, type Team } from './model.ts'
+import { RenameTarget, type Team, TeamPane } from './model.ts'
 
 export const TeamMessage = UiSchema.TaggedEnum({
   DragChanged: { message: Drag.Message },
@@ -29,6 +29,7 @@ export const TeamMessage = UiSchema.TaggedEnum({
   ResearchTeamCleared: {},
   FeatureQueued: { id: FeatureId },
   AreaPicked: { area: Schema.NullOr(FeatureArea) },
+  PanePicked: { pane: TeamPane },
   FeatureRemoved: { id: FeatureId },
   ServiceNamed: { name: Schema.String },
   ServiceTargetChosen: { target: Schema.String },
@@ -87,6 +88,7 @@ export const initTeam = (): Team => ({
   service: { name: '', kinds: [], target: '', buildIn: null, runtime: null, framework: 'none' },
   rename: null,
   area: null,
+  pane: 'work',
 })
 
 type TeamReturn = UpdateReturnWithOutMessage<Team, TeamMessage, TeamOutMessage>
@@ -142,6 +144,7 @@ export const updateTeam = (team: Team, message: TeamMessage): TeamReturn =>
     FeatureQueued: ({ id }) =>
       out(team, TeamOutMessage.QueueFeature({ id, service: team.service.buildIn })),
     AreaPicked: ({ area }) => ({ model: { ...team, area } }),
+    PanePicked: ({ pane }) => ({ model: { ...team, pane } }),
     FeatureRemoved: ({ id }) => out(team, TeamOutMessage.RemoveFeature({ id })),
     ServiceNamed: ({ name }) => drafted(team, { name }),
     ServiceTargetChosen: ({ target }) => drafted(team, { target }),

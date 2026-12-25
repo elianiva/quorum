@@ -146,6 +146,7 @@ export const team = {
   incidentOn: (name: string) => `${name} is running now`,
   engineering: 'Engineering',
   team: 'Team',
+  work: 'Work',
   sPayroll: (p0: string | number | null) => `${p0}/s payroll`,
   min: (p0: string | number | null) => `+${p0}/min`,
   feature: 'Feature',

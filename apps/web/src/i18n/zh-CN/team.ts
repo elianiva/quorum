@@ -129,6 +129,7 @@ export const team: Messages['team'] = {
   incidentOn: (name) => `${name}正在进行`,
   engineering: '工程',
   team: '团队',
+  work: '工作',
   sPayroll: (p0) => `工资支出 ${p0}/秒`,
   min: (p0) => `+${p0}/分钟`,
   boost: (p0) => `加速${p0}`,

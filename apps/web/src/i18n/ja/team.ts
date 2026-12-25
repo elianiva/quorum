@@ -130,6 +130,7 @@ export const team: Messages['team'] = {
   incidentOn: (name) => `${name}が発生中`,
   engineering: 'エンジニアリング',
   team: 'チーム',
+  work: '作業',
   sPayroll: (p0) => `人件費${p0}/s`,
   min: (p0) => `+${p0}/分`,
   boost: (p0) => `${p0}を加速`,

@@ -246,12 +246,17 @@ const RenameDraft = Schema.Struct({
 })
 export type RenameDraft = typeof RenameDraft.Type
 
+/** The two halves of the Team panel. A narrow window shows one at a time. */
+export const TeamPane = Schema.Literals(['work', 'team'])
+export type TeamPane = typeof TeamPane.Type
+
 export const Team = Schema.Struct({
   drag: Drag.DragModel,
   service: ServiceDraft,
   rename: Schema.NullOr(RenameDraft),
   /* The one area the Features list shows. Without one, it shows every area. */
   area: Schema.NullOr(FeatureArea),
+  pane: TeamPane,
 })
 export type Team = typeof Team.Type
 

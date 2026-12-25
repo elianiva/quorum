@@ -181,7 +181,7 @@ import { money, sharePercent, percent } from '@quorum/ui/game/format'
 import { STACK_LOGOS, type StackLogoId } from '@quorum/ui/game/icons'
 import { serviceTradeoff } from './Tradeoff.ts'
 import { Message } from '../../game/message.ts'
-import { ledgerOf, type Model } from '../../game/model.ts'
+import { ledgerOf, type Model, type TeamPane } from '../../game/model.ts'
 import { identityOf } from '../../game/mail.ts'
 import { glowing, shown } from '../../game/reveal.ts'
 import { copy, localized, nodeTitle, type Messages } from '../../i18n/messages.ts'
@@ -210,7 +210,7 @@ import {
 } from '@quorum/ui/game/bits'
 import { button, stackLogo } from './inspector/shared.ts'
 import { perMinute, serviceName, teamName, workItemName } from './names.ts'
-import { shell } from './shell.ts'
+import { SHELL_TITLE, shell } from './shell.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
@@ -3342,7 +3342,6 @@ const floor = (model: Model, h: H<Message>): Content => {
              their own, and they stop above the dialog's rounded corner. */
           '@media (min-width: 640px) and (min-height: 500px)': {
             marginBottom: 'var(--frame-inset)',
-            paddingInline: '2',
             '& > section': {
               '--quorum-shadows-card': 'none',
               background: 'none',
@@ -3350,14 +3349,10 @@ const floor = (model: Model, h: H<Message>): Content => {
             },
             '& > button': { marginInline: '3' },
           },
+          '@media (min-width: 860px) and (min-height: 500px)': { paddingInline: '2' },
         }),
         SCROLL,
-        css({
-          _compact: {
-            overflow: 'visible',
-            padding: '4',
-          },
-        }),
+        css({ _compact: { padding: '4' } }),
       ),
     )
     .attr('data-team-drag-floor', '')
@@ -4470,7 +4465,7 @@ const column = (
           minHeight: '260px',
           minWidth: '0',
           '@media (max-width: 1199px)': { minHeight: '8rem' },
-          '@media (max-width: 859px)': { minHeight: '0' },
+          _narrow: { minHeight: '0' },
           flexDirection: 'column',
           gap: '1.5',
           borderRadius: 'xl',
@@ -4681,7 +4676,7 @@ const board = (model: Model, h: H<Message>): Content => {
         gap: '2',
         /* The left column takes 348px of the window, so four columns need a wide one. */
         '@media (max-width: 1199px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
-        '@media (max-width: 859px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
+        _narrow: { gridTemplateColumns: 'minmax(0, 1fr)' },
       }),
     )
     .onMount(TeamDrag({}))
@@ -6062,11 +6057,6 @@ const work = (model: Model, h: H<Message>): Content => {
           padding: '4',
         }),
         SCROLL,
-        css({
-          _compact: {
-            overflow: 'visible',
-          },
-        }),
       ),
     )
     .children(
@@ -6162,6 +6152,9 @@ const work = (model: Model, h: H<Message>): Content => {
     )
 }
 
+/* Below this size the two columns do not fit side by side, so tabs show one at a time. */
+const ONE_PANE = '@media (max-width: 859px), (max-height: 499px)'
+
 /* The work sits in a rounded frame, as the board does. The dialog's title and its left column are
    one surface around it, so no line splits the two columns. */
 const WORK_FRAME = css({
@@ -6185,14 +6178,46 @@ const WORK_FRAME = css({
     borderRadius: 'inherit',
     boxShadow: 'inset var(--frame-outline)',
   },
+  [ONE_PANE]: { marginLeft: 'var(--frame-inset)' },
   _compact: {
-    display: 'block',
-    overflow: 'visible',
-    margin: '0',
+    margin: '0 !important',
     borderRadius: '0',
     _after: { display: 'none' },
   },
 })
+
+const paneTab = (model: Model, pane: TeamPane, label: string, h: H<Message>): Content => {
+  const on = model.board.team.pane === pane
+  /* A cue inside the hidden work rings its tab instead. */
+  const cue =
+    pane === 'work' && !on && (glowing(model, 'engineering') || glowing(model, 'autopilot'))
+  return h.button
+    .key(pane)
+    .attr('type', 'button')
+    .attr('data-pane-tab', pane)
+    .attr('aria-pressed', on ? 'true' : 'false')
+    .on('click', () => Message.TeamChanged({ message: TeamMessage.PanePicked({ pane }) }))
+    .class(
+      cx(
+        css({
+          position: 'relative',
+          height: '7',
+          borderRadius: 'full',
+          paddingInline: '3.5',
+          fontSize: 'type.14',
+          fontWeight: 'medium',
+          whiteSpace: 'nowrap',
+          /* A finger needs more height than the tab draws. */
+          _after: { content: '""', position: 'absolute', insetInline: '0', insetBlock: '-8px' },
+        }),
+        on
+          ? css({ layerStyle: 'raised', boxShadow: 'raised', color: 'foreground' })
+          : css({ color: 'mutedForeground', _hover: { color: 'foreground' } }),
+        cue && 'cue-glow',
+      ),
+    )
+    .children(label)
+}
 
 export const teamPanel = (h: H<Message>, model: Model): View.Content<Message> | undefined => {
   if (model.panel !== 'team') return undefined
@@ -6235,6 +6260,7 @@ export const teamPanel = (h: H<Message>, model: Model): View.Content<Message> | 
               backgroundColor: 'well',
               paddingInline: '3',
               paddingBlock: '1',
+              [ONE_PANE]: { paddingBlock: '1.5' },
               fontSize: 'type.15',
               whiteSpace: 'nowrap',
               boxShadow: 'well',
@@ -6248,6 +6274,8 @@ export const teamPanel = (h: H<Message>, model: Model): View.Content<Message> | 
               css({
                 fontSize: 'type.11',
                 color: 'ok',
+                /* A phone has no room for it beside the tabs, and each team shows its own rate. */
+                '@media (max-width: 419px)': { display: 'none' },
               }),
             )
             .children(t.team.min(perMinute(rate))),
@@ -6255,25 +6283,58 @@ export const teamPanel = (h: H<Message>, model: Model): View.Content<Message> | 
     ],
     [
       h.div
+        .key('body')
+        .attr('data-pane', model.board.team.pane)
         .class(
           css({
             display: 'grid',
             minHeight: '0',
             flex: '1 1 0%',
             gridTemplateColumns: '348px minmax(0, 1fr)',
-            _narrow: { gridTemplateColumns: 'minmax(0, 1fr)' },
+            [ONE_PANE]: {
+              gridTemplateColumns: 'minmax(0, 1fr)',
+              '&[data-pane="work"] > :first-child, &[data-pane="team"] > :last-child': {
+                display: 'none',
+              },
+            },
             _compact: {
-              display: 'block',
-              overflowY: 'auto',
               borderTopWidth: '1px',
               borderTopStyle: 'solid',
               borderColor: 'hairline',
-              paddingBottom: 'env(safe-area-inset-bottom)',
             },
           }),
         )
         .children(floor(model, h), h.div.class(WORK_FRAME).children(work(model, h))),
     ],
-    css({ maxWidth: '1360px', height: 'min(820px, 100%)' }),
+    css({
+      maxWidth: '1360px',
+      height: 'min(820px, 100%)',
+      /* The tabs and the close key line up with the frame below them. */
+      '@media (min-width: 640px) and (max-width: 859px) and (min-height: 500px)': {
+        '& > :first-child': { padding: 'var(--frame-inset)' },
+      },
+    }),
+    h.div.children(
+      h.span
+        .key('title')
+        .class(cx(SHELL_TITLE, css({ [ONE_PANE]: { display: 'none' } })))
+        .children(t.team.team),
+      h.div
+        .key('panes')
+        .attr('role', 'group')
+        .attr('aria-label', t.team.team)
+        .class(
+          css({
+            display: 'none',
+            gap: '0.75',
+            padding: '0.75',
+            borderRadius: 'full',
+            backgroundColor: 'well',
+            boxShadow: 'well',
+            [ONE_PANE]: { display: 'flex' },
+          }),
+        )
+        .children(paneTab(model, 'work', t.team.work, h), paneTab(model, 'team', t.team.team, h)),
+    ),
   )
 }

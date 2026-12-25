@@ -288,7 +288,9 @@ Rule: no action needs more than five repeated clicks without a bulk alternative.
 ### The Services card
 
 On a wide window the Team panel shows its work area in the same rounded frame as the board. The
-Services and teams sit beside it on the panel's own surface.
+Services and teams sit beside it on the panel's own surface. A window under 860 px wide or 500 px
+tall has no room for both, so two tabs, **Work** and **Team**, show one at a time. The panel opens on
+Work.
 
 The Team panel opens with the Company's Services ([Services](/design/08-team-and-velocity#services)),
 one row per codebase. A row carries its name, a badge naming the team that owns it, its KLOC, tech

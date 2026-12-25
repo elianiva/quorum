@@ -22,7 +22,10 @@ const PanelFocus = Mount.make('PanelFocus', {}, (element: HTMLElement) =>
           element.focus()
           const onKeyDown = (event: KeyboardEvent) => {
             if (event.key !== 'Tab') return
-            const items = [...element.querySelectorAll<HTMLElement>(FOCUSABLE)]
+            /* A hidden control takes no focus, so it cannot mark either end. */
+            const items = [...element.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+              (item) => item.getClientRects().length > 0,
+            )
             const first = items[0]
             const last = items[items.length - 1]
             if (first === undefined || last === undefined) return
@@ -106,7 +109,7 @@ const SHELL_HEAD = css({
   },
 })
 
-const SHELL_TITLE = css({
+export const SHELL_TITLE = css({
   fontSize: 'type.17',
   fontWeight: 'semibold',
   letterSpacing: 'tight',
@@ -123,7 +126,7 @@ const SHELL_CLOSE = css({
 })
 
 /** The frame every game panel shares: an overlay and a dialog that traps focus, with a title,
-    the panel's own tools, and a close button. */
+    the panel's own tools, and a close button. A panel with tabs passes its own `lead`. */
 export const shell = (
   h: H<Message>,
   t: Messages,
@@ -131,6 +134,7 @@ export const shell = (
   right: ReadonlyArray<Child>,
   body: ReadonlyArray<Child>,
   width: string,
+  lead: Child = h.span.class(SHELL_TITLE).children(title),
 ): Content =>
   h.div
     .attr('data-exit', 'gesture')
@@ -146,7 +150,7 @@ export const shell = (
         .class(cx(DIALOG, width, FLOAT, 'enter-modal'))
         .children(
           h.div.class(SHELL_HEAD).children(
-            h.span.class(SHELL_TITLE).children(title),
+            lead,
             h.div.class(SHELL_TOOLS).children(
               ...right,
               button(

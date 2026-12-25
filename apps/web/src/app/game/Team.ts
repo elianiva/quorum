@@ -3186,12 +3186,24 @@ const floor = (model: Model, h: H<Message>): Content => {
           minHeight: '0',
           flexDirection: 'column',
           gap: '3',
-          padding: '4',
+          /* On a wide window the dialog itself is these sections' surface, so they draw no card of
+             their own, and they stop above the dialog's rounded corner. */
+          '@media (min-width: 640px) and (min-height: 500px)': {
+            marginBottom: 'var(--frame-inset)',
+            paddingInline: '2',
+            '& > section': {
+              '--quorum-shadows-card': 'none',
+              background: 'none',
+              paddingInline: '3',
+            },
+            '& > button': { marginInline: '3' },
+          },
         }),
         SCROLL,
         css({
           _compact: {
             overflow: 'visible',
+            padding: '4',
           },
         }),
       ),
@@ -4305,6 +4317,8 @@ const column = (
           display: 'flex',
           minHeight: '260px',
           minWidth: '0',
+          '@media (max-width: 1199px)': { minHeight: '8rem' },
+          '@media (max-width: 859px)': { minHeight: '0' },
           flexDirection: 'column',
           gap: '1.5',
           borderRadius: 'xl',
@@ -4513,9 +4527,9 @@ const board = (model: Model, h: H<Message>): Content => {
         display: 'grid',
         gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
         gap: '2',
-        _narrow: {
-          gridTemplateColumns: 'repeat(1, minmax(0, 1fr))',
-        },
+        /* The left column takes 348px of the window, so four columns need a wide one. */
+        '@media (max-width: 1199px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+        '@media (max-width: 859px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
       }),
     )
     .onMount(TeamDrag({}))
@@ -5911,6 +5925,8 @@ const work = (model: Model, h: H<Message>): Content => {
           .class(
             css({
               display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'flex-end',
               alignItems: 'center',
               gap: '2',
             }),
@@ -5994,6 +6010,38 @@ const work = (model: Model, h: H<Message>): Content => {
     )
 }
 
+/* The work sits in a rounded frame, as the board does. The dialog's title and its left column are
+   one surface around it, so no line splits the two columns. */
+const WORK_FRAME = css({
+  position: 'relative',
+  display: 'flex',
+  minWidth: '0',
+  minHeight: '0',
+  flexDirection: 'column',
+  overflow: 'hidden',
+  marginRight: 'var(--frame-inset)',
+  marginBottom: 'var(--frame-inset)',
+  borderRadius: 'var(--frame-radius)',
+  backgroundColor: 'canvas',
+  /* The outline sits over the work, so a card that scrolls past does not cover it. */
+  _after: {
+    content: '""',
+    position: 'absolute',
+    inset: '0',
+    zIndex: '20',
+    pointerEvents: 'none',
+    borderRadius: 'inherit',
+    boxShadow: 'inset var(--frame-outline)',
+  },
+  _compact: {
+    display: 'block',
+    overflow: 'visible',
+    margin: '0',
+    borderRadius: '0',
+    _after: { display: 'none' },
+  },
+})
+
 export const teamPanel = (h: H<Message>, model: Model): View.Content<Message> | undefined => {
   if (model.panel !== 'team') return undefined
   const t = copy(h)
@@ -6060,37 +6108,19 @@ export const teamPanel = (h: H<Message>, model: Model): View.Content<Message> | 
             display: 'grid',
             minHeight: '0',
             flex: '1 1 0%',
-            gridTemplateColumns: '360px minmax(0, 1fr)',
-            borderTopWidth: '1px',
-            borderTopStyle: 'solid',
-            borderColor: 'hairline',
+            gridTemplateColumns: '348px minmax(0, 1fr)',
             _narrow: { gridTemplateColumns: 'minmax(0, 1fr)' },
             _compact: {
               display: 'block',
               overflowY: 'auto',
+              borderTopWidth: '1px',
+              borderTopStyle: 'solid',
+              borderColor: 'hairline',
               paddingBottom: 'env(safe-area-inset-bottom)',
             },
           }),
         )
-        .children(
-          h.div
-            .class(
-              css({
-                display: 'flex',
-                minHeight: '0',
-                flexDirection: 'column',
-                borderRightWidth: '1px',
-                borderRightStyle: 'solid',
-                borderColor: 'hairline',
-                backgroundColor: 'nested',
-                _narrow: {
-                  borderRightWidth: '0px',
-                },
-              }),
-            )
-            .children(floor(model, h)),
-          work(model, h),
-        ),
+        .children(floor(model, h), h.div.class(WORK_FRAME).children(work(model, h))),
     ],
     css({ maxWidth: '1360px', height: 'min(820px, 100%)' }),
   )

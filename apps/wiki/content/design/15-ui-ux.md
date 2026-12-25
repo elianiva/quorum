@@ -287,6 +287,9 @@ Rule: no action needs more than five repeated clicks without a bulk alternative.
 
 ### The Services card
 
+On a wide window the Team panel shows its work area in the same rounded frame as the board. The
+Services and teams sit beside it on the panel's own surface.
+
 The Team panel opens with the Company's Services ([Services](/design/08-team-and-velocity#services)),
 one row per codebase. A row carries its name, a badge naming the team that owns it, its KLOC, tech
 debt and Burn, its Stack as a language select and a framework select, and the Features it carries.

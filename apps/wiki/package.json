@@ -16,7 +16,6 @@
     "@quorum/styled-system": "workspace:*",
     "@quorum/ui": "workspace:*",
     "effect": "4.2.0",
-    "js.foresight": "^4.2.1",
     "katex": "0.19.1",
     "lucide": "1.86.0",
     "minisearch": "7.2.0",

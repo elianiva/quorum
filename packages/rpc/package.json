@@ -3,8 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./system": "./src/system.ts"
+    ".": "./src/index.ts"
   },
   "scripts": {
     "typecheck": "tsrs --noEmit -p tsconfig.json && effect-tsgo diagnostics --strict --project tsconfig.json",

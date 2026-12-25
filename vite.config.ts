@@ -9,7 +9,6 @@ const ignored = [
   'node_modules/**',
   'dist/**',
   'coverage/**',
-  'apps/web/art/kit/**',
   '**/.blood/**',
 ]
 

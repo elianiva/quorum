@@ -17,7 +17,6 @@
     "@quorum/simulation": "workspace:*",
     "@quorum/styled-system": "workspace:*",
     "@typeonce/effect-machine": "0.48.0",
-    "d3-shape": "^3.2.1",
     "effect": "4.2.0",
     "lucide": "1.86.0",
     "pixi.js": "8.23.0",
@@ -28,7 +27,6 @@
     "@pandacss/preset-base": "catalog:",
     "@pandacss/preset-panda": "catalog:",
     "@quorum/verification": "workspace:*",
-    "@types/d3-shape": "^3.2.0",
     "@types/node": "26.6.11",
     "vitest": "5.1.2"
   }

@@ -94,30 +94,6 @@ export const newSaveJson = (game: Parameters<typeof solveFlow>[0]): string =>
     }),
   )
 
-export const WriteCompany = Command.make(
-  'WriteCompany',
-  {
-    args: {
-      id: Schema.String,
-      index: SaveIndex,
-      json: Schema.String,
-    },
-  },
-  ({ id, index, json }) =>
-    Effect.promise(async () => {
-      await writeCompany(companyDb(), id, json)
-      writeStored(SAVE_INDEX_KEY, JSON.stringify(index))
-      return TitleMessage.Synced()
-    }),
-)
-
-export const WriteIndex = Command.make('WriteIndex', { args: { index: SaveIndex } }, ({ index }) =>
-  Effect.sync(() => {
-    writeStored(SAVE_INDEX_KEY, JSON.stringify(index))
-    return TitleMessage.Synced()
-  }),
-)
-
 export const WriteFounder = Command.make(
   'WriteFounder',
   { args: { founder: Founder } },

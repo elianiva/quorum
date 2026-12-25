@@ -611,16 +611,6 @@ export const TitlePage = Html.component({
         notice: null,
       }).run(Router.push(AppRoute, AppRoute.Company()).pipe(Command.asNoop)),
 
-    SaveImported: ($, { index, current }) =>
-      $.set({
-        ...$.model,
-        saves: { _tag: 'Ready', index },
-        current,
-        saveFocus: null,
-        saveConfirm: { _tag: 'List' },
-        notice: null,
-      }).run(Router.push(AppRoute, AppRoute.Company()).pipe(Command.asNoop)),
-
     ImportFailed: ($, { message }) =>
       $.evolve({ notice: message }).run(ClearNotice.make({ message })),
 

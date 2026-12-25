@@ -65,16 +65,6 @@ export const Message = UiSchema.TaggedEnum({
     containerId: Schema.String,
     index: Schema.Finite,
   },
-  PressedArrowKey: {
-    direction: Schema.Literals([
-      'Down',
-      'Left',
-      'Right',
-      'Up',
-      'NextContainer',
-      'PreviousContainer',
-    ]),
-  },
   CompletedResolveKeyboardMove: {
     targetContainerId: Schema.String,
     targetIndex: Schema.Finite,
@@ -178,17 +168,6 @@ export const update = (
           },
         },
       }
-
-    case 'PressedArrowKey': {
-      if (state._tag !== 'KeyboardDragging') return { model }
-      const targetIndex =
-        message.direction === 'Down'
-          ? state.targetIndex + 1
-          : message.direction === 'Up'
-            ? Math.max(0, state.targetIndex - 1)
-            : state.targetIndex
-      return { model: { dragState: { ...state, targetIndex } } }
-    }
 
     case 'CompletedResolveKeyboardMove':
       if (state._tag !== 'KeyboardDragging') return { model }

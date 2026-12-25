@@ -1,12 +1,9 @@
-import { HardDrive } from 'lucide'
 import { compact, money } from '../game/format.ts'
 import { STORAGE_CLASSES } from '@quorum/simulation/catalog'
 import { burnOf } from '@quorum/simulation/lookups'
 import { type ComponentView } from './shared.ts'
 
 export const storage: ComponentView = {
-  icon: HardDrive,
-  layout: { rows: 4, inRow: 0, outRow: null, footer: false },
   rows: ({ game, node, inbound }) => {
     return [
       inbound,

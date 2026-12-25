@@ -1,4 +1,3 @@
-import { ListOrdered } from 'lucide'
 import { compact, queueWait } from '../game/format.ts'
 import { type ComponentView } from './shared.ts'
 
@@ -7,8 +6,6 @@ const SLOW_WAIT_SECONDS = 10
 const DEEP_BACKLOG = 100
 
 export const queue: ComponentView = {
-  icon: ListOrdered,
-  layout: { rows: 4, inRow: 0, outRow: 3, footer: true },
   rows: ({ node, own, inbound, capacity, out }) => {
     return [
       inbound,

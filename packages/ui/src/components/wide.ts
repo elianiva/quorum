@@ -1,10 +1,6 @@
-import { Columns3 } from 'lucide'
 import { type ComponentView } from './shared.ts'
 
 export const wide: ComponentView = {
-  icon: Columns3,
-  layout: { rows: 4, inRow: 0, outRow: null, footer: true },
-  spreads: true,
   rows: ({ node, inbound, capacity, latency }) => {
     return [
       inbound,

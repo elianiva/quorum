@@ -31,9 +31,3 @@ export const kbdClass = css({
   justifyContent: 'center',
   userSelect: 'none',
 })
-
-export const kbdGroupClass = css({
-  gap: '1',
-  display: 'inline-flex',
-  alignItems: 'center',
-})

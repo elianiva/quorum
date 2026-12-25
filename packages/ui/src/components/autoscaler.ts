@@ -1,4 +1,3 @@
-import { Scaling } from 'lucide'
 import { autoscalerViewOf } from '@quorum/simulation/scaling'
 import { pct, type ComponentView } from './shared.ts'
 
@@ -19,8 +18,6 @@ const nextOf = (view: ReturnType<typeof autoscalerViewOf>): string => {
 }
 
 export const autoscaler: ComponentView = {
-  icon: Scaling,
-  layout: { rows: 5, inRow: 0, outRow: null, footer: false },
   rows: ({ game, node, ledger }) => {
     const view = autoscalerViewOf(game, ledger, node)
     const reading =

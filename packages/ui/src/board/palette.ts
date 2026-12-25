@@ -104,14 +104,14 @@ export const mix = (a: number, b: number, t: number): number => {
 
 const gradients = new Map<string, FillGradient>()
 
-export const gradient = (top: number, bottom: number, across = false): FillGradient => {
-  const key = `${top}:${bottom}:${across}`
+export const gradient = (top: number, bottom: number): FillGradient => {
+  const key = `${top}:${bottom}`
   const cached = gradients.get(key)
   if (cached) return cached
   const made = new FillGradient({
     type: 'linear',
     start: { x: 0, y: 0 },
-    end: across ? { x: 1, y: 0 } : { x: 0, y: 1 },
+    end: { x: 0, y: 1 },
     colorStops: [
       { offset: 0, color: top },
       { offset: 1, color: bottom },
@@ -121,8 +121,6 @@ export const gradient = (top: number, bottom: number, across = false): FillGradi
   gradients.set(key, made)
   return made
 }
-
-export const gradientX = (left: number, right: number): FillGradient => gradient(left, right, true)
 
 /* A lit lens: bright off-centre, the colour at mid radius, darker at the rim. */
 export const radial = (centre: number, mid: number, rim: number): FillGradient => {

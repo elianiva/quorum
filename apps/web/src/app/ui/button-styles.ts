@@ -1,4 +1,4 @@
-import { css, cva, cx } from '@quorum/styled-system/css'
+import { cva, cx } from '@quorum/styled-system/css'
 import type { SystemStyleObject } from '@quorum/styled-system/types'
 
 export const buttonVariantKeys = [
@@ -216,29 +216,6 @@ const buttonSizeStyles: Record<ButtonSize, SystemStyleObject> = {
 
 export type ButtonVariant = (typeof buttonVariantKeys)[number]
 export type ButtonSize = (typeof buttonSizeKeys)[number]
-
-export const buttonBase = cx(css(buttonBaseStyle), 'press')
-
-export const buttonVariants: Record<ButtonVariant, string> = {
-  default: css(buttonVariantStyles.default),
-  destructive: css(buttonVariantStyles.destructive),
-  outline: css(buttonVariantStyles.outline),
-  secondary: css(buttonVariantStyles.secondary),
-  ghost: css(buttonVariantStyles.ghost),
-  link: css(buttonVariantStyles.link),
-}
-
-export const buttonSizes: Record<ButtonSize, string> = {
-  default: css(buttonSizeStyles.default),
-  xs: css(buttonSizeStyles.xs),
-  sm: css(buttonSizeStyles.sm),
-  lg: css(buttonSizeStyles.lg),
-  row: css(buttonSizeStyles.row),
-  icon: css(buttonSizeStyles.icon),
-  'icon-xs': css(buttonSizeStyles['icon-xs']),
-  'icon-sm': css(buttonSizeStyles['icon-sm']),
-  'icon-lg': css(buttonSizeStyles['icon-lg']),
-}
 
 const buttonRecipe = cva({
   base: buttonBaseStyle,

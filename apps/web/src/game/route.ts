@@ -20,8 +20,5 @@ export const onBoard = (route: AppRoute): boolean =>
   route._tag === 'Challenge' ||
   route._tag === 'Room'
 
-export const menuOf = (route: AppRoute): (typeof MENU_PAGES)[number] | 'main' =>
-  route._tag === 'Menu' ? route.params.menu : 'main'
-
 export const routeOfMenu = (menu: (typeof MENU_PAGES)[number] | 'main'): AppRoute =>
   menu === 'main' ? AppRoute.Title() : AppRoute.Menu({ params: { menu } })

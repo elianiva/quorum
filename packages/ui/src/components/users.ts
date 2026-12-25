@@ -1,12 +1,9 @@
-import { Users } from 'lucide'
 import { compact, rate } from '../game/format.ts'
 import { eraOf } from '@quorum/simulation/lookups'
 import { regionApdexOf, regionUsers, regional } from '@quorum/simulation/regions'
 import { type ComponentView } from './shared.ts'
 
 export const users: ComponentView = {
-  icon: Users,
-  layout: { rows: 3, inRow: null, outRow: 2, footer: false },
   rows: ({ game, node, ledger }) => {
     const target = eraOf(game).apdexTarget
     const split = regional(game)

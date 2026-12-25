@@ -1,11 +1,8 @@
-import { Database } from 'lucide'
 import { DB_ENGINES, DB_RETENTIONS, STORAGE_IOPS } from '@quorum/simulation/catalog'
 import { dataGroupOf, leaderOfGroup, topologyOfGroup } from '@quorum/simulation/lookups'
 import { type ComponentView } from './shared.ts'
 
 export const database: ComponentView = {
-  icon: Database,
-  layout: { rows: 6, inRow: 0, outRow: 5, footer: true, slots: true },
   rows: ({ game, node, own, inbound, capacity, latency }) => {
     const pool = own.connections
     const engine = DB_ENGINES[node.dbEngine]

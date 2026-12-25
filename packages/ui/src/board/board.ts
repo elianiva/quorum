@@ -1,8 +1,7 @@
 import { type SeatActivity } from '@quorum/simulation/room'
 import { BoardController } from './controller.ts'
 import { type SeatCursor } from './cursors.ts'
-import { Rectangle } from 'pixi.js'
-import { palette, preparePalette, resetPalette } from './palette.ts'
+import { preparePalette, resetPalette } from './palette.ts'
 import { pageRenderer, startedRenderer, type RestartReason } from './renderer.ts'
 import type { BoardEvents, BoardStart, BoardState } from './types.ts'
 
@@ -27,47 +26,6 @@ export const zoomBoard = (key: string, direction: 1 | -1): void =>
   controllers.get(key)?.zoomBy(direction === 1 ? ZOOM_STEP : 1 / ZOOM_STEP)
 
 export const focusBoard = (key: string, nodeId: string): void => controllers.get(key)?.focus(nodeId)
-
-/** Draws the `frame` region of a started board, in world units, to a 2D canvas at `resolution`
-    pixels per unit, with every card settled and shown at the detail of `zoom`, through a CSS `filter`. */
-export const snapshotBoard = (
-  key: string,
-  frame: Readonly<{ x: number; y: number; width: number; height: number }>,
-  { zoom, resolution, filter }: Readonly<{ zoom: number; resolution: number; filter: string }>,
-): HTMLCanvasElement | null => {
-  const controller = controllers.get(key)
-  const renderer = controller?.page?.renderer
-  if (!controller?.started || controller.destroyed || !renderer) return null
-  const { host, world } = controller
-  const { width, height } = host.style
-  /* A frame culls what lies outside its host, so the host spans the whole
-     region while the frame is laid out, and returns before it is observed. */
-  host.style.width = `${frame.width * zoom}px`
-  host.style.height = `${frame.height * zoom}px`
-  world.scale.set(zoom)
-  world.position.set(-frame.x * zoom, -frame.y * zoom)
-  controller.animate(10)
-  host.style.width = width
-  host.style.height = height
-  /* The extract takes `frame` and `resolution` in the world's own units. */
-  world.scale.set(1)
-  world.position.set(0, 0)
-  const drawn = renderer.extract.canvas({
-    target: world,
-    frame: new Rectangle(frame.x, frame.y, frame.width, frame.height),
-    resolution,
-    clearColor: palette().canvas,
-  })
-  /* The picture is copied out through `filter`, into a canvas the renderer never touches. */
-  const picture = document.createElement('canvas')
-  picture.width = drawn.width
-  picture.height = drawn.height
-  const context = picture.getContext('2d')
-  if (context === null || !(drawn instanceof HTMLCanvasElement)) return null
-  context.filter = filter
-  context.drawImage(drawn, 0, 0)
-  return picture
-}
 
 export const repaintBoards = (): void => {
   resetPalette()
@@ -110,14 +68,8 @@ export const prepareBoards = (dark: boolean): void => {
   })
 }
 
-/** Mounts the board `key` in `host`. An `offscreen` board never takes the page's canvas;
-    it only draws pictures through `snapshotBoard`. */
-export const attachBoard = (
-  key: string,
-  host: HTMLElement,
-  events: BoardEvents,
-  { offscreen = false }: Readonly<{ offscreen?: boolean }> = {},
-): (() => void) => {
+/** Mounts the board `key` in `host`. */
+export const attachBoard = (key: string, host: HTMLElement, events: BoardEvents): (() => void) => {
   if (startedRenderer() === null && !hasWebgl()) {
     events.onUnavailable?.('webgl')
     return () => undefined
@@ -129,7 +81,7 @@ export const attachBoard = (
     camera: Readonly<{ x: number; y: number; scale: number }> | null,
     restart: RestartReason | null,
   ): void => {
-    const opened = new BoardController(host, events, offscreen, (reason) => {
+    const opened = new BoardController(host, events, (reason) => {
       const { position, scale } = opened.world
       const camera = { x: position.x, y: position.y, scale: scale.x }
       opened.destroy()

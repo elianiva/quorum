@@ -50,5 +50,3 @@ const bootMachine = Machine.make({ root: States, events: Events }).handle({
 export const bootStep = (boot: Boot, event: BootEvent): Boot => planState(bootMachine, boot, event)
 
 export const titleIsOpen = Boot.isAnyOf(['Ready', 'Connecting'])
-
-export const connecting = Boot.guards.Connecting

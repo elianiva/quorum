@@ -10,9 +10,6 @@ export const MenuModel = Schema.Struct({
   maybeLastPointerPosition: Schema.Option(
     Schema.Struct({ screenX: Schema.Finite, screenY: Schema.Finite }),
   ),
-  maybePointerOrigin: Schema.Option(
-    Schema.Struct({ screenX: Schema.Finite, screenY: Schema.Finite, timeStamp: Schema.Finite }),
-  ),
 })
 export type MenuModel = typeof MenuModel.Type
 
@@ -26,15 +23,9 @@ export const Message = UiSchema.TaggedEnum({
   },
   DeactivatedItem: {},
   SelectedItem: { index: Schema.Finite, item: Schema.String },
-  RequestedItemClick: { index: Schema.Finite },
   Searched: { key: Schema.String, maybeTargetIndex: Schema.Option(Schema.Finite) },
   MovedPointerOverItem: { index: Schema.Finite, screenX: Schema.Finite, screenY: Schema.Finite },
   ClickedButton: {},
-  ReleasedPointerOnItems: {
-    screenX: Schema.Finite,
-    screenY: Schema.Finite,
-    timeStamp: Schema.Finite,
-  },
   SuppressedSpaceScroll: {},
 })
 export type Message = typeof Message.Type
@@ -51,7 +42,6 @@ export const init = (id: string): MenuModel => ({
   activationTrigger: 'Keyboard',
   searchQuery: '',
   maybeLastPointerPosition: Option.none(),
-  maybePointerOrigin: Option.none(),
 })
 
 const closed = (model: MenuModel): MenuModel => ({
@@ -60,7 +50,6 @@ const closed = (model: MenuModel): MenuModel => ({
   maybeActiveItemIndex: Option.none(),
   searchQuery: '',
   maybeLastPointerPosition: Option.none(),
-  maybePointerOrigin: Option.none(),
 })
 
 const opened = (model: MenuModel, maybeActiveItemIndex: Option.Option<number>): MenuModel => ({
@@ -70,7 +59,6 @@ const opened = (model: MenuModel, maybeActiveItemIndex: Option.Option<number>): 
   activationTrigger: Option.isSome(maybeActiveItemIndex) ? 'Keyboard' : 'Pointer',
   searchQuery: '',
   maybeLastPointerPosition: Option.none(),
-  maybePointerOrigin: Option.none(),
 })
 
 export const update = (
@@ -104,9 +92,6 @@ export const update = (
         model: closed(model),
         outMessage: OutMessage.Selected({ value: message.item, index: message.index }),
       }
-
-    case 'RequestedItemClick':
-      return { model }
 
     case 'Searched':
       return {
@@ -143,7 +128,6 @@ export const update = (
     case 'ClickedButton':
       return { model: model.isOpen ? closed(model) : opened(model, Option.none()) }
 
-    case 'ReleasedPointerOnItems':
     case 'SuppressedSpaceScroll':
       return { model }
   }

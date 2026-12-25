@@ -1,4 +1,3 @@
-import { DatabaseBackup } from 'lucide'
 import { ms } from '../game/format.ts'
 import { DB_ENGINES } from '@quorum/simulation/catalog'
 import { engineOf, primaryOf } from '@quorum/simulation/lookups'
@@ -6,8 +5,6 @@ import { nodeLabel } from '@quorum/simulation/labels'
 import { type ComponentView } from './shared.ts'
 
 export const replica: ComponentView = {
-  icon: DatabaseBackup,
-  layout: { rows: 7, inRow: 0, outRow: null, footer: true },
   rows: ({ game, node, own, inbound, capacity, latency }) => {
     const pool = own.connections
     const primary = primaryOf(game, node)

@@ -20,7 +20,6 @@ import { Clip } from '@quorum/simulation/clipboard'
 import { Boot } from './boot-machine.ts'
 import { BoardSurface } from './board-surface-machine.ts'
 import { PwaInstall } from './pwa-machine.ts'
-import { Reveal } from './machine-state.ts'
 export { Delta, Figures, PreviewFigures, Reveal } from './machine-state.ts'
 import { CompanyPhase, companyIdOf, isExited, isPlaying } from './company-machine.ts'
 import { SurveyPhase } from './survey-machine.ts'
@@ -171,9 +170,6 @@ export const MailLabel = Schema.Literals(SENDER_KINDS)
 export type MailLabel = typeof MailLabel.Type
 
 export { TradeoffOption }
-
-const RevealCue = Schema.Struct({ key: Reveal, left: Schema.Finite })
-export type RevealCue = typeof RevealCue.Type
 
 const Palette = Schema.Struct({
   open: Schema.Boolean,

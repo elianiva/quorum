@@ -2,8 +2,6 @@ import type { H } from 'effect/ui/html/Html'
 import type { View } from 'effect/ui'
 import { css, cx } from '@quorum/styled-system/css'
 
-type Child<Msg> = View.Input<Msg>
-
 export const progressClass = css({
   display: 'flex',
   flexWrap: 'wrap',
@@ -31,20 +29,6 @@ export const progressIndicatorClass = css({
   transitionProperty: 'all',
   transitionDuration: 'fast',
   transitionTimingFunction: 'out',
-})
-
-export const progressLabelClass = css({
-  fontSize: 'type.14',
-  lineHeight: 'fine',
-  fontWeight: 'medium',
-})
-
-export const progressValueClass = css({
-  color: 'mutedForeground',
-  marginLeft: 'auto',
-  fontSize: 'type.14',
-  lineHeight: 'fine',
-  fontVariantNumeric: 'tabular-nums',
 })
 
 const clampValue = (value: number): number => Math.min(100, Math.max(0, value))
@@ -80,35 +64,3 @@ export const progress = <Msg>(h: H<Msg>, config: ProgressConfig): View.Content<M
         .attr('data-slot', 'progress-track')
         .children(progressIndicator(h, config.value)),
     )
-
-export type ProgressTrackConfig = Readonly<{ className?: string }>
-
-export const progressTrack = <Msg>(
-  h: H<Msg>,
-  config: ProgressTrackConfig,
-  children: ReadonlyArray<Child<Msg>>,
-): View.Content<Msg> =>
-  h.div
-    .class(cx(progressTrackClass, config.className))
-    .attr('data-slot', 'progress-track')
-    .children(...children)
-
-export const progressLabel = <Msg>(
-  h: H<Msg>,
-  config: ProgressTrackConfig,
-  children: ReadonlyArray<Child<Msg>>,
-): View.Content<Msg> =>
-  h.span
-    .class(cx(progressLabelClass, config.className))
-    .attr('data-slot', 'progress-label')
-    .children(...children)
-
-export const progressValueText = <Msg>(
-  h: H<Msg>,
-  config: ProgressTrackConfig,
-  children: ReadonlyArray<Child<Msg>>,
-): View.Content<Msg> =>
-  h.span
-    .class(cx(progressValueClass, config.className))
-    .attr('data-slot', 'progress-value')
-    .children(...children)

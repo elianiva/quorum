@@ -233,8 +233,6 @@ export class BoardController implements Tenant {
   constructor(
     readonly host: HTMLElement,
     readonly events: BoardEvents,
-    /* An offscreen board is only ever drawn into a picture, so it never takes the canvas. */
-    private readonly offscreen: boolean,
     private readonly onRestart: (reason: RestartReason) => void,
   ) {
     Object.assign(this.surface.style, { position: 'absolute', inset: '0' })
@@ -248,7 +246,6 @@ export class BoardController implements Tenant {
   }
 
   run(): void {
-    if (this.offscreen) return
     if (this.state?.animate === false) {
       if (this.stillSettled) {
         this.ticker.stop()
@@ -348,7 +345,7 @@ export class BoardController implements Tenant {
     const began = performance.now()
     if (this.destroyed) return { reused, scene: 0 }
     this.page = page
-    if (!this.offscreen) this.host.append(this.surface)
+    this.host.append(this.surface)
     this.cursorLayer.mount(this.host)
     this.stage.addChild(this.world)
     this.chevrons.init(page.art)
@@ -381,7 +378,7 @@ export class BoardController implements Tenant {
       if (ticker.started) this.render()
     })
     this.started = true
-    page.join(this, !this.offscreen)
+    page.join(this)
     this.resize.observe(this.host)
     this.sight.observe(this.host)
     this.onResize()

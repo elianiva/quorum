@@ -229,15 +229,12 @@ type AxisProps = Readonly<{
 
 type SeriesProps = Readonly<{
   dataKey: DataKey
-  name?: string
   stroke?: string
   strokeWidth?: number
   strokeDasharray?: string
   fill?: string
   fillOpacity?: number
-  type?: 'linear'
   dot?: boolean
-  activeDot?: Readonly<{ r?: number; fill?: string; stroke?: string }>
   hide?: boolean
 }>
 
@@ -273,7 +270,6 @@ type ChartChild =
   | Readonly<{ kind: 'xAxis'; props: AxisProps }>
   | Readonly<{ kind: 'yAxis'; props: AxisProps }>
   | Readonly<{ kind: 'grid'; props: CartesianGridProps }>
-  | Readonly<{ kind: 'tooltip'; props: Readonly<{ content?: 'none' }> }>
   | Readonly<{ kind: 'referenceLine'; props: ReferenceLineProps }>
 
 const Line = (props: SeriesProps): ChartChild => ({ kind: 'line', props })
@@ -281,10 +277,6 @@ const Area = (props: SeriesProps): ChartChild => ({ kind: 'area', props })
 const XAxis = (props: AxisProps = {}): ChartChild => ({ kind: 'xAxis', props })
 const YAxis = (props: AxisProps = {}): ChartChild => ({ kind: 'yAxis', props })
 const CartesianGrid = (props: CartesianGridProps = {}): ChartChild => ({ kind: 'grid', props })
-const Tooltip = (props: Readonly<{ content?: 'none' }> = {}): ChartChild => ({
-  kind: 'tooltip',
-  props,
-})
 const ReferenceLine = (props: ReferenceLineProps): ChartChild => ({
   kind: 'referenceLine',
   props,
@@ -696,7 +688,6 @@ type PieProps = Readonly<{
   responsive?: boolean
   title?: string
   dataKey: string
-  nameKey?: string
   innerRadius?: number | `${number}%`
   outerRadius?: number | `${number}%`
   paddingAngle?: number
@@ -2162,12 +2153,9 @@ const timeSeriesView = (...input: ChartInput): Content => {
   const line = (entry: SeriesSpec['series'][number]): ChartChild =>
     Line({
       dataKey: entry.key,
-      name: entry.name,
       stroke: entry.color,
       strokeWidth: 1.5,
-      type: 'linear',
       dot: false,
-      activeDot: { r: 3, fill: entry.color, stroke: 'var(--card)' },
       ...(entry.faint ? { strokeDasharray: '5 3' } : {}),
       ...(entry.dashed ? { strokeDasharray: '4 3' } : {}),
     })
@@ -2230,7 +2218,6 @@ const timeSeriesView = (...input: ChartInput): Content => {
                         tickFormatter: (value) => spec.format(Number(value)),
                         stroke: 'transparent',
                       }),
-                      Tooltip({ content: 'none' }),
                       ...(spec.rules ?? []).map((rule) =>
                         ReferenceLine({
                           y: rule.y,
@@ -2256,12 +2243,10 @@ const timeSeriesView = (...input: ChartInput): Content => {
                           entry.fill
                             ? Area({
                                 dataKey: entry.key,
-                                name: entry.name,
                                 stroke: entry.color,
                                 strokeWidth: 1.5,
                                 fill: `url(#${id(entry)})`,
                                 fillOpacity: 1,
-                                type: 'linear',
                               })
                             : line(entry),
                         ),
@@ -2373,7 +2358,6 @@ const statView = (
                     strokeWidth: 1.25,
                     fill: `url(#stat-${key})`,
                     fillOpacity: 1,
-                    type: 'linear',
                   }),
                 ],
               },
@@ -2927,12 +2911,11 @@ const mix = (ledger: Ledger, shown: (kind: RequestKind) => boolean, h: H<Message
               pieChart(
                 {
                   title: t.dashboard.requestMix,
-                  data: kinds.map(([kind, entry]) => ({ name: kind, value: entry.rate })),
+                  data: kinds.map(([, entry]) => ({ value: entry.rate })),
                   width: 120,
                   height: 120,
                   responsive: true,
                   dataKey: 'value',
-                  nameKey: 'name',
                   innerRadius: '58%',
                   outerRadius: '96%',
                   paddingAngle: 2,
@@ -3845,15 +3828,12 @@ const cashSpark = (rows: ReadonlyArray<Row>, h: H<Message>): Content => {
                   domain: [Math.min(0, ...values), Math.max(1, ...values) * 1.1],
                 }),
                 ReferenceLine({ y: 0, stroke: MUTED, strokeDasharray: '3 3' }),
-                Tooltip({ content: 'none' }),
                 Area({
                   dataKey: 'cash',
-                  name: t.dashboard.cash,
                   stroke: color,
                   strokeWidth: 1.5,
                   fill: 'url(#cash-series)',
                   fillOpacity: 1,
-                  type: 'linear',
                 }),
               ],
             },

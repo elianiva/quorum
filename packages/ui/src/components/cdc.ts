@@ -1,10 +1,7 @@
-import { TowerControl } from 'lucide'
 import { compact } from '../game/format.ts'
 import { type ComponentView } from './shared.ts'
 
 export const cdc: ComponentView = {
-  icon: TowerControl,
-  layout: { rows: 4, inRow: 0, outRow: 3, footer: false },
   rows: ({ inbound, game, node, ledger, capacity, out }) => {
     const stream = game.nodes.find(
       (entry) =>

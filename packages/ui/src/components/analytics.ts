@@ -1,12 +1,9 @@
-import { ChartLine } from 'lucide'
 import { rate } from '../game/format.ts'
 import { POOL_ORDER } from '../game/pool-visuals.ts'
 import { POOLS } from '@quorum/simulation/catalog'
 import { type ComponentView, type Row } from './shared.ts'
 
 export const analytics: ComponentView = {
-  icon: ChartLine,
-  layout: { rows: 5, inRow: 0, outRow: null, footer: true },
   resize: (price) => ({ glyph: 'more', text: `Samples  ${price}`.trim() }),
   rows: ({ ledger, own }) => {
     const sampled = Math.min(own.inbound, own.capacity)

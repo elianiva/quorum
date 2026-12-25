@@ -76,7 +76,6 @@ export const TitleMessage = UiSchema.TaggedEnum({
   SaveDownloaded: {},
   SaveImportAsked: {},
   SaveFileAsked: {},
-  SaveImported: { index: SaveIndex, current: CurrentCompany },
   StateCopied: {},
   PrivacyOpened: {},
 

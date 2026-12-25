@@ -1,9 +1,6 @@
-import { Zap } from 'lucide'
 import { pct, type ComponentView } from './shared.ts'
 
 export const cache: ComponentView = {
-  icon: Zap,
-  layout: { rows: 4, inRow: 0, outRow: 3, footer: true },
   rows: ({ own, inbound, capacity, out }) => {
     const memory = own.resources.ramGb
     const hit = own.hitRatio ?? 0

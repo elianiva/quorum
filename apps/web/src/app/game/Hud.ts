@@ -2611,16 +2611,6 @@ const moreButton = (h: H<Message>, model: Model): Content => {
                     : undefined,
                 { preventDefault: true },
               )
-              .on('mouseup', (payload) =>
-                payload.pointerType === 'mouse'
-                  ? moreMenuChanged({
-                      _tag: 'ReleasedPointerOnItems',
-                      screenX: payload.x,
-                      screenY: payload.y,
-                      timeStamp: 0,
-                    })
-                  : undefined,
-              )
               .on('blur', () => moreMenuChanged({ _tag: 'BlurredItems' }))
               .class(MORE_ITEMS)
               .children(

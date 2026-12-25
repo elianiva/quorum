@@ -91,13 +91,13 @@ export class PageRenderer {
     })
   }
 
-  /** Adds a board. A board on screen takes the canvas from the board that held it. */
-  join(tenant: Tenant, onScreen: boolean): void {
+  /** Adds a board, which takes the canvas from the board that held it. */
+  join(tenant: Tenant): void {
     /* A palette that changed since the last board left is baked before this board builds
        a card, and the boards still drawing build theirs again. */
     if (this.art.bake(palette())) for (const other of this.tenants) other.repaint()
     this.tenants.add(tenant)
-    if (onScreen) this.screen.enter(tenant)
+    this.screen.enter(tenant)
   }
 
   leave(tenant: Tenant): void {

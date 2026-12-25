@@ -1,11 +1,8 @@
-import { CreditCard } from 'lucide'
 import { money } from '../game/format.ts'
 import { drawerSize, has } from '@quorum/simulation/lookups'
 import { type ComponentView } from './shared.ts'
 
 export const payments: ComponentView = {
-  icon: CreditCard,
-  layout: { rows: 2, inRow: null, outRow: null, footer: true },
   footer: (game) => {
     if (has(game, 'stripe'))
       return { glyph: 'auto', text: 'Collected automatically', enabled: false, tone: 'muted' }

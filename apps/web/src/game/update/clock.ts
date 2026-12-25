@@ -93,8 +93,6 @@ import { type LogEntry } from '../playlog.ts'
 
 export type Note = readonly [string, Tone] | null
 
-export type EventNote = readonly [string, Tone, EventMail] | null
-
 const BLOCK_TEXT: Readonly<Record<'decision' | 'index' | 'copy' | 'size', string>> = {
   decision: 'waiting on a decision',
   index: 'waiting on an index',
@@ -102,172 +100,97 @@ const BLOCK_TEXT: Readonly<Record<'decision' | 'index' | 'copy' | 'size', string
   size: 'waiting on your call because the team is too big',
 }
 
-const eventText = (event: StepEvent, game: Game): EventNote =>
+const mailOf = (event: StepEvent, game: Game): EventMail | null =>
   StepEvent.$match(event, {
-    IncidentStarted: ({ incident }): EventNote =>
-      incident.kind === 'bad-deploy'
-        ? null
-        : incident.kind === 'breach'
-          ? [
-              'Data breach: an unpatched CVE was exploited. Users are leaving.',
-              'danger',
-              { topic: 'incident-breach', vars: {} },
-            ]
-          : incident.kind === 'credential-leak'
-            ? [
-                'Credential leak: the phishing page took your keys. Users are leaving.',
-                'danger',
-                { topic: 'incident-phishing', vars: {} },
-              ]
-            : incident.kind === 'instance' && incident.nodeId
-              ? [
-                  `${nodeName(game, incident.nodeId)} failed. Select it and click Replace.`,
-                  'danger',
-                  { topic: 'incident-instance', vars: { node: nodeName(game, incident.nodeId) } },
-                ]
-              : incident.kind === 'slow-query'
-                ? [
-                    'A new query has no index. Every read scans the table.',
-                    'danger',
-                    { topic: 'incident-slow-query', vars: {} },
-                  ]
-                : incident.kind === 'poison'
-                  ? [
-                      'A task keeps failing. Workers retry it instead of the queue.',
-                      'danger',
-                      { topic: 'incident-poison', vars: {} },
-                    ]
-                  : incident.kind === 'ddos'
-                    ? [
-                        'A flood of junk traffic hits the edge.',
-                        'danger',
-                        { topic: 'incident-ddos', vars: {} },
-                      ]
-                    : incident.kind === 'stampede'
-                      ? [
-                          'The Cache restarted empty. Every miss goes to the database.',
-                          'danger',
-                          { topic: 'incident-stampede', vars: {} },
-                        ]
-                      : incident.kind === 'zone' && incident.zone
-                        ? [
-                            `Zone ${incident.zone.toUpperCase()} is down.`,
-                            'danger',
-                            { topic: 'incident-zone', vars: { zone: incident.zone.toUpperCase() } },
-                          ]
-                        : incident.kind === 'psp-outage'
-                          ? [
-                              'The Payment Provider is down. Checkouts fail.',
-                              'danger',
-                              { topic: 'incident-psp', vars: {} },
-                            ]
-                          : null,
-    IncidentResolved: ({ postmortem }): EventNote =>
+    IncidentStarted: ({ incident }): EventMail | null => {
+      switch (incident.kind) {
+        case 'breach':
+          return { topic: 'incident-breach', vars: {} }
+        case 'credential-leak':
+          return { topic: 'incident-phishing', vars: {} }
+        case 'instance':
+          return incident.nodeId
+            ? { topic: 'incident-instance', vars: { node: nodeName(game, incident.nodeId) } }
+            : null
+        case 'slow-query':
+          return { topic: 'incident-slow-query', vars: {} }
+        case 'poison':
+          return { topic: 'incident-poison', vars: {} }
+        case 'ddos':
+          return { topic: 'incident-ddos', vars: {} }
+        case 'stampede':
+          return { topic: 'incident-stampede', vars: {} }
+        case 'zone':
+          return incident.zone
+            ? { topic: 'incident-zone', vars: { zone: incident.zone.toUpperCase() } }
+            : null
+        case 'psp-outage':
+          return { topic: 'incident-psp', vars: {} }
+        default:
+          return null
+      }
+    },
+    IncidentResolved: ({ postmortem }): EventMail =>
       postmortem.action
-        ? [
-            `${INCIDENTS[postmortem.kind].name} is over. Action item: ${RESEARCH[postmortem.action].name}. Until then it is twice as likely.`,
-            'primary',
-            {
-              topic: 'resolved-action',
-              vars: {
-                incident: INCIDENTS[postmortem.kind].name,
-                action: RESEARCH[postmortem.action].name,
-              },
+        ? {
+            topic: 'resolved-action',
+            vars: {
+              incident: INCIDENTS[postmortem.kind].name,
+              action: RESEARCH[postmortem.action].name,
             },
-          ]
-        : [
-            `${INCIDENTS[postmortem.kind].name} is over.`,
-            'primary',
-            { topic: 'resolved', vars: { incident: INCIDENTS[postmortem.kind].name } },
-          ],
-    DrawerFull: (): EventNote => [
-      'The Payments drawer is full. Revenue is spilling.',
-      'warn',
-      { topic: 'drawer', vars: {} },
-    ],
-    OutOfMemory: ({ nodeId }): EventNote => [
-      `${nodeName(game, nodeId)} ran out of memory and restarted.`,
-      'danger',
-      { topic: 'oom', vars: { node: nodeName(game, nodeId) } },
-    ],
-    CreditsExhausted: ({ nodeId }): EventNote => [
-      `${nodeName(game, nodeId)} is out of CPU credits: throttled to 20%.`,
-      'warn',
-      { topic: 'credits', vars: { node: nodeName(game, nodeId) } },
-    ],
-    AlertFired: ({ rule }): EventNote => [
-      `Page: ${alertText(rule, game.alertRules[rule]).toLowerCase()} for ${ALERT_RULES[rule].seconds} s.`,
-      'danger',
-      {
-        topic: 'alert',
-        vars: {
-          alert: alertText(rule, game.alertRules[rule]),
-          seconds: String(ALERT_RULES[rule].seconds),
-        },
+          }
+        : { topic: 'resolved', vars: { incident: INCIDENTS[postmortem.kind].name } },
+    DrawerFull: (): EventMail => ({ topic: 'drawer', vars: {} }),
+    OutOfMemory: ({ nodeId }): EventMail => ({
+      topic: 'oom',
+      vars: { node: nodeName(game, nodeId) },
+    }),
+    CreditsExhausted: ({ nodeId }): EventMail => ({
+      topic: 'credits',
+      vars: { node: nodeName(game, nodeId) },
+    }),
+    AlertFired: ({ rule }): EventMail => ({
+      topic: 'alert',
+      vars: {
+        alert: alertText(rule, game.alertRules[rule]),
+        seconds: String(ALERT_RULES[rule].seconds),
       },
-    ],
-    AlertIgnored: ({ rule }): EventNote => [
-      `Five false alarms today: the team ignores “${alertText(rule, game.alertRules[rule])}”. Change its threshold.`,
-      'warn',
-      { topic: 'alert-ignored', vars: { alert: alertText(rule, game.alertRules[rule]) } },
-    ],
-    Hired: (): EventNote => ['An engineer joined the team.', 'ok', { topic: 'hired', vars: {} }],
-    CveDisclosed: (): EventNote => null,
-    PatchProposed: ({ item }): EventNote => {
+    }),
+    AlertIgnored: ({ rule }): EventMail => ({
+      topic: 'alert-ignored',
+      vars: { alert: alertText(rule, game.alertRules[rule]) },
+    }),
+    Hired: (): EventMail => ({ topic: 'hired', vars: {} }),
+    CveDisclosed: () => null,
+    PatchProposed: ({ item }): EventMail => {
       const target = COMPONENTS[item.target as keyof typeof COMPONENTS]?.name ?? 'the Design'
       const due = `${Math.max(1, Math.round(((item.due ?? game.time) - game.time) / 60))} min`
-      return [
-        `${target}: its owner proposes the patch.`,
-        'warn',
-        { topic: 'patch-proposed', vars: { item: Work.itemName(item), target, due } },
-      ]
+      return { topic: 'patch-proposed', vars: { item: Work.itemName(item), target, due } }
     },
-    CveExploited: (): EventNote => null,
-    Blocked: ({ item, reason }): EventNote => [
-      `${Work.itemName(item)} waits on you: ${BLOCK_TEXT[reason]}.`,
-      'warn',
-      { topic: 'blocked', vars: { item: Work.itemName(item), reason: BLOCK_TEXT[reason] } },
-    ],
-    EngineerUnhappy: ({ engineerId }): EventNote => {
+    CveExploited: () => null,
+    Blocked: ({ item, reason }): EventMail => ({
+      topic: 'blocked',
+      vars: { item: Work.itemName(item), reason: BLOCK_TEXT[reason] },
+    }),
+    EngineerUnhappy: ({ engineerId }): EventMail => {
       const mate = game.engineers.find((engineer) => engineer.id === engineerId)
       const gap = mate ? Math.round(payGapOf(game, mate) * 100) : 0
-      return [
-        'An engineer is unhappy: a long freeze, too many pages, or a pay gap.',
-        'warn',
-        { topic: 'unhappy', vars: { pages: String(mate?.pages ?? 0), gap: `${gap}%` } },
-      ]
+      return { topic: 'unhappy', vars: { pages: String(mate?.pages ?? 0), gap: `${gap}%` } }
     },
-    WorkFinished: ({ item }): EventNote =>
-      item.kind === 'task'
-        ? [
-            `${Work.itemName(item)} is done.`,
-            'ok',
-            { topic: 'finished', vars: { item: Work.itemName(item) } },
-          ]
-        : null,
-    Deployed: ({ features, bad }): EventNote => {
-      const names = features.map((id) => FEATURES[id].name).join(', ')
-      return bad
-        ? [
-            `Deployed ${names} with a bug. App Servers are crashing.`,
-            'danger',
-            { topic: 'deployed-bad', vars: { features: names } },
-          ]
-        : [`Deployed ${names}.`, 'primary', { topic: 'deployed', vars: { features: names } }]
-    },
-    StudyCompleted: ({ research }): EventNote => [
-      `${RESEARCH[research].name} is researched.`,
-      'ok',
-      { topic: 'finished', vars: { item: RESEARCH[research].name } },
-    ],
-    MigrationShifted: ({ step, scope }): EventNote => {
-      const share = stepsFor(scope)[step - 1] ?? 0
-      return [
-        `${percent(share)} of ${scope === 'worker' ? 'Workers' : 'App Servers'} moved to the new Stack.`,
-        'primary',
-        { topic: 'migration', vars: { share: percent(share) } },
-      ]
-    },
+    WorkFinished: ({ item }): EventMail | null =>
+      item.kind === 'task' ? { topic: 'finished', vars: { item: Work.itemName(item) } } : null,
+    Deployed: ({ features, bad }): EventMail => ({
+      topic: bad ? 'deployed-bad' : 'deployed',
+      vars: { features: features.map((id) => FEATURES[id].name).join(', ') },
+    }),
+    StudyCompleted: ({ research }): EventMail => ({
+      topic: 'finished',
+      vars: { item: RESEARCH[research].name },
+    }),
+    MigrationShifted: ({ step, scope }): EventMail => ({
+      topic: 'migration',
+      vars: { share: percent(stepsFor(scope)[step - 1] ?? 0) },
+    }),
   })
 
 const eventLog = (event: StepEvent): Record<string, unknown> =>
@@ -538,10 +461,10 @@ const tick = (model: Model, elapsedMs: number): UpdateResult => {
           ),
         },
       }
-    const text = eventText(event, game)
+    const mail = mailOf(event, game)
     if (!boardChallenge(next.board) && event._tag === 'IncidentResolved')
       next = mailedTo(next, postmortemFact(event.postmortem, game), game.time)
-    if (!text) continue
+    if (!mail) continue
     if (boardChallenge(next.board)) {
       const toast = eventToast(say(next), event, game)
       if (toast) {
@@ -550,7 +473,7 @@ const tick = (model: Model, elapsedMs: number): UpdateResult => {
         commands.push(clear)
       }
     } else {
-      next = mailedTo(next, eventFact(event, text[2], game), game.time, true)
+      next = mailedTo(next, eventFact(event, mail, game), game.time, true)
     }
   }
 

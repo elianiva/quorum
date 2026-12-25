@@ -32,7 +32,6 @@ import {
   Users,
   Wallet,
   Wrench,
-  type IconNode,
 } from 'lucide'
 import type { InsightPool } from '@quorum/simulation/catalog'
 import type { Ledger } from '@quorum/simulation/ledger'
@@ -130,10 +129,7 @@ export type RowContext = Readonly<{
 }>
 
 export type ComponentView = Readonly<{
-  icon: IconNode
-  layout: Layout
   rows: (context: RowContext) => ReadonlyArray<Row>
   footer?: (game: Game, node: GameNode) => Footer | null
   resize?: (price: string) => Pick<Footer, 'glyph' | 'text'>
-  spreads?: true
 }>

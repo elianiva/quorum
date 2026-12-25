@@ -1,10 +1,7 @@
-import { Route } from 'lucide'
 import { rate } from '../game/format.ts'
 import { type ComponentView } from './shared.ts'
 
 export const gw: ComponentView = {
-  icon: Route,
-  layout: { rows: 4, inRow: 0, outRow: 3, footer: false },
   rows: ({ node, own, inbound, capacity, out }) => {
     return [
       inbound,

@@ -1,12 +1,9 @@
-import { RadioTower } from 'lucide'
 import { compact, rate } from '../game/format.ts'
 import { RT_HOLD_SECONDS, RUNTIMES } from '@quorum/simulation/catalog'
 import { distributedErlang, hubConnections } from '@quorum/simulation/rules'
 import { type ComponentView } from './shared.ts'
 
 export const ws: ComponentView = {
-  icon: RadioTower,
-  layout: { rows: 4, inRow: 0, outRow: null, footer: true },
   rows: ({ game, node, own, latency }) => {
     const runtime = RUNTIMES[node.runtime]
     const builtIn = distributedErlang(game, node)

@@ -52,5 +52,4 @@ export const boardSurfaceMachine = Machine.make({ root: States, events: Events }
 export const boardSurfaceStep = (surface: BoardSurface, event: BoardSurfaceEvent): BoardSurface =>
   planState(boardSurfaceMachine, surface, event)
 
-export const surfaceReady = BoardSurface.guards.Ready
 export const surfaceUnavailable = BoardSurface.guards.Unavailable

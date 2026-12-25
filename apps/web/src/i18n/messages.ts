@@ -1,5 +1,4 @@
 import { en } from './en/index.ts'
-import { supportedLocales } from './index.ts'
 import { nodeLabelOf } from '@quorum/simulation/labels'
 import type { Game, GameNode } from '@quorum/simulation/state'
 import type { Locale } from './index.ts'
@@ -37,10 +36,6 @@ export const loadLocale = async (locale: Locale): Promise<void> => {
 }
 
 export const localeLoaded = (locale: Locale): boolean => messages[locale] !== undefined
-
-export const preloadLocales = (): void => {
-  for (const { value } of supportedLocales) void loadLocale(value)
-}
 
 const languageOf = new WeakMap<object, Locale>()
 

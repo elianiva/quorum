@@ -1,11 +1,8 @@
-import { GitBranch } from 'lucide'
 import { DEPLOY_STRATEGIES } from '@quorum/simulation/catalog'
 import { deploysPerDay } from '@quorum/simulation/team'
 import { pct, type ComponentView } from './shared.ts'
 
 export const ci: ComponentView = {
-  icon: GitBranch,
-  layout: { rows: 3, inRow: null, outRow: null, footer: false },
   rows: ({ game, node }) => {
     const strategy = DEPLOY_STRATEGIES[node.strategy]
     return [

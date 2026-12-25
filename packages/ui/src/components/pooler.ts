@@ -1,4 +1,3 @@
-import { Combine } from 'lucide'
 import type { GameNode } from '@quorum/simulation/state'
 import { type ComponentView } from './shared.ts'
 
@@ -9,8 +8,6 @@ export const POOLER_MODES: Readonly<Record<GameNode['mode'], string>> = {
 }
 
 export const pooler: ComponentView = {
-  icon: Combine,
-  layout: { rows: 4, inRow: 0, outRow: 3, footer: true },
   rows: ({ node, inbound, capacity, latency, out }) => {
     return [
       inbound,

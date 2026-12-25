@@ -182,8 +182,6 @@ const MATERIALS_DARK = {
   '--key-pressed': 'linear-gradient(180deg, oklch(0.18 0.004 260), oklch(0.22 0.005 260))',
   '--key-pressed-edge': 'inset 0 2px 4px oklch(0 0 0 / 0.6), 0 1px 0 oklch(1 0 0 / 0.06)',
   '--glass': 'linear-gradient(180deg, oklch(0.165 0.004 260), oklch(0.195 0.005 260))',
-  '--glass-top': 'oklch(0.165 0.004 260)',
-  '--glass-bottom': 'oklch(0.195 0.005 260)',
   '--glass-edge':
     'inset 0 2px 6px oklch(0 0 0 / 0.6), inset 0 0 0 1px oklch(0 0 0 / 0.35), 0 1px 0 oklch(1 0 0 / 0.06)',
   '--glass-rule': 'oklch(1 0 0 / 0.05)',
@@ -594,9 +592,6 @@ export const LOGO = cx(
 export const LOGO_SMALL = cx(LOGO, 'is-small')
 export const LOGO_LARGE = cx(LOGO, 'is-large')
 
-/* The raise bar and the achievements meter span their column. */
-export const FULL = css({ width: '100%' })
-
 export const VITALS = css({
   display: 'grid',
   gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
@@ -944,75 +939,6 @@ export const SCREEN = css({
     fontVariantNumeric: 'tabular-nums',
   },
   '& .qm-screen-list': { display: 'flex', flexDirection: 'column', gap: '2px' },
-})
-
-export const RUN = css({
-  display: 'grid',
-  gridTemplateColumns: '26px minmax(0, 1fr) auto',
-  gridTemplateRows: 'auto auto',
-  columnGap: '10px',
-  rowGap: '3px',
-  alignItems: 'baseline',
-  padding: '10px 12px',
-  border: '0',
-  borderRadius: '8px',
-  background: 'transparent',
-  color: 'var(--glass-ink)',
-  font: 'inherit',
-  textAlign: 'left',
-  cursor: 'pointer',
-  outline: 'none',
-  animation: 'qm-fade 220ms var(--ease-out) both',
-  animationDelay: 'calc(var(--i, 0) * 30ms)',
-  transition: 'background-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out)',
-  '& .qm-run-no': {
-    gridRow: '1',
-    color: 'var(--glass-dim)',
-    fontFamily: 'var(--mono)',
-    fontSize: 'var(--type-11)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  '& .qm-run-name': {
-    gridColumn: '2',
-    fontSize: 'var(--type-14)',
-    fontWeight: 'var(--quorum-font-weights-medium)',
-  },
-  '& .qm-run-goal': {
-    gridColumn: '2 / -1',
-    color: 'var(--glass-dim)',
-    fontSize: 'var(--type-12-5)',
-    lineHeight: 'var(--quorum-line-heights-body)',
-  },
-  '& .qm-run-state': {
-    gridColumn: '3',
-    gridRow: '1',
-    display: 'flex',
-    alignItems: 'center',
-    alignSelf: 'center',
-  },
-  '&.is-next .qm-run-state::before': {
-    content: '""',
-    width: '6px',
-    height: '6px',
-    borderRadius: '50%',
-    background: 'var(--led-amber)',
-    boxShadow: '0 0 8px var(--led-amber)',
-    animation: 'reader-blink 1.6s steps(1, end) infinite',
-  },
-  '&.is-done .qm-run-name': { color: 'var(--glass-dim)' },
-  '@media (hover: hover) and (pointer: fine)': {
-    '&:hover': { background: 'color-mix(in oklab, var(--foreground) 5%, transparent)' },
-  },
-  '&:focus-visible': {
-    background: 'color-mix(in oklab, var(--lcd) 12%, transparent)',
-    boxShadow: 'inset 3px 0 0 var(--lcd)',
-  },
-  '&:focus-visible .qm-run-name': { color: 'var(--lcd)', textShadow: 'var(--lcd-glow)' },
-  '&:focus-visible .qm-run-goal': { color: 'var(--glass-ink)' },
-  '@media (prefers-reduced-motion: reduce)': {
-    animation: 'none',
-    '&.is-next .qm-run-state::before': { animation: 'none' },
-  },
 })
 
 /* The Free Sandbox key along the plate's foot. */
@@ -2091,60 +2017,6 @@ export const FKEY = css({
     color: 'var(--foreground)',
   },
   '&:disabled': { cursor: 'default' },
-})
-
-/* Connecting */
-
-export const CONNECT = cx(
-  'qm-connect',
-  css({
-    position: 'absolute',
-    inset: '0',
-    zIndex: '5',
-    display: 'grid',
-    placeItems: 'center',
-    background: 'color-mix(in oklab, var(--canvas) 80%, transparent)',
-    animation: 'qm-fade 160ms var(--ease-out) both',
-  }),
-)
-
-export const CONNECT_CARD = css({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '6px',
-  width: 'min(360px, calc(100vw - 32px))',
-  padding: '16px 18px',
-  borderRadius: 'var(--radius-xl)',
-  background: 'var(--card)',
-  boxShadow: 'var(--elev-float)',
-  fontFamily: 'var(--mono)',
-})
-
-export const CONNECT_HOST = css({
-  fontSize: 'var(--type-13)',
-  fontWeight: 'var(--quorum-font-weights-medium)',
-})
-
-export const CONNECT_LINE = css({
-  height: '2px',
-  marginTop: '6px',
-  overflow: 'hidden',
-  borderRadius: '1px',
-  background: 'var(--hairline)',
-  '&::after': {
-    content: '""',
-    display: 'block',
-    height: '100%',
-    background: 'var(--signal)',
-    transformOrigin: 'left',
-    animation: 'qm-fill 1100ms linear both',
-  },
-})
-
-export const CONNECT_OK = css({
-  color: 'var(--ok)',
-  fontSize: 'var(--type-12)',
-  animation: 'qm-fade 120ms 1050ms both',
 })
 
 /* Clock-in splash */

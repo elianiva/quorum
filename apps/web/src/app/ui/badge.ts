@@ -15,8 +15,6 @@ export const badgeVariantKeys = [
   'ok',
   'warn',
   'outline',
-  'ghost',
-  'link',
 ] as const
 
 export type BadgeVariant = (typeof badgeVariantKeys)[number]
@@ -117,23 +115,6 @@ export const badgeVariants: Record<BadgeVariant, string> = {
     _dark: {
       '&[aria-invalid="true"]': { boxShadow: `var(--elev-raised), ${darkInvalidRing}` },
     },
-  }),
-  ghost: css({
-    _hover: { backgroundColor: 'muted', color: 'mutedForeground' },
-    _dark: {
-      _hover: { backgroundColor: 'color-mix(in oklab, var(--muted) 50%, transparent)' },
-      '&[aria-invalid="true"]': { boxShadow: darkInvalidRing },
-    },
-    _focusVisible: { boxShadow: focusRing },
-    '&[aria-invalid="true"]': { boxShadow: invalidRing },
-  }),
-  link: css({
-    color: 'primary',
-    textUnderlineOffset: '4px',
-    _hover: { textDecorationLine: 'underline' },
-    _focusVisible: { boxShadow: focusRing },
-    '&[aria-invalid="true"]': { boxShadow: invalidRing },
-    _dark: { '&[aria-invalid="true"]': { boxShadow: darkInvalidRing } },
   }),
 }
 

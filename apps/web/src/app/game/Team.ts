@@ -1994,6 +1994,14 @@ const languageTile = (
         transitionDuration: '160ms',
         transitionTimingFunction: 'cubic-bezier(0.23, 1, 0.32, 1)',
         _hover: { translate: '0 -2px' },
+        /* Covers the strip a lifted tile leaves, so a pointer on its lower edge stays on it. */
+        _after: {
+          content: '""',
+          position: 'absolute',
+          insetInline: '0',
+          top: '100%',
+          height: '3px',
+        },
         _active: { scale: '0.97' },
         '&[aria-disabled="true"]': {
           cursor: 'not-allowed',

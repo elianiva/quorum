@@ -61,6 +61,9 @@ const OVERLAY = cx(
     inset: '0',
     zIndex: '30',
     display: 'grid',
+    /* The row is as tall as the window, not as its content, so a dialog that grows scrolls inside
+       and does not move. */
+    gridTemplateRows: 'minmax(0, 1fr)',
     placeItems: 'center',
     padding: '6',
     _compact: { padding: '0' },

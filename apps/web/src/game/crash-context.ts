@@ -1,12 +1,11 @@
-import { Option } from 'effect'
 import { SIM_VERSION } from '@quorum/simulation/version'
 import type { Model } from './model.ts'
 
-export const crashTagsOf = (
-  model: Model,
-  message: Option.Option<{ readonly _tag: string }>,
-): Record<string, string | number> => ({
-  message: Option.match(message, { onNone: () => 'none', onSome: (value) => value._tag }),
+/** The Model a game Message arrived at, and that Message. */
+export type CrashContext = Readonly<{ model: Model; message: Readonly<{ _tag: string }> }>
+
+export const crashTagsOf = ({ model, message }: CrashContext): Record<string, string | number> => ({
+  message: message._tag,
   route: model.route._tag,
   session: model.board.session._tag,
   era: model.board.game.stage,

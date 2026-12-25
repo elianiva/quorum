@@ -5,7 +5,7 @@ import { splash as ja } from './ja.ts'
 import { splash as zhCN } from './zh-CN.ts'
 import type { Locale } from '../index.ts'
 
-/* The badge splash paints before the game's copy loads. Its own five words keep
+/* The badge splash paints before the game's copy loads. Its own few words keep
    the catalog and the message tree off the first load. */
 const words: Record<Locale, typeof en> = { en, es, fr, ja, 'zh-CN': zhCN }
 

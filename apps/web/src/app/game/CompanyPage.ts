@@ -4,6 +4,7 @@ import { css, cx } from '@quorum/styled-system/css'
 import { Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { Message } from '../../game/message.ts'
 import { syncAgent } from '../../game/agent-room.ts'
+import { noteGame } from '../../platform/sentry.ts'
 import { stopMusic, syncMusic } from '../../game/music.ts'
 import { speak } from '../../i18n/messages.ts'
 import {
@@ -497,6 +498,7 @@ export const CompanyPage = Html.component({
   },
 
   update: ($, message) => {
+    noteGame({ model: $.model, message })
     const result = update($.model, message)
     const activity = activityChange($.model, result.model)
     if (activity !== undefined) setSeatActivity('board', activity)

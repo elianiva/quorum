@@ -8,7 +8,7 @@ matters most.
 
 We add Sentry (SaaS) for three jobs, and keep PostHog for product events:
 
-- **Errors**, with source maps, from the browser and both Workers. `reportBoardFailure` captures a board that fails to start. A survey submission that the API rejects or cannot reach is captured with the Exit's type and Era, never the answers.
+- **Errors**, with source maps, from the browser and both Workers. `reportBoardFailure` captures a board that fails to start. `crashReports` captures what a component throws, which Effect UI only logs to the console, and tags it with the Message, route, session, and Era. A survey submission that the API rejects or cannot reach is captured with the Exit's type and Era, never the answers.
 - **Traces** from the API Worker through the website Worker to D1. Sentry owns traces; Cloudflare Workers Observability keeps logs only.
 - **Profiles** of the page, in 5% of sessions, in Chromium only.
 

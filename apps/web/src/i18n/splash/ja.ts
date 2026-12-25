@@ -3,4 +3,6 @@ export const splash = {
   insertBadge: 'バッジを挿入',
   clockIn: '出勤打刻',
   founder: '創業者',
+  crashed: 'Quorumがクラッシュしました',
+  reload: '再読み込み',
 }

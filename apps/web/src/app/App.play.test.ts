@@ -21,10 +21,14 @@ vi.mock('../game/sound.ts', async (original) => ({
   play: (sound: string) => void played.push(sound),
 }))
 
-const testLayers = Layer.mergeAll(
-  TestClock.layer(),
-  Router.memory({ routes: AppRoute, url: '/' }),
-).pipe(Layer.provideMerge(TestHost.layer()))
+vi.mock('./game/CompanyPage.ts', () => {
+  throw new Error('This page always fails.')
+})
+
+const layersAt = (url: string) =>
+  Layer.mergeAll(TestClock.layer(), Router.memory({ routes: AppRoute, url })).pipe(
+    Layer.provideMerge(TestHost.layer()),
+  )
 
 it('boots into the title and founds a company through the wizard', async () => {
   await Effect.runPromise(
@@ -54,7 +58,7 @@ it('boots into the title and founds a company through the wizard', async () => {
         expect(play.root.text()).toContain('E-commerce')
         expect(play.root.text()).toContain('Go')
       }),
-    ).pipe(Effect.provide(testLayers)),
+    ).pipe(Effect.provide(layersAt('/'))),
   )
 })
 
@@ -74,9 +78,24 @@ it('opens the title in the saved language', async () => {
           )
           yield* play.expect(Locator.text('今すぐプレイ')).toExist()
         }),
-      ).pipe(Effect.provide(testLayers)),
+      ).pipe(Effect.provide(layersAt('/'))),
     )
   } finally {
     saved.clear()
   }
+})
+
+it('offers a reload in the saved language when a page fails', async () => {
+  saved.set('quorum.prefs.v1', JSON.stringify({ locale: 'fr' }))
+  const words = splashWords('fr')
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, { route: AppRoute.Company() })
+        yield* play.click(HtmlLocator.role('button', { name: words.clockIn }))
+        yield* TestClock.adjust('900 millis')
+        yield* play.expect(HtmlLocator.role('button', { name: words.reload })).toExist()
+      }),
+    ).pipe(Effect.provide(layersAt('/company'))),
+  )
 })

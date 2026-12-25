@@ -1,8 +1,10 @@
 import * as Sentry from '@sentry/browser'
-import { Option, Schema } from 'effect'
+import { Cause, Layer, Option, Schema } from 'effect'
+import { MessageLog } from 'effect/ui'
 import { API_PREFIX, ApiError } from '@quorum/rpc'
 import { SIM_VERSION } from '@quorum/simulation/version'
 import type { BoardStart } from '@quorum/ui/board/board'
+import { crashTagsOf, type CrashContext } from '../game/crash-context.ts'
 import { PREFS_KEY, readStored } from '../game/storage.ts'
 
 const DSN = import.meta.env.VITE_SENTRY_DSN
@@ -59,6 +61,33 @@ export const startSentry = (): void => {
     beforeSend: (event) => (muted || injected(event) ? null : event),
   })
 }
+
+let game: CrashContext | null = null
+
+/** Keeps what a crash report says about the game. Call it before the game's `update`, so a
+    Message that throws is the one the report names. */
+export const noteGame = (context: CrashContext): void => {
+  game = context
+}
+
+/* Effect UI catches what a component throws and only logs it to the console, so Sentry's own
+   handlers never see it. The component's `Failed` entry is the one place that has the error. */
+const reportCrash = (entry: MessageLog.Failed): void => {
+  Sentry.captureException(Cause.squash(entry.cause), {
+    level: 'fatal',
+    tags: {
+      failed_in: entry.in,
+      ...(game !== null && entry.path.includes('/CompanyPage[') ? crashTagsOf(game) : {}),
+    },
+  })
+}
+
+export const crashReports = Layer.succeed(MessageLog.MessageLog, {
+  enabled: Boolean(DSN),
+  record: (entry) => {
+    if (entry._tag === 'Failed') reportCrash(entry)
+  },
+})
 
 export const reportBoardFailure = (error: unknown): void => {
   if (!DSN) return

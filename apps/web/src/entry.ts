@@ -5,7 +5,7 @@ import { App } from './app/App.ts'
 import { AppRoute } from './app/routes.ts'
 import { startMotion } from './game/motion.ts'
 import { sweepLegacyStorage } from './game/storage.ts'
-import { muteSentry, startSentry } from './platform/sentry.ts'
+import { crashReports, muteSentry, startSentry } from './platform/sentry.ts'
 import './styles.css'
 
 startSentry()
@@ -36,7 +36,7 @@ const container = document.getElementById('root')!
 container.replaceChildren()
 
 const Main = BrowserHost.mount(App, Router.props(AppRoute), container).pipe(
-  Layer.provide(BrowserRouter.layer({ routes: AppRoute })),
+  Layer.provide([BrowserRouter.layer({ routes: AppRoute }), crashReports]),
 )
 
 Layer.launch(Main).pipe(Effect.runFork)

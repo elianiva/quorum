@@ -3,4 +3,6 @@ export const splash = {
   insertBadge: 'Insert badge',
   clockIn: 'Clock in',
   founder: 'Founder',
+  crashed: 'Quorum crashed',
+  reload: 'Reload',
 }

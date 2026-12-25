@@ -1,14 +1,17 @@
 import { Command, Component, Head, Router, UiSchema } from 'effect/ui'
 import { Html } from 'effect/ui/html'
+import { css } from '@quorum/styled-system/css'
 import { Effect, Option, Schema } from 'effect'
 import { parsePrefs } from '../game/prefs-schema.ts'
 import { play, prepare, setMuted, setVolume } from '../game/sound.ts'
 import { PREFS_KEY, readStored } from '../game/storage.ts'
 import { Locale } from '../i18n/index.ts'
+import { splashWords } from '../i18n/splash/index.ts'
 import { AppRoute } from './routes.ts'
 import { Boot } from './boot.ts'
 import { splash } from './title/Splash.ts'
 import { loadPrefs } from '../game/prefs-store.ts'
+import { buttonClass } from './ui/button-styles.ts'
 
 /* The splash needs no Solver, so the pages wait for it instead. A Node host installs
    it before tests run, and there is nothing left to fetch there. */
@@ -34,6 +37,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
   ClockedIn: {},
   TitleRevealed: {},
+  ReloadPressed: {},
 })
 export type AppMessage = typeof AppMessage.Type
 
@@ -72,6 +76,13 @@ const PlayClockIn = Command.make('PlayClockIn', {}, () =>
       setVolume(prefs.value.volume)
     }
     play('clockin')
+    return Component.noop
+  }),
+)
+
+const Reload = Command.make('Reload', {}, () =>
+  Effect.sync(() => {
+    location.reload()
     return Component.noop
   }),
 )
@@ -119,6 +130,8 @@ const App = Html.component({
     },
 
     TitleRevealed: ($) => $.evolve({ boot: { _tag: 'Ready' } }),
+
+    ReloadPressed: ($) => $.set($.model).run(Reload.make()),
   },
 
   subscriptions: ({ model }) => [
@@ -143,6 +156,36 @@ const App = Html.component({
           h.span.class('boot-bar').attr('aria-hidden', 'true').children(),
           h.span.class('boot-note').attr('role', 'status').children('Loading'),
         )
+    /* The player may have changed the language since the app opened, so read it again. */
+    const crashed = () => {
+      const words = splashWords(loadPrefs().locale)
+      return h.main
+        .attr('role', 'alert')
+        .class(
+          css({
+            position: 'fixed',
+            inset: '0',
+            display: 'grid',
+            placeContent: 'center',
+            justifyItems: 'center',
+            gap: '5',
+            backgroundColor: 'background',
+            color: 'foreground',
+          }),
+        )
+        .children(
+          h.h1
+            .class(css({ fontSize: 'type.20', fontWeight: 'semibold', letterSpacing: 'tight' }))
+            .children(words.crashed),
+          h.button
+            .attr('type', 'button')
+            .class(buttonClass())
+            .on('click', () => AppMessage.ReloadPressed())
+            .children(words.reload),
+        )
+    }
+    const fallback = (result: Component.Lazy.Result) =>
+      result._tag === 'Failure' ? crashed() : loading()
     if (
       model.route._tag === 'Company' ||
       model.route._tag === 'Sandbox' ||
@@ -159,10 +202,10 @@ const App = Html.component({
                 ? `room-${model.route.params.room}`
                 : 'company',
         props: { route: model.route },
-        fallback: loading,
+        fallback,
       })
     const menu = model.route._tag === 'Menu' ? model.route.params.menu : 'main'
-    return TitlePage(h, { key: 'title', props: { menu }, fallback: loading })
+    return TitlePage(h, { key: 'title', props: { menu }, fallback })
   },
 })
 

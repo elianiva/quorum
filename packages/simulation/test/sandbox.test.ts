@@ -1,8 +1,6 @@
-import { Result } from 'effect'
 import { describe, expect, test } from 'vitest'
 import { SLOW } from './slow.ts'
 import * as Actions from '../src/actions.ts'
-import type { Action } from '../src/actions.ts'
 import { Result as R } from 'effect'
 import {
   COMPONENTS,
@@ -22,52 +20,29 @@ import {
   freeSandbox,
   passedAll,
   sandboxOf,
-  type Progress,
 } from '../src/sandbox.ts'
-import { SANDBOX_IDS, type SandboxId } from '../src/sandbox-ids.ts'
+import { SANDBOX_IDS } from '../src/sandbox-ids.ts'
 import { DESIGNS } from '../src/generated/designs.ts'
 import { solve, solveFlow } from '../src/solve.ts'
 import { addIndex } from '../src/work.ts'
 import { step } from '../src/step.ts'
 import type { Game } from '../src/state.ts'
 import { activeIncident } from '../src/state.ts'
-
-const ok = (action: Action): Game => {
-  if (Result.isFailure(action)) throw new Error(JSON.stringify(action.failure))
-  return action.success
-}
-
-type Plan = (game: Game, passed: number) => Game
-
-const idle: Plan = (game) => game
+import { LONG, idle, lastId, ok, play, type Plan, type React } from './sandbox-kit.ts'
 
 const COARSE_STEP_SECONDS = SLOW ? 1 : 10
 
-const play = (
-  id: SandboxId,
-  plan: Plan,
-  seconds: number,
-  index = false,
-): Progress & Readonly<{ elapsed: number; game: Game }> => {
-  const sandbox = GUIDED[id]
-  let game = plan(sandbox.start(), 0)
-  let progress = START
-  let elapsed = 0
-  for (; elapsed < seconds && !passedAll(sandbox, progress); elapsed += COARSE_STEP_SECONDS) {
-    const from = game
-    game = step(game, COARSE_STEP_SECONDS).game
-    const incident = activeIncident(game)
-    if (index && incident?.kind === 'slow-query' && game.time - incident.startedAt > 15)
-      game = ok(addIndex(game, 'database'))
-    const next = advanceSandbox(sandbox, progress, from, game, solveFlow(game), COARSE_STEP_SECONDS)
-    game = next.game
-    progress = next.progress
-    if (next.advanced) game = plan(game, progress.objective)
-  }
-  return { ...progress, elapsed, game }
+const indexing: React = (game) => {
+  const incident = activeIncident(game)
+  return incident?.kind === 'slow-query' && game.time - incident.startedAt > 15
+    ? ok(addIndex(game, 'database'))
+    : game
 }
 
-const lastId = (game: Game): string => game.nodes.at(-1)?.id ?? ''
+const onBoth =
+  (apply: (game: Game, id: string) => Game): Plan =>
+  (game, passed) =>
+    passed > 0 ? game : apply(apply(game, 'server1'), 'server2')
 
 const behindLoadBalancer = (game: Game): Game => {
   const placed = ok(Actions.place(game, 'lb', 300, 280))
@@ -97,8 +72,6 @@ const inFront = (game: Game, type: 'pooler' | 'cache'): Game => {
   return ok(Actions.connect(rewired, id, 'database'))
 }
 
-const LONG = 900
-
 const passesInTime = (
   run: Readonly<{ objective: number; elapsed: number }>,
   objectives: number,
@@ -109,6 +82,22 @@ const passesInTime = (
 }
 
 describe('guided Sandboxes pass with their fix and stall without it', { timeout: 60_000 }, () => {
+  const waf =
+    (level: number): Plan =>
+    (game, passed) => {
+      if (passed > 0) return game
+      const placed = ok(Actions.place(game, 'waf', 240, 280))
+      const id = lastId(placed)
+      const wired = ok(
+        Actions.connect(
+          ok(Actions.connect(Actions.disconnect(placed, 'users', 'lb'), 'users', id)),
+          id,
+          'lb',
+        ),
+      )
+      return ok(Actions.setParanoia(wired, id, level))
+    }
+
   test('Out of Credits: leave Burstable, scale up, then go back for the night', () => {
     const plan: Plan = (game, passed) =>
       passed === 0
@@ -211,7 +200,7 @@ describe('guided Sandboxes pass with their fix and stall without it', { timeout:
         : passed === 1
           ? ok(Actions.resize(game, 'database', 1))
           : game
-    passesInTime(play('read-mostly', plan, LONG, true), 3)
+    passesInTime(play('read-mostly', plan, LONG, indexing), 3)
     const replica: Plan = (game, passed) => {
       if (passed > 0) return game
       const placed = ok(Actions.place(game, 'replica', 880, 520))
@@ -221,7 +210,7 @@ describe('guided Sandboxes pass with their fix and stall without it', { timeout:
         .filter((node) => node.type === 'server')
         .reduce((current, server) => ok(Actions.connect(current, server.id, id)), fed)
     }
-    const replicated = play('read-mostly', replica, LONG, true)
+    const replicated = play('read-mostly', replica, LONG, indexing)
     expect(replicated.objective).toBe(1)
     expect(solve(replicated.game).errors.stale).toBeGreaterThan(0)
     const bigger: Plan = (game, passed) =>
@@ -281,21 +270,6 @@ describe('guided Sandboxes pass with their fix and stall without it', { timeout:
   })
 
   test('Bots: a WAF at a moderate paranoia level blocks the flood', () => {
-    const waf =
-      (level: number): Plan =>
-      (game, passed) => {
-        if (passed > 0) return game
-        const placed = ok(Actions.place(game, 'waf', 240, 280))
-        const id = lastId(placed)
-        const wired = ok(
-          Actions.connect(
-            ok(Actions.connect(Actions.disconnect(placed, 'users', 'lb'), 'users', id)),
-            id,
-            'lb',
-          ),
-        )
-        return ok(Actions.setParanoia(wired, id, level))
-      }
     passesInTime(play('bots', waf(2), LONG), 3)
     expect(play('bots', idle, LONG).objective).toBe(1)
     expect(play('bots', waf(4), LONG).objective).toBe(0)
@@ -314,19 +288,6 @@ describe('guided Sandboxes pass with their fix and stall without it', { timeout:
   })
 
   test('Credential Stuffing: a WAF or an Auth Provider takes the hashing off the App Servers; bigger servers cost too much', () => {
-    const wafIn: Plan = (game, passed) => {
-      if (passed > 0) return game
-      const placed = ok(Actions.place(game, 'waf', 240, 280))
-      const id = lastId(placed)
-      const wired = ok(
-        Actions.connect(
-          ok(Actions.connect(Actions.disconnect(placed, 'users', 'lb'), 'users', id)),
-          id,
-          'lb',
-        ),
-      )
-      return ok(Actions.setParanoia(wired, id, 2))
-    }
     const provider: Plan = (game, passed) => {
       if (passed > 0) return game
       const placed = ok(Actions.place(game, 'auth', 880, 640))
@@ -336,7 +297,7 @@ describe('guided Sandboxes pass with their fix and stall without it', { timeout:
         placed,
       )
     }
-    passesInTime(play('credential-stuffing', wafIn, LONG), 3)
+    passesInTime(play('credential-stuffing', waf(2), LONG), 3)
     passesInTime(play('credential-stuffing', provider, LONG), 3)
     expect(play('credential-stuffing', idle, LONG).objective).toBe(1)
     const bigger: Plan = (game, passed) =>
@@ -407,11 +368,6 @@ describe('the Series A track', () => {
 })
 
 describe('the Series A track, continued', () => {
-  const onBoth =
-    (apply: (game: Game, id: string) => Game): Plan =>
-    (game, passed) =>
-      passed > 0 ? game : apply(apply(game, 'server1'), 'server2')
-
   test('Stale Checkout: read-your-writes routing, not more replicas', () => {
     passesInTime(
       play(
@@ -434,11 +390,6 @@ describe('the Series A track, continued', () => {
 })
 
 describe('the Series B track', () => {
-  const onBoth =
-    (apply: (game: Game, id: string) => Game): Plan =>
-    (game, passed) =>
-      passed > 0 ? game : apply(apply(game, 'server1'), 'server2')
-
   test('GC Pauses: more memory or ZGC keeps the p99 down; Parallel GC makes it worse', () => {
     passesInTime(
       play(

@@ -18,6 +18,7 @@ import {
 import { hasMutator } from './founding.ts'
 import { frameworkReady, runtimeReady } from './lookups.ts'
 import { Refusal, setFramework, setRuntime, type Action } from './actions.ts'
+import { notAllowed } from './action-kit.ts'
 import { Migration } from './state.ts'
 import type { Game, GameNode, Service } from './state.ts'
 import { enqueue, nodeServiceOf, serviceOf, serviceOfId, stackOf, withServiceId } from './team.ts'
@@ -198,13 +199,8 @@ const stackRefusal = (game: Game, to: StackTarget): Action => {
     )
   const framework = FRAMEWORKS[to.framework]
   if (framework.language !== null && framework.language !== runtime.language)
-    return Result.fail(
-      Refusal.NotAllowed({
-        reason: `${framework.name} needs ${LANGUAGES[framework.language].name}.`,
-      }),
-    )
-  if (!frameworkReady(game, to.framework))
-    return Result.fail(Refusal.NotAllowed({ reason: `Research ${framework.name} first.` }))
+    return notAllowed(`${framework.name} needs ${LANGUAGES[framework.language].name}.`)
+  if (!frameworkReady(game, to.framework)) return notAllowed(`Research ${framework.name} first.`)
   return Result.succeed(game)
 }
 
@@ -222,12 +218,10 @@ export const nodesAt = (
 const refusalFor = (migration: Migration): Action | null =>
   Migration.guards.Idle(migration)
     ? null
-    : Result.fail(
-        Refusal.NotAllowed({
-          reason: Migration.guards.Finishing(migration)
-            ? 'Fix the last migration’s bugs first.'
-            : `Finish or cancel the migration to ${RUNTIMES[migration.runtime].name} first.`,
-        }),
+    : notAllowed(
+        Migration.guards.Finishing(migration)
+          ? 'Fix the last migration’s bugs first.'
+          : `Finish or cancel the migration to ${RUNTIMES[migration.runtime].name} first.`,
       )
 
 export const startMigration = (
@@ -272,10 +266,8 @@ export const startMigration = (
 export const shiftMigration = (game: Game, serviceId?: string): Action => {
   const service = serviceId === undefined ? migratingService(game) : serviceOfId(game, serviceId)
   const migration = service.migration
-  if (Migration.guards.Idle(migration))
-    return Result.fail(Refusal.NotAllowed({ reason: 'No migration is running.' }))
-  if (!Migration.guards.Ready(migration))
-    return Result.fail(Refusal.NotAllowed({ reason: 'The next step is still being built.' }))
+  if (Migration.guards.Idle(migration)) return notAllowed('No migration is running.')
+  if (!Migration.guards.Ready(migration)) return notAllowed('The next step is still being built.')
   const scope = migration.scope
   const steps = stepsOf(migration)
   const step = migration.step + 1
@@ -317,10 +309,9 @@ export const bugsFixed = (game: Game, serviceId?: string): Game => {
 export const cancelMigration = (game: Game, serviceId?: string): Action => {
   const service = serviceId === undefined ? migratingService(game) : serviceOfId(game, serviceId)
   const migration = service.migration
-  if (Migration.guards.Idle(migration))
-    return Result.fail(Refusal.NotAllowed({ reason: 'No migration is running.' }))
+  if (Migration.guards.Idle(migration)) return notAllowed('No migration is running.')
   if (Migration.guards.Finishing(migration))
-    return Result.fail(Refusal.NotAllowed({ reason: 'Every App Server has moved. Fix its bugs.' }))
+    return notAllowed('Every App Server has moved. Fix its bugs.')
   const cleared = {
     ...game,
     backlog: game.backlog.filter(

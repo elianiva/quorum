@@ -188,24 +188,20 @@ priv fn Lower.setter_text(mut cx: Lower, keys: Keys, key: str) -> Option<Spanned
     .None
 }
 
+priv const FIELD_TYPES: str = "a field type is number, bool, (enum …), or (one-of …)"
+
 priv fn Lower.state_type(mut cx: Lower, form: Sexp) -> Option<StateType> {
     if form.symbol() is .Some(name) {
         if name == "bool" { return .Some(.Bool) }
         if name == "number" { return .Some(.Number) }
         cx.sink.push(
-            Diagnostic.error(
-                "state-type", form.span,
-                "a field type is number, bool, (enum …), or (one-of …), found `$name`",
-            )
+            Diagnostic.error("state-type", form.span, "$FIELD_TYPES, found `$name`")
                 .label("unknown type"),
         )
         return .None
     }
     let .Some(items) = form.list() else {
-        cx.sink.error(
-            "state-type", form.span,
-            "a field type is number, bool, (enum …), or (one-of …), found ${form.describe()}",
-        )
+        cx.sink.error("state-type", form.span, "$FIELD_TYPES, found ${form.describe()}")
         return .None
     }
     match form.head() ?? "" {
@@ -234,9 +230,7 @@ priv fn Lower.state_type(mut cx: Lower, form: Sexp) -> Option<StateType> {
             .Some(.OneOf(move values))
         }
         _ => {
-            cx.sink.error(
-                "state-type", form.span, "a field type is number, bool, (enum …), or (one-of …)",
-            )
+            cx.sink.error("state-type", form.span, FIELD_TYPES.clone())
             .None
         }
     }

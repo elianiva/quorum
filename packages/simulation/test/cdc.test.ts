@@ -1,14 +1,9 @@
-import { Result } from 'effect'
 import { describe, expect, test } from 'vitest'
 import { connect, place } from '../src/actions.ts'
 import { solveFlow } from '../src/solve.ts'
 import { freeSandbox } from '../src/sandbox.ts'
 import type { Game } from '../src/state.ts'
-
-const ok = (result: Result.Result<Game, unknown>): Game => {
-  if (Result.isFailure(result)) throw new Error(JSON.stringify(result.failure))
-  return result.success
-}
+import { ok } from './sandbox-kit.ts'
 
 const warm = (game: Game): Game => ({
   ...game,

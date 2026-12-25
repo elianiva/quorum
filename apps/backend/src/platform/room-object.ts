@@ -389,17 +389,7 @@ class RoomObjectBase extends DurableObject<RoomEnv> implements RoomStub {
     const current = this.state
     if (current === null) return
     if (!current.seats.some((seat) => seat.id === this.seatOf(ws))) return
-    this.send(ws, {
-      _tag: 'Snapshot',
-      revision: current.revision,
-      time: current.game.time,
-      game: current.game,
-      samples: current.samples,
-      seats: current.seats,
-      owner: current.ownerSeat,
-      speed: current.speed,
-      vote: openVoteOf(current.vote),
-    })
+    this.send(ws, { _tag: 'Snapshot', ...snapshotOf(current) })
     ws.serializeAttachment({
       seat: this.seatOf(ws),
       sampleAt: current.samples.length,

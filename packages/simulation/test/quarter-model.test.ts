@@ -5,12 +5,12 @@ import { expect, test } from 'vitest'
 import { setGuidance } from '../src/actions.ts'
 import { preseedGame } from '../src/company.ts'
 import { firstQuarter, GUIDANCE_WINDOW } from '../src/quarters.ts'
-import { nextRandom } from '../src/random.ts'
 import { solveFlow } from '../src/solve.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { setAutopilot } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { roller } from './sandbox-kit.ts'
 
 const observe = (game: Game): Record<string, unknown> =>
   game.quarter._tag === 'NotStarted'
@@ -20,12 +20,7 @@ const observe = (game: Game): Record<string, unknown> =>
 const play = (seed: number, disagreements: Map<string, number>) => {
   let game: Game = { ...setAutopilot(preseedGame(seed), false), cash: 1e9 }
   const lines: Array<TraceLine> = [{ state: observe(game) }]
-  let random = seed
-  const roll = (n: number): number => {
-    const [value, next] = nextRandom(random)
-    random = next
-    return Math.floor(value * n)
-  }
+  const roll = roller(seed)
   for (let at = 0; at < 70; at++) {
     const pick = roll(6)
     if (pick === 0 && game.quarter._tag === 'NotStarted') {

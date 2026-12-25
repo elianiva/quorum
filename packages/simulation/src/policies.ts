@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import { resize, study } from './actions.ts'
-import { RECIPE, RESEARCH, RESEARCH_IDS, type InsightPool } from './catalog.ts'
+import { RESEARCH, RESEARCH_IDS } from './catalog.ts'
 import {
   AUTOPILOT_HIRES,
   AUTOPILOT_LOAD,
@@ -8,7 +8,7 @@ import {
   POLICY_LEVEL,
 } from './catalog/legacy.ts'
 import { currentStudy } from './study-machine.ts'
-import { recipeOf } from './studies.ts'
+import { payable } from './studies.ts'
 import { perkLevel } from './founding.ts'
 import type { Ledger } from './ledger.ts'
 import { isDown, researchReady } from './lookups.ts'
@@ -21,11 +21,6 @@ export const policyOn = (game: Game, policy: keyof Policies): boolean =>
 
 const RESERVE_SIM_SECONDS = 600
 const UPGRADE_GAP_SIM_SECONDS = 60
-
-const payable = (game: Game, ledger: Ledger, id: keyof typeof RESEARCH): boolean =>
-  (Object.keys(RECIPE[id]) as Array<InsightPool>).every(
-    (pool) => ledger.insight[pool] > 0 || game.pools[pool] >= (recipeOf(game, id)[pool] ?? 0),
-  )
 
 export const applyPolicies = (game: Game, ledger: Ledger): Game => {
   if (game.sandbox || perkLevel(game, 'autopilot') === 0) return game

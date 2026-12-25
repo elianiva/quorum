@@ -1,23 +1,9 @@
-import { Schema } from 'effect'
 import { newGame, preseedGame } from '@quorum/simulation/company'
-import { Sample } from '@quorum/simulation/state'
 import { describe, expect, test } from 'vitest'
+import { sample } from './fixtures.ts'
 import type { AgentHead, AgentSnapshot, Upload } from './snapshot.ts'
 import { applyUpload, emptyStore, snapshotOfStore } from './store.ts'
 import { readTool } from './view.ts'
-
-const sample = (users: number): Sample =>
-  Schema.decodeSync(Sample)({
-    users,
-    demand: 1,
-    served: 1,
-    revenue: 0,
-    burn: 0,
-    latency: 1,
-    p99: 1,
-    apdex: 1,
-    errors: 0,
-  })
 
 const game = { ...newGame(), time: 30, history: [sample(1), sample(2)] }
 

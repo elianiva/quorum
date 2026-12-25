@@ -6,17 +6,19 @@ import { normalizeOrdinals } from './labels.ts'
 import type { SandboxId } from './sandbox-ids.ts'
 import { activeIncident, type Game, type GameLink, type GameNode } from './state.ts'
 
+type ObjectiveIncident = Readonly<{
+  kind: IncidentId
+  only?: ComponentId
+  survive: boolean
+  magnitude?: number
+}>
+
 export type Objective = Condition &
   Readonly<{
     goal: string
     users?: number
     hold: number
-    incident?: Readonly<{
-      kind: IncidentId
-      only?: ComponentId
-      survive: boolean
-      magnitude?: number
-    }>
+    incident?: ObjectiveIncident
   }>
 
 export type GuidedSandbox = Readonly<{
@@ -88,12 +90,7 @@ export type SandboxObjectiveDef = Readonly<{
   goal: string
   hold: number
   users?: number
-  incident?: Readonly<{
-    kind: IncidentId
-    only?: ComponentId
-    survive: boolean
-    magnitude?: number
-  }>
+  incident?: ObjectiveIncident
   condition: SandboxCondition
 }>
 

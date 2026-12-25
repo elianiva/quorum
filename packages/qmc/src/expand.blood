@@ -169,10 +169,9 @@ priv fn Macros.refuse_recursion(mut macros: Macros, mut sink: Sink) {
     }
     for cycle in Graph.from_map(move edges).cycles() {
         let first = cycle[0]
-        let path = "${std.text.join(cycle, " → ")} → $first"
         let d = Diagnostic.error("macro-recursion", macros.span_of(first), "the macro `$first` expands into itself")
             .label("defined here")
-            .help("macros may not recurse, so expansion always ends: $path")
+            .help("macros may not recurse, so expansion always ends: ${cycle_path(cycle)}")
         for other in cycle.view_of()[1..] {
             d = d.note(macros.span_of(other), "`$other` is part of the loop")
         }

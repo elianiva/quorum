@@ -11,11 +11,7 @@ import {
 import { REFERENCE, referenceReplay, replayOf } from './fixtures/challenges.ts'
 import { decodeReplay, designOf, encodeReplay } from '../src/replay.ts'
 import type { Game } from '../src/state.ts'
-
-const ok = (action: Actions.Action): Game => {
-  if (Result.isFailure(action)) throw new Error(JSON.stringify(action.failure))
-  return action.success
-}
+import { ok } from './sandbox-kit.ts'
 
 const run = (challenge: Challenge, game: Game) => {
   const result = runChallenge(challenge, replayOf(challenge, game))

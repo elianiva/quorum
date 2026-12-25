@@ -3,9 +3,7 @@
 // packages/verification/feature.blood. A Step's events become the model's actions in the order the
 // Step raised them, then each Feature whose adoption or rollout moved adds `adopt` or `propagate`;
 // the last line of a Step carries what the code holds.
-import { Result } from 'effect'
 import { expect, test } from 'vitest'
-import type { Action } from '../src/action-kit.ts'
 import { place } from '../src/actions.ts'
 import { FEATURE_IDS, ROLLOUT_STEPS, type FeatureId } from '../src/catalog.ts'
 import { preseedGame } from '../src/company.ts'
@@ -13,12 +11,12 @@ import { setRollout } from '../src/components/ff.rule.ts'
 import { forceIncident } from '../src/director.ts'
 import type { StepEvent } from '../src/events.ts'
 import { adoptionOf, rolloutOf, targetRolloutOf } from '../src/feature-machine.ts'
-import { nextRandom } from '../src/random.ts'
 import { solveFlow } from '../src/solve.ts'
 import { activeIncident, type Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { queueFeature, removeFeature, rollback, setAutopilot } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { accepted, roller } from './sandbox-kit.ts'
 
 const STEP = 30
 
@@ -27,8 +25,6 @@ const PLAYED = FEATURE_IDS.slice(0, 2)
 const TOP = ROLLOUT_STEPS.length - 1
 
 const atom = (id: string): string => `f_${id.replaceAll('-', '_')}`
-
-const accepted = (action: Action): Game | null => (Result.isSuccess(action) ? action.success : null)
 
 type Seen = Readonly<{ phase: string; target: number; rollout: number | null; adopted: boolean }>
 
@@ -118,12 +114,7 @@ const play = (seed: number, seen: Set<string>): Array<TraceLine> => {
   let game = setup(seed)
   const flags = game.nodes.find((node) => node.type === 'ff')!.id
   const lines: Array<TraceLine> = [{ state: observe(game) }]
-  let random = seed
-  const roll = (n: number): number => {
-    const [value, next] = nextRandom(random)
-    random = next
-    return Math.floor(value * n)
-  }
+  const roll = roller(seed)
   const log = (next: Game | null, action: string, args: ReadonlyArray<unknown>) => {
     if (next === null) return
     game = next

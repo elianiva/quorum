@@ -109,6 +109,11 @@ export const recipeOf = (
   )
 }
 
+export const payable = (game: Game, ledger: Ledger, id: ResearchId): boolean =>
+  (Object.keys(RECIPE[id]) as Array<InsightPool>).every(
+    (pool) => ledger.insight[pool] > 0 || game.pools[pool] >= (recipeOf(game, id)[pool] ?? 0),
+  )
+
 const recipeKinds = (id: ResearchId): ReadonlyArray<RequestKind> =>
   (Object.keys(RECIPE[id]) as Array<InsightPool>).filter(
     (pool): pool is RequestKind => pool !== 'failure',

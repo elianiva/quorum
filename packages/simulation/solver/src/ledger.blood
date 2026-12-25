@@ -162,7 +162,7 @@ fn state_of(down: bool, inbound: f64, utilization: f64, trouble: bool) -> u64 {
 fn node_row(t: Tree, slot: u64) -> NodeRow {
     let node: view Node = t.board.nodes[slot]
     let model: view Model = t.pass.models[slot]
-    let inbound = t.pass.arriving[slot].keys.sum(t.pass.arriving[slot].values)
+    let inbound = t.pass.arriving[slot].total()
     let share: f64 = if node.down { 0.0 } else { model.share }
     let refused_share: f64 = 0.0
     if t.pass.pools[slot] is .Some(pool) { if pool.used > pool.total { refused_share = 1.0 - pool.total / pool.used } }

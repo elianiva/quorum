@@ -16,6 +16,7 @@ import {
   type RegionId,
 } from './catalog.ts'
 import { Refusal, blankNode, linkRefusalOf, openRegion, type Action } from './actions.ts'
+import { no, notAllowed, ok } from './action-kit.ts'
 import { has, priceOf, primaryOf, refundOf, resizePrice, restarted } from './lookups.ts'
 import { isGlobal, openRegions, userSharesOf, usersOf } from './regions.ts'
 import { ComponentId as ComponentIdSchema } from './state.ts'
@@ -137,10 +138,6 @@ export type Drift = Readonly<{
   data: number
   choices: number
 }>
-
-const ok = (game: Game): Action => Result.succeed(game)
-const no = (refusal: Refusal): Action => Result.fail(refusal)
-const notAllowed = (reason: string): Action => no(Refusal.NotAllowed({ reason }))
 
 export const mirrorsOf = (game: Game): ReadonlyArray<Mirror> => game.mirrors
 
@@ -426,23 +423,29 @@ const observe = (game: Game, mirror: Mirror): Observed => {
   return { nodes, links }
 }
 
-export const applyCost = (game: Game, mirror: Mirror): number => {
+const createsCost = (game: Game, region: RegionId, changes: ReadonlyArray<Change>): number => {
   let cost = 0
   let counted = game
-  for (const change of driftOf(game, mirror).changes) {
+  for (const change of changes)
     if (Change.guards.create(change)) {
       cost += priceOf(counted, change.type)
       counted = {
         ...counted,
-        nodes: [...counted.nodes, blankNode(counted, '', change.type, 0, 0, mirror.region)],
+        nodes: [...counted.nodes, blankNode(counted, '', change.type, 0, 0, region)],
       }
     }
-    if (Change.guards.set(change) && change.field === 'size') {
-      const node = game.nodes.find((entry) => entry.id === change.node)
-      if (!node) continue
-      for (let size = node.size; size < Number(change.to); size += 1)
-        cost += resizePrice(game, { ...node, size }) ?? 0
-    }
+  return cost
+}
+
+export const applyCost = (game: Game, mirror: Mirror): number => {
+  const { changes } = driftOf(game, mirror)
+  let cost = createsCost(game, mirror.region, changes)
+  for (const change of changes) {
+    if (!Change.guards.set(change) || change.field !== 'size') continue
+    const node = game.nodes.find((entry) => entry.id === change.node)
+    if (!node) continue
+    for (let size = node.size; size < Number(change.to); size += 1)
+      cost += resizePrice(game, { ...node, size }) ?? 0
   }
   return cost
 }
@@ -811,16 +814,7 @@ export const repairMirror = (game: Game, region: RegionId): Action => {
   const lost = driftOf(game, seen).changes.filter(
     (change) => Change.guards.create(change) && change.hand,
   )
-  let cost = 0
-  let counted = game
-  for (const change of lost)
-    if (Change.guards.create(change)) {
-      cost += priceOf(counted, change.type)
-      counted = {
-        ...counted,
-        nodes: [...counted.nodes, blankNode(counted, '', change.type, 0, 0, mirror.region)],
-      }
-    }
+  const cost = createsCost(game, region, lost)
   if (!game.sandbox && game.cash < cost)
     return no(Refusal.Unaffordable({ what: 'The repair', price: cost, currency: 'cash' }))
   const paid: Game = { ...game, cash: game.sandbox ? game.cash : game.cash - cost }

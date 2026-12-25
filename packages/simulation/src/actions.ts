@@ -194,8 +194,9 @@ export const sellAll = (game: Game, ids: ReadonlyArray<string>): Action => {
 
 export const shortOfCash = (game: Game): boolean => !game.sandbox && game.cash <= 0
 
-const shortfall = (): Action =>
-  notAllowed('Out of Cash: no placement, upgrade, or hire until Cash is above zero.')
+const OUT_OF_CASH = 'Out of Cash: no placement, upgrade, or hire until Cash is above zero.'
+
+const shortfall = (): Action => notAllowed(OUT_OF_CASH)
 
 const WIDE_COLUMN_REPLICAS = 3
 const EVENT_STREAM_COPIES = 1
@@ -775,12 +776,7 @@ export const upgradeAll = (
     (node) => node.type === type && (region === undefined || node.region === region),
   )
   if (nodes.length === 0) return Result.fail(Refusal.Missing())
-  if (shortOfCash(game))
-    return Result.fail(
-      Refusal.NotAllowed({
-        reason: 'Out of Cash: no placement, upgrade, or hire until Cash is above zero.',
-      }),
-    )
+  if (shortOfCash(game)) return Result.fail(Refusal.NotAllowed({ reason: OUT_OF_CASH }))
   let next = game
   let upgraded = 0
   let skipped = 0

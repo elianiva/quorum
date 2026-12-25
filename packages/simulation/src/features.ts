@@ -73,7 +73,7 @@ export const adoptionShareOf = (game: Game, id: FeatureId): number => {
   return phase === undefined ? 0 : adoptionOf(phase)
 }
 
-const rolloutOf = (game: Game, feature: FeatureId): number => {
+export const rolloutOf = (game: Game, feature: string): number => {
   const flags = game.nodes.some((node) => node.type === 'ff' && !isDown(node))
   const phase = game.features[feature]
   if (!flags || phase === undefined) return ROLLOUT_ALL

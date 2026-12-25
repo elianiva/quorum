@@ -2,20 +2,16 @@
 // to its limit) and 10-second `step`s, and checks every run against
 // packages/verification/drill.blood. A run stops once its drill has finished: a second drill is a
 // new attempt, outside the model.
-import { Result } from 'effect'
 import { expect, test } from 'vitest'
-import type { Action } from '../src/action-kit.ts'
 import * as Actions from '../src/actions.ts'
 import { preseedGame } from '../src/company.ts'
-import { nextRandom } from '../src/random.ts'
 import { activeIncident, type Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { setAutopilot } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { accepted, roller } from './sandbox-kit.ts'
 
 const STEP = 10
-
-const accepted = (action: Action): Game | null => (Result.isSuccess(action) ? action.success : null)
 
 const setup = (seed: number): Game => {
   const base = setAutopilot(preseedGame(seed), false)
@@ -39,12 +35,7 @@ const observe = (game: Game): Record<string, unknown> => {
 const play = (seed: number, disagreements: Map<string, number>) => {
   let game = setup(seed)
   const lines: Array<TraceLine> = [{ state: observe(game) }]
-  let random = seed
-  const roll = (n: number): number => {
-    const [value, next] = nextRandom(random)
-    random = next
-    return Math.floor(value * n)
-  }
+  const roll = roller(seed)
   for (let at = 0; at < 60; at++) {
     const phase = game.drill._tag
     // The model's guard for `start`, against the code's answer when no incident blocks it.

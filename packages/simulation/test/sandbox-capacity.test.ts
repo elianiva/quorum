@@ -2,16 +2,21 @@ import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
 import { activeIncident } from '../src/state.ts'
 import type { Game } from '../src/state.ts'
-import { LONG, idle, lastId, ok, passesInTime, play, type Plan, type React } from './sandbox-kit.ts'
-
-const first =
-  (apply: (game: Game) => Game): Plan =>
-  (game, passed) =>
-    passed > 0 ? game : apply(game)
+import {
+  LONG,
+  atStart,
+  idle,
+  lastId,
+  ok,
+  passesInTime,
+  play,
+  type Plan,
+  type React,
+} from './sandbox-kit.ts'
 
 const bigger = (game: Game, id: string): Game =>
   ok(Actions.resize(ok(Actions.resize(game, id, 1)), id, 1))
-const biggerServers = first((game) => ['server1', 'server2'].reduce(bigger, game))
+const biggerServers = atStart((game) => ['server1', 'server2'].reduce(bigger, game))
 
 const autoscale =
   (servers: ReadonlyArray<string>, day: number, night = day): Plan =>
@@ -42,7 +47,7 @@ describe('the capacity Sandboxes', () => {
     expect(
       play(
         'deadline-day',
-        first((game) => bigger(game, 'server1')),
+        atStart((game) => bigger(game, 'server1')),
         LONG,
       ).objective,
     ).toBe(2)
@@ -50,7 +55,7 @@ describe('the capacity Sandboxes', () => {
   }, 120_000)
 
   test('Premiere Spike: a CDN answers the video; bigger servers pass the surge but break the Burn cap', () => {
-    const cdn: Plan = first((game) => {
+    const cdn: Plan = atStart((game) => {
       const placed = ok(Actions.place(game, 'cdn', 200, 280))
       const id = lastId(placed)
       const routed = ok(Actions.connect(Actions.disconnect(placed, 'users', 'lb'), 'users', id))
@@ -65,12 +70,12 @@ describe('the capacity Sandboxes', () => {
     passesInTime(
       play(
         'launch-day',
-        first((game) => ok(Actions.setRuntime(game, 'hub', 'go'))),
+        atStart((game) => ok(Actions.setRuntime(game, 'hub', 'go'))),
         LONG,
       ),
       2,
     )
-    const clustered = first((game) =>
+    const clustered = atStart((game) =>
       bigger(ok(Actions.setHubOptions(game, 'hub', { clustering: true })), 'hub'),
     )
     passesInTime(play('launch-day', clustered, LONG), 2)
@@ -78,7 +83,7 @@ describe('the capacity Sandboxes', () => {
     expect(
       play(
         'launch-day',
-        first((game) => bigger(game, 'hub')),
+        atStart((game) => bigger(game, 'hub')),
         LONG,
       ).objective,
     ).toBe(1)
@@ -95,12 +100,12 @@ describe('the capacity Sandboxes', () => {
 
   test('Runaway Bill: a lower Autoscaler ceiling, or no Autoscaler, holds the Burn', () => {
     const ceiling = (max: number): Plan =>
-      first((game) => ok(Actions.setAutoscaler(game, 'scaler', { maxCopies: max })))
+      atStart((game) => ok(Actions.setAutoscaler(game, 'scaler', { maxCopies: max })))
     passesInTime(play('runaway-bill', ceiling(4), LONG), 2)
     passesInTime(
       play(
         'runaway-bill',
-        first((game) => Actions.disconnect(game, 'server1', 'scaler')),
+        atStart((game) => Actions.disconnect(game, 'server1', 'scaler')),
         LONG,
       ),
       2,
@@ -119,14 +124,16 @@ describe('the capacity Sandboxes', () => {
     passesInTime(
       play(
         'reconnect',
-        first((game) => ok(Actions.setHubOptions(game, 'hub', { backoff: true }))),
+        atStart((game) => ok(Actions.setHubOptions(game, 'hub', { backoff: true }))),
         LONG,
       ),
       2,
     )
     passesInTime(play('reconnect', idle, LONG, throttle), 2)
     expect(play('reconnect', idle, LONG).objective).toBe(1)
-    const clustered = first((game) => ok(Actions.setHubOptions(game, 'hub', { clustering: true })))
+    const clustered = atStart((game) =>
+      ok(Actions.setHubOptions(game, 'hub', { clustering: true })),
+    )
     expect(play('reconnect', clustered, LONG).objective).toBe(1)
   }, 120_000)
 
@@ -151,7 +158,7 @@ describe('the capacity Sandboxes', () => {
     passesInTime(play('leak', idle, LONG, recycle), 2)
     expect(play('leak', idle, LONG).objective).toBe(1)
     expect(play('leak', idle, LONG, restart).objective).toBe(1)
-    const spare = first((game) => {
+    const spare = atStart((game) => {
       let next = ok(Actions.place(game, 'server', 600, 520))
       const id = lastId(next)
       next = ok(Actions.connect(ok(Actions.setRuntime(next, id, 'node')), 'lb', id))
@@ -163,7 +170,7 @@ describe('the capacity Sandboxes', () => {
   }, 120_000)
 
   test('Spot Reclaim: an on-demand server beside the Spot one covers the reclaim; a bigger Spot server does not', () => {
-    const mixed = first((game) => {
+    const mixed = atStart((game) => {
       let next = ok(Actions.place(game, 'server', 600, 520))
       const id = lastId(next)
       next = ok(Actions.connect(next, 'lb', id))
@@ -175,7 +182,7 @@ describe('the capacity Sandboxes', () => {
     expect(
       play(
         'spot-reclaim',
-        first((game) => bigger(game, 'server1')),
+        atStart((game) => bigger(game, 'server1')),
         LONG,
       ).objective,
     ).toBe(1)
@@ -187,7 +194,7 @@ describe('the capacity Sandboxes', () => {
     passesInTime(play('mtu', idle, LONG, clamp), 2)
     expect(play('mtu', idle, LONG).objective).toBe(1)
     expect(play('mtu', biggerServers, LONG).objective).toBe(1)
-    const retried = first((game) =>
+    const retried = atStart((game) =>
       ['server1', 'server2'].reduce(
         (next, id) =>
           ok(

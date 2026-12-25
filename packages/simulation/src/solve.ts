@@ -1,4 +1,3 @@
-import { CHAOS_EVERY, CHAOS_SECONDS } from './catalog.ts'
 import { carrySolver, solverBottleneck, solverFlow } from './solver.ts'
 import type { Ledger } from './ledger.ts'
 import type { Game } from './state.ts'
@@ -7,11 +6,6 @@ export { calendarMinute, clockOf, cosTurns } from './calendar.ts'
 export { demandOf } from './solve-demand.ts'
 export { policyOf } from './solve-graph.ts'
 export { installSolver } from './solver.ts'
-
-export const chaosRunning = (game: Game): boolean =>
-  game.chaos && game.time % CHAOS_EVERY < CHAOS_SECONDS
-
-export const chaosTarget = (game: Game): string | null => (chaosRunning(game) ? game.weakest : null)
 
 const flows = new WeakMap<Game, Ledger>()
 const marked = new WeakMap<Game, Ledger>()

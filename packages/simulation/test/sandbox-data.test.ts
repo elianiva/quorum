@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
-import type { IncidentId } from '../src/catalog.ts'
-import type { Game } from '../src/state.ts'
-import { activeIncident } from '../src/state.ts'
-import { LONG, ok, idle, lastId, play, type Plan, type React } from './sandbox-kit.ts'
+import { LONG, answers, atStart, ok, idle, lastId, play } from './sandbox-kit.ts'
 
 /* Two objectives: 90 s of steady state, then 120 s held. A Design that survives the incident
    counts those 120 s straight through. An incident that waits for an answer restarts the count
@@ -19,16 +16,6 @@ const passes = (
   expect(run.elapsed).toBeGreaterThanOrEqual(minimum)
   expect(run.elapsed).toBeLessThanOrEqual(420)
 }
-
-const answers =
-  (kind: IncidentId, answer: (game: Game) => Game): React =>
-  (game) =>
-    activeIncident(game)?.kind === kind ? answer(game) : game
-
-const atStart =
-  (change: (game: Game) => Game): Plan =>
-  (game, passed) =>
-    passed === 0 ? change(game) : game
 
 const biggerDatabase = atStart((game) => ok(Actions.resize(game, 'database', 1)))
 const biggerServers = atStart((game) =>

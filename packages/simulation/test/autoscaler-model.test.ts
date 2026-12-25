@@ -9,7 +9,8 @@ import { bootingOf } from '../src/lookups.ts'
 import { solveFlow } from '../src/solve.ts'
 import { step } from '../src/step.ts'
 import type { Game, GameNode } from '../src/state.ts'
-import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
+import { nodeOf, ok, pick } from './sandbox-kit.ts'
 
 const RUNS = 12
 const MOVES = 90
@@ -18,27 +19,6 @@ const MINS = [1, 2, 4, 8, 16] as const
 // The model stops `want` at 16, so the runs keep a max: none (0) is only checked as a refusal.
 const MAXES = [4, 8, 16] as const
 const USERS = [300, 1_050, 4_000, 12_000, 40_000] as const
-
-const random = (seed: number) => () => {
-  seed = (seed + 0x6d2b79f5) | 0
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-  return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
-}
-
-const pick = <T>(next: () => number, items: ReadonlyArray<T>): T =>
-  items[Math.floor(next() * items.length)] as T
-
-const ok = (action: Actions.Action): Game => {
-  if (Result.isFailure(action)) throw new Error(JSON.stringify(action.failure))
-  return action.success
-}
-
-const nodeOf = (game: Game, id: string): GameNode => {
-  const node = game.nodes.find((entry) => entry.id === id)
-  if (!node) throw new Error(`No Node ${id}.`)
-  return node
-}
 
 const withServer = (game: Game, change: Partial<GameNode>): Game => ({
   ...game,
@@ -122,7 +102,7 @@ const disagreementsAt = (game: Game, scaler: string, move: number): string[] => 
 }
 
 const run = (seed: number): Readonly<{ lines: TraceLine[]; disagreements: string[] }> => {
-  const next = random(seed)
+  const next = seeded(seed)
   let { game, scaler } = start()
   const lines: TraceLine[] = [{ state: observed(game, scaler) }]
   const disagreements: string[] = []

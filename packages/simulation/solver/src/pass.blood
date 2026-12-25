@@ -85,8 +85,7 @@ pub fn CodeTable.refresh(mut t: CodeTable, game: Game, nodes: [Node], flags: [Se
         t.key = key
         t.node_keys.clear()
     }
-    t.node_keys.truncate(nodes.len())
-    while t.node_keys.len() < nodes.len() { t.node_keys.push(NodeKey {}) }
+    fit(mut t.node_keys, nodes.len(), NodeKey {})
     while t.rows.len() < nodes.len() { t.rows.push(Code {}) }
     let lines = Lines {}
     for slot in 0..nodes.len() {

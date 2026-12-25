@@ -43,15 +43,13 @@ export const rpoOf = (game: Game, ledger: Ledger | null): number => {
       worst = Number.POSITIVE_INFINITY
       continue
     }
-    const remote = game.nodes.some(
-      (other) => other.type === 'replica' && other.region !== node.region,
-    )
     const replica = game.nodes.find(
       (other) => other.type === 'replica' && other.region !== node.region,
     )
-    const lag = remote
-      ? (ledger?.nodes[replica?.id ?? '']?.lagMs ?? 0) / 60_000
-      : Number.POSITIVE_INFINITY
+    const lag =
+      replica !== undefined
+        ? (ledger?.nodes[replica.id]?.lagMs ?? 0) / 60_000
+        : Number.POSITIVE_INFINITY
     worst = Math.max(worst, Math.min(lag, BACKUPS[node.backup].rpo))
   }
   return worst

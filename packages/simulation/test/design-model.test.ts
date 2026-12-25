@@ -10,7 +10,7 @@ import { node, preseedGame } from '../src/company.ts'
 import { RUNNING, down } from '../src/life.ts'
 import { isDown } from '../src/lookups.ts'
 import type { Game } from '../src/state.ts'
-import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
 
 // The model's atoms, `model code` in design.blood, with their Component.
 const ATOMS = {
@@ -229,18 +229,6 @@ const start = (): Game => ({
   boxes: [],
 })
 
-// A small seeded generator, so a failing run can be replayed.
-const random = (seed: number) => {
-  let state = seed >>> 0
-  return (): number => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let t = state
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
-  }
-}
-
 type Move = Readonly<{ action: string; args: ReadonlyArray<unknown>; result: Actions.Action }>
 
 const withLife = (game: Game, id: string, goesDown: boolean): Actions.Action => {
@@ -337,7 +325,7 @@ describe('the Design graph against design.blood', () => {
     const logged = new Set<string>()
     const disagreements: Array<string> = []
     for (let run = 0; run < RUNS; run += 1) {
-      const roll = random(run + 1)
+      const roll = seeded(run + 1)
       let game = start()
       let seen = observe(game)
       const lines: Array<TraceLine> = [{ state: seen }]

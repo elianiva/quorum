@@ -1,4 +1,13 @@
-import type { CostCause, CostLine, Limit, Receipt, WorkUnit } from './capacity.ts'
+import {
+  CAUSES,
+  LIMITS,
+  WORK_UNITS,
+  type CostCause,
+  type CostLine,
+  type Limit,
+  type Receipt,
+} from './capacity.ts'
+import { chaosRunning } from './calendar.ts'
 import * as S from './catalog.ts'
 import type { Kind, RequestKind } from './catalog.ts'
 import { ERROR_CAUSES } from './distribution.ts'
@@ -759,8 +768,7 @@ const check = (status: number, call: string): void => {
   if (status !== 0) throw new Error(`The solver's ${call} returned status ${status}.`)
 }
 
-const chaosTarget = (game: Game): string | null =>
-  game.chaos && game.time % S.CHAOS_EVERY < S.CHAOS_SECONDS ? game.weakest : null
+const chaosTarget = (game: Game): string | null => (chaosRunning(game) ? game.weakest : null)
 
 let converged = new WeakSet<Game>()
 
@@ -786,18 +794,6 @@ export const solverBottleneck = (game: Game): string | null => {
     return game.nodes[slot]?.id ?? null
   })
 }
-const LIMITS = [
-  'none',
-  'cpu',
-  'workers',
-  'network',
-  'memory',
-  'credits',
-  'throughput',
-  'disk',
-  'connections',
-] as const satisfies ReadonlyArray<Limit>
-const WORK_UNITS = ['cpu', 'workers', 'network', 'disk'] as const satisfies ReadonlyArray<WorkUnit>
 const STATUSES = [
   'idle',
   'ok',
@@ -805,42 +801,6 @@ const STATUSES = [
   'danger',
   'down',
 ] as const satisfies ReadonlyArray<NodeStatus>
-const CAUSES = [
-  'runtime',
-  'collector',
-  'opcache',
-  'variant',
-  'arm',
-  'recycle',
-  'warmup',
-  'framework',
-  'jit',
-  'hashing',
-  'async',
-  'compression',
-  'local-db',
-  'serialization',
-  'auth',
-  'sampling',
-  'neighbours',
-  'swapping',
-  'gc',
-  'slow-query',
-  'disk',
-  'eviction',
-  'hot-shard',
-  'bloat',
-  'denormalization',
-  'indexes',
-  'features',
-  'engine',
-  'multi-leader',
-  'scatter',
-  'report',
-  'retention',
-  'view',
-  'busiest-shard',
-] as const satisfies ReadonlyArray<CostCause>
 
 type Building<V> = Record<string, V>
 

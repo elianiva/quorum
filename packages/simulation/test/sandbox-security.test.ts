@@ -3,16 +3,19 @@ import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
 import { drillPassed } from '../src/drill-machine.ts'
 import { activeIncident, type Game } from '../src/state.ts'
-import { LONG, idle, lastId, ok, passesInTime, play, type Plan, type React } from './sandbox-kit.ts'
+import {
+  LONG,
+  answers,
+  idle,
+  ok,
+  passesInTime,
+  play,
+  regionServer,
+  type Plan,
+  type React,
+} from './sandbox-kit.ts'
 
 const SLOW_REACTION = 15
-
-const answers =
-  (kind: string, answer: (game: Game) => Game, after = 0): React =>
-  (game) => {
-    const incident = activeIncident(game)
-    return incident?.kind === kind && game.time - incident.startedAt >= after ? answer(game) : game
-  }
 
 const at =
   (index: number, change: (game: Game) => Game): Plan =>
@@ -158,16 +161,7 @@ describe('Cached page leak', () => {
 
 describe('Audit finding', () => {
   const secondRegion = (game: Game, spread: boolean): Game => {
-    let next = ok(Actions.place(ok(Actions.openRegion(game, 'eu')), 'server', 600, 300, 'eu'))
-    const id = lastId(next)
-    next = {
-      ...next,
-      nodes: next.nodes.map((node) =>
-        node.id === id ? { ...node, size: 3, runtime: 'go' } : node,
-      ),
-    }
-    for (const to of ['wide', 'storage', 'psp']) next = ok(Actions.connect(next, id, to))
-    next = ok(Actions.connect(next, 'users-eu', id))
+    const next = regionServer(game, 'eu')
     return spread ? ok(Actions.setSpread(next, 'wide', true)) : next
   }
   const prepared: Plan = (game, passed) => (passed === 0 ? secondRegion(game, true) : game)

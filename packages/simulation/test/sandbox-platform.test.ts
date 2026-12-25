@@ -2,7 +2,16 @@ import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
 import type { Game } from '../src/state.ts'
 import { activeIncident } from '../src/state.ts'
-import { LONG, idle, lastId, ok, passesInTime, play, type Plan } from './sandbox-kit.ts'
+import {
+  LONG,
+  idle,
+  lastId,
+  ok,
+  passesInTime,
+  play,
+  regionServer,
+  type Plan,
+} from './sandbox-kit.ts'
 
 const onServers = (game: Game, change: (game: Game, id: string) => Game): Game =>
   game.nodes
@@ -21,17 +30,6 @@ const freshCluster = (game: Game): Game => {
   return onServers(placed, (current, server) =>
     ok(Actions.connect(Actions.disconnect(current, server, 'k8s'), server, id)),
   )
-}
-
-const regionServer = (game: Game, region: 'eu' | 'apac'): Game => {
-  let next = ok(Actions.place(ok(Actions.openRegion(game, region)), 'server', 600, 300, region))
-  const id = lastId(next)
-  next = {
-    ...next,
-    nodes: next.nodes.map((node) => (node.id === id ? { ...node, size: 3, runtime: 'go' } : node)),
-  }
-  for (const to of ['wide', 'storage', 'psp']) next = ok(Actions.connect(next, id, to))
-  return ok(Actions.connect(next, `users-${region}`, id))
 }
 
 const secondRegion: Plan = (game, passed) =>

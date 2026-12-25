@@ -90,6 +90,7 @@ import type {
   PricingId,
   Service,
   StorageClass,
+  TeamKind,
 } from './state.ts'
 import { activeIncident } from './state.ts'
 
@@ -110,23 +111,18 @@ export const has = (game: Game, id: ResearchId): boolean => {
 export const insightTotal = (pools: Readonly<Record<string, number>>): number =>
   Object.values(pools).reduce((sum, value) => sum + value, 0)
 
-export const sreStaffed = (game: Game): boolean =>
+export const staffed = (game: Game, kind: TeamKind): boolean =>
   game.teams.some(
     (team) =>
-      team.kind === 'sre' &&
+      team.kind === kind &&
       teamReady(game, team) &&
       !teamBoosting(game, team) &&
       game.engineers.some((engineer) => engineer.team === team.id),
   )
 
-export const securityStaffed = (game: Game): boolean =>
-  game.teams.some(
-    (team) =>
-      team.kind === 'security' &&
-      teamReady(game, team) &&
-      !teamBoosting(game, team) &&
-      game.engineers.some((engineer) => engineer.team === team.id),
-  )
+export const sreStaffed = (game: Game): boolean => staffed(game, 'sre')
+
+export const securityStaffed = (game: Game): boolean => staffed(game, 'security')
 
 export const eraOf = (game: Game): EraDef => ERAS[Math.min(game.stage, ERAS.length - 1)] as EraDef
 
@@ -219,6 +215,9 @@ export const ramOf = (node: GameNode): number =>
 
 export const isDown = (node: GameNode): boolean =>
   node.life._tag === 'Restarting' || node.life._tag === 'Stopped'
+
+export const servers = (game: Game): ReadonlyArray<GameNode> =>
+  game.nodes.filter((node) => node.type === 'server')
 
 export const inCluster = (game: Game, node: GameNode): boolean =>
   clusterOf(game, node) !== undefined
@@ -326,8 +325,7 @@ export const meshMembers = (game: Game, mesh: GameNode): ReadonlyArray<GameNode>
   meshMembersOf(game).get(mesh.id) ?? []
 
 export const certLifeOf = (game: Game, tuning: Tuning = LIVE_TUNING): number =>
-  ((game.stage >= CERT_SHORT_FROM ? CERT_DAYS_SHORT : CERT_DAYS) * CALENDAR_DAY) /
-  tuning.calendarPace
+  (certDaysOf(game) * CALENDAR_DAY) / tuning.calendarPace
 
 export const certNodes = (game: Game): ReadonlyArray<GameNode> =>
   game.nodes.filter((node) => TLS_TERMINATORS.includes(node.type) && node.certUntil !== null)
@@ -385,11 +383,9 @@ export const pricingOf = (game: Game, node: GameNode): PricingId =>
 
 const CLASS_ORDER: ReadonlyArray<StorageClass> = ['standard', 'infrequent', 'archive']
 
-const SIM_SECONDS_PER_CALENDAR_DAY = 1_440
-
 export const agedShareOf = (game: Game, days: number): number => {
   if (days <= 0) return 0
-  const perDay = game.uploads * SIM_SECONDS_PER_CALENDAR_DAY
+  const perDay = game.uploads * CALENDAR_DAY
   if (perDay <= 0 || game.stored <= 0) return 0
   return Math.max(0, Math.min(1, 1 - days / (game.stored / perDay)))
 }

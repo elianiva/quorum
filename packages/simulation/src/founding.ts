@@ -32,7 +32,7 @@ import {
 import { nextRandom } from './random.ts'
 import { headStartGame, newGame } from './company.ts'
 import { restarting, type Life } from './life.ts'
-import { perkLevel, sreStaffed } from './lookups.ts'
+import { grown, perkLevel, sreStaffed } from './lookups.ts'
 import { NEW_ENGINEER } from './state.ts'
 import type { Founding, Game, GameNode, RegionId, Retries } from './state.ts'
 
@@ -56,12 +56,6 @@ export const hasMutator = (game: Game, id: MutatorId): boolean =>
 export const legacyMultiplier = (founding: Pick<Founding, 'venture' | 'mutators'>): number =>
   VENTURES[founding.venture].legacy *
   (1 + founding.mutators.reduce((sum, id) => sum + MUTATORS[id].legacy, 0))
-
-export const angelFactor = (level: number): number => {
-  let factor = 1
-  for (let index = 0; index < level; index += 1) factor *= 2
-  return factor
-}
 
 export const insightPerk = (game: Game): number => 1 + 0.2 * perkLevel(game, 'pattern-recognition')
 export const growthPerk = (game: Game): number => 1 + 0.1 * perkLevel(game, 'founders-reputation')
@@ -241,7 +235,7 @@ export const foundCompany = (
   const alumni = founded.stage >= 1 ? perkLevel(founded, 'alumni-network') : 0
   return {
     ...founded,
-    cash: founded.cash * angelFactor(perkLevel(founded, 'angel-network')),
+    cash: founded.cash * grown(1, 2, perkLevel(founded, 'angel-network')),
     researched: [...founded.researched, ...kept],
     equity: venture.bootstrapped ? 1 : founded.equity,
     services:

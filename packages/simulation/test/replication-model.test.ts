@@ -7,13 +7,13 @@ import * as Actions from '../src/actions.ts'
 import { ZONES } from '../src/catalog.ts'
 import { forceIncident } from '../src/director.ts'
 import { isDown, primaryOf } from '../src/lookups.ts'
-import { nextRandom } from '../src/random.ts'
 import { freeSandbox } from '../src/sandbox.ts'
 import { solveFlow } from '../src/solve.ts'
 import type { Game, GameNode } from '../src/state.ts'
 import { activeIncident } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { accepted, roller } from './sandbox-kit.ts'
 
 type Observed = Readonly<{
   up: boolean
@@ -36,9 +36,6 @@ const must = (action: Actions.Action): Game => {
   if (Result.isFailure(action)) throw new Error(Actions.describeRefusal(action.failure))
   return action.success
 }
-
-const accepted = (action: Actions.Action): Game | null =>
-  Result.isSuccess(action) ? action.success : null
 
 const database = (game: Game): GameNode => game.nodes.find((node) => node.type === 'database')!
 const replica = (game: Game): GameNode => game.nodes.find((node) => node.type === 'replica')!
@@ -126,12 +123,7 @@ const play = (seed: number, moves: number, disagreements: Map<string, number>) =
   let losses = 0
   let now = observe(game, losses)
   const lines: Array<TraceLine> = [{ state: now }]
-  let random = seed
-  const roll = (n: number): number => {
-    const [value, next] = nextRandom(random)
-    random = next
-    return Math.floor(value * n)
-  }
+  const roll = roller(seed)
   const counted = (before: Game, after: Game): number =>
     Math.round(Math.log(after.data / before.data) / LOSS)
   for (let at = 0; at < moves; at++) {

@@ -1,20 +1,17 @@
 // Plays the real `queueReshard`, `queueEngineChange`, `cancelItem`, `sell`, `drain` and `step` on a
 // Company with two Databases, and checks every run against packages/verification/data_move.blood.
-import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import type { Action } from '../src/action-kit.ts'
 import * as Actions from '../src/actions.ts'
 import { link, node, preseedGame } from '../src/company.ts'
-import { nextRandom } from '../src/random.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import * as Work from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { accepted, roller } from './sandbox-kit.ts'
 
 const NODES = ['n1', 'n2'] as const
 type Name = (typeof NODES)[number]
-
-const accepted = (action: Action): Game | null => (Result.isSuccess(action) ? action.success : null)
 
 const setup = (seed: number): Game => {
   const base = Work.setAutopilot(preseedGame(seed), false)
@@ -107,12 +104,7 @@ const play = (seed: number, disagreements: Map<string, number>) => {
   const ids = idsOf(game)
   let now = observe(game, ids)
   const lines: Array<TraceLine> = [{ state: now }]
-  let random = seed
-  const roll = (n: number): number => {
-    const [value, next] = nextRandom(random)
-    random = next
-    return Math.floor(value * n)
-  }
+  const roll = roller(seed)
   for (let at = 0; at < 100; at++) {
     const pick = roll(14)
     if (pick >= MOVES.length) {

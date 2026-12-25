@@ -1,14 +1,14 @@
 import { Option, Result, Schema } from 'effect'
 import * as Actions from './actions.ts'
-import { COMPONENTS, HOME_REGION } from './catalog.ts'
+import { HOME_REGION } from './catalog.ts'
 import { decodeText, encodeText } from './codec.ts'
 import { link } from './company.ts'
 import {
   LINK_SETTINGS,
   NODE_SETTINGS,
   ClipNode,
-  SHARED,
   STACK_SETTINGS,
+  isPlaced,
   pick,
 } from './clipboard.ts'
 import { FixId, GameLink, GameNode, RegionId, type Game } from './state.ts'
@@ -76,16 +76,13 @@ export const MAX_REPLAY_CHARS = 65_536
 export const MAX_DESIGN_NODES = 80
 export const MAX_REPLAY_ACTIONS = 400
 
-const changeable = (node: GameNode): boolean =>
-  !COMPONENTS[node.type].fixed && !SHARED.includes(node.type)
-
 const PLACE_SETTINGS = ['zone', 'region'] as const
 const SETTINGS = [...STACK_SETTINGS, ...NODE_SETTINGS, ...PLACE_SETTINGS]
 
 export const designOf = (game: Game): Design => {
   const regions = openRegions(game).filter((region) => region !== HOME_REGION)
   return {
-    nodes: game.nodes.filter(changeable).map((node) => ({
+    nodes: game.nodes.filter(isPlaced).map((node) => ({
       key: node.id,
       type: node.type,
       dx: node.x,
@@ -268,7 +265,7 @@ export const applyDesign = (start: Game, design: Design): Built => {
     game = fixed.success
   }
   for (const node of start.nodes)
-    if (changeable(node) && !keys.has(node.id)) {
+    if (isPlaced(node) && !keys.has(node.id)) {
       const sold = Actions.sell(game, node.id)
       if (Result.isFailure(sold)) return Result.fail(Actions.describeRefusal(sold.failure))
       game = sold.success
@@ -276,7 +273,7 @@ export const applyDesign = (start: Game, design: Design): Built => {
   game = { ...game, links: [] }
   const ids = new Map<string, string>()
   for (const entry of design.nodes) {
-    const existing = start.nodes.find((node) => node.id === entry.key && changeable(node))
+    const existing = start.nodes.find((node) => node.id === entry.key && isPlaced(node))
     let id: string
     if (existing) {
       if (existing.type !== entry.type) return Result.fail('A Node of the Design changed type.')
@@ -301,7 +298,7 @@ export const applyDesign = (start: Game, design: Design): Built => {
     ids.set(entry.key, id)
   }
   const endOf = (key: string): string | undefined =>
-    ids.get(key) ?? game.nodes.find((node) => node.id === key && !changeable(node))?.id
+    ids.get(key) ?? game.nodes.find((node) => node.id === key && !isPlaced(node))?.id
   for (const entry of design.links) {
     const from = endOf(entry.from)
     const to = endOf(entry.to)

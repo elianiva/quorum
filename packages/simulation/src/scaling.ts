@@ -92,12 +92,12 @@ export const autoscalerFor = (game: Game, node: GameNode): GameNode | undefined 
   return scalerMap(game).get(node.id)
 }
 
-const queueFeedsOf = (game: Game, node: GameNode): number => {
-  const queues = new Set(
-    game.nodes.filter((entry) => entry.type === 'queue').map((entry) => entry.id),
-  )
-  return game.links.filter((link) => link.to === node.id && queues.has(link.from)).length
-}
+const feedingQueues = (game: Game, node: GameNode): ReadonlyArray<GameNode> =>
+  game.links.flatMap((link) => {
+    if (link.to !== node.id) return []
+    const queue = game.nodes.find((entry) => entry.id === link.from)
+    return queue?.type === 'queue' ? [queue] : []
+  })
 
 export const scaleLoadOf = (
   game: Game,
@@ -109,15 +109,7 @@ export const scaleLoadOf = (
   if (signal === 'rps')
     return own.inbound / (copies * Math.max(1, vcpuOf(node)) * SCALE_RPS_PER_VCPU)
   if (signal === 'queue') {
-    let waiting = 0
-    const queues = new Set(
-      game.nodes.filter((entry) => entry.type === 'queue').map((entry) => entry.id),
-    )
-    for (const link of game.links) {
-      if (link.to !== node.id || !queues.has(link.from)) continue
-      const queue = game.nodes.find((entry) => entry.id === link.from)
-      if (queue) waiting += queue.depth
-    }
+    const waiting = feedingQueues(game, node).reduce((sum, queue) => sum + queue.depth, 0)
     return waiting / (copies * SCALE_QUEUE_DEPTH)
   }
   if (signal === 'cpu') {
@@ -148,7 +140,7 @@ export const scaleStateOf = (
   const booting = node.scaler._tag === 'Scaling' ? node.scaler.pending : 0
   const readyIn = node.scaler._tag === 'Scaling' ? Math.max(0, node.scaler.readyIn) : 0
   const cooldown = Math.max(0, SCALE_COOLDOWN_SECONDS - (game.time - node.scaledAt))
-  const feeds = queueFeedsOf(game, node)
+  const feeds = feedingQueues(game, node).length
   const reading = own ? scaleLoadOf(game, node, own, scaler.signal) : 0
   const planned =
     scaler.schedule && has(game, 'scheduled-scaling') ? peakLoadOf(game, reading) : reading

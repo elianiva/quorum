@@ -19,11 +19,7 @@ import { solveFlow } from '../src/solve.ts'
 import { step } from '../src/step.ts'
 import { freeSandbox } from '../src/sandbox.ts'
 import type { Game, GameNode } from '../src/state.ts'
-
-const ok = (action: Actions.Action): Game => {
-  if (Result.isFailure(action)) throw new Error(JSON.stringify(action.failure))
-  return action.success
-}
+import { ok } from './sandbox-kit.ts'
 
 const withStack = (framework: GameNode['framework'], runtime: GameNode['runtime']): Game => {
   const game = freeSandbox()

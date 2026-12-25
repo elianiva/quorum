@@ -1,4 +1,3 @@
-import { Result } from 'effect'
 import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
 import { preseedGame } from '../src/company.ts'
@@ -6,13 +5,7 @@ import { autoscalerViewOf, scaleStateOf } from '../src/scaling.ts'
 import { solveFlow } from '../src/solve.ts'
 import { step } from '../src/step.ts'
 import type { Game } from '../src/state.ts'
-
-const ok = (action: Actions.Action): Game => {
-  if (Result.isFailure(action)) throw new Error(JSON.stringify(action.failure))
-  return action.success
-}
-
-const lastId = (game: Game): string => game.nodes.at(-1)?.id ?? ''
+import { lastId, ok } from './sandbox-kit.ts'
 
 const harness = (
   workers = 1,

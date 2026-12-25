@@ -395,7 +395,7 @@ priv fn check_values(catalog: Catalog, scope: Scope) -> Sink {
 }
 
 /// Calls `f` with every value in the catalog's typed forms.
-priv fn Catalog.each_value(c: Catalog, f: Value -> ()) {
+pub fn Catalog.each_value(c: Catalog, f: Value -> ()) {
     for era in c.eras {
         f(era.name.value)
         f(era.question.value)

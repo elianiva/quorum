@@ -180,13 +180,7 @@ const wsTargets = (game: Game, ledger: Ledger): ReadonlyArray<GameNode> =>
 
 const autoscaled = (game: Game): ReadonlyArray<GameNode> =>
   game.nodes.filter(
-    (node) =>
-      (node.type === 'server' || node.type === 'worker') &&
-      game.links.some((link) => {
-        if (link.from !== node.id) return false
-        const target = game.nodes.find((entry) => entry.id === link.to)
-        return target?.type === 'autoscaler' && !isDown(target)
-      }),
+    (node) => (node.type === 'server' || node.type === 'worker') && autoscalerInto(game, node),
   )
 
 const autoscalerInto = (game: Game, node: GameNode): boolean =>
@@ -289,6 +283,9 @@ const hasNode = (game: Game, type: ComponentId): boolean =>
 const cacheTargets = (game: Game, ledger: Ledger): ReadonlyArray<GameNode> =>
   game.nodes.filter((node) => node.type === 'cache' && !isDown(node) && busy(ledger, node))
 
+const staleReadTargets = (game: Game, ledger: Ledger): ReadonlyArray<GameNode> =>
+  cacheTargets(game, ledger).filter((node) => (ledger.nodes[node.id]?.traffic['q-write'] ?? 0) > 0)
+
 const clusterTargets = (game: Game): ReadonlyArray<readonly [GameNode, number]> =>
   platformStaffed(game)
     ? []
@@ -356,19 +353,20 @@ const hotKeyTargets = (game: Game, ledger: Ledger): ReadonlyArray<GameNode> =>
 
 const configured = (node: GameNode): boolean => node.type === 'server' || node.type === 'worker'
 
+const regionWithMost = (game: Game, keep: (node: GameNode) => boolean): RegionId | undefined => {
+  const counts = new Map<RegionId, number>()
+  for (const node of game.nodes)
+    if (keep(node) && !isDown(node)) counts.set(node.region, (counts.get(node.region) ?? 0) + 1)
+  return [...counts.entries()].reduce<readonly [RegionId, number] | undefined>(
+    (best, entry) => (!best || entry[1] > best[1] ? entry : best),
+    undefined,
+  )?.[0]
+}
+
 const configRegion = (game: Game): RegionId | null => {
   const source = game.mirrors[0]?.source
   if (source) return source
-  const counts = new Map<RegionId, number>()
-  for (const node of game.nodes)
-    if (configured(node) && !isDown(node))
-      counts.set(node.region, (counts.get(node.region) ?? 0) + 1)
-  return (
-    [...counts.entries()].reduce<readonly [RegionId, number] | undefined>(
-      (best, entry) => (!best || entry[1] > best[1] ? entry : best),
-      undefined,
-    )?.[0] ?? null
-  )
+  return regionWithMost(game, configured) ?? null
 }
 
 export const configReach = (game: Game, region: RegionId): ReadonlyArray<RegionId> =>
@@ -379,16 +377,8 @@ export const configReach = (game: Game, region: RegionId): ReadonlyArray<RegionI
       ]
     : [region]
 
-const busiestRegion = (game: Game): RegionId | undefined => {
-  const counts = new Map<RegionId, number>()
-  for (const node of game.nodes)
-    if (!survivesRegion(game, node) && !isDown(node))
-      counts.set(node.region, (counts.get(node.region) ?? 0) + 1)
-  return [...counts.entries()].reduce<readonly [RegionId, number] | undefined>(
-    (best, entry) => (!best || entry[1] > best[1] ? entry : best),
-    undefined,
-  )?.[0]
-}
+const busiestRegion = (game: Game): RegionId | undefined =>
+  regionWithMost(game, (node) => !survivesRegion(game, node))
 
 export const weaknessOf = (game: Game, ledger: Ledger, kind: IncidentId): number => {
   if (INCIDENTS[kind].era > game.stage) return 0
@@ -503,9 +493,7 @@ const rawWeakness = (game: Game, ledger: Ledger, kind: IncidentId): number => {
       gpuTargets(game, ledger).length > 0 ? (hasNode(game, 'llm') ? 0.5 : 2) : 0,
     'spot-reclaim': () => (spotTargets(game, ledger).length > 0 ? 1.5 : 0),
     'stale-read': () => {
-      const targets = cacheTargets(game, ledger).filter(
-        (node) => (ledger.nodes[node.id]?.traffic['q-write'] ?? 0) > 0,
-      )
+      const targets = staleReadTargets(game, ledger)
       if (targets.length === 0) return 0
       return targets.some((node) => node.ttl >= 3_600) ? 2 : 1
     },
@@ -657,9 +645,7 @@ export const startIncident = (
       return targets[Math.floor(roll * targets.length)]
     }),
     Match.when('stale-read', () => {
-      const targets = cacheTargets(game, ledger).filter(
-        (node) => (ledger.nodes[node.id]?.traffic['q-write'] ?? 0) > 0,
-      )
+      const targets = staleReadTargets(game, ledger)
       return targets[Math.floor(roll * targets.length)]
     }),
     Match.when('reconnect', () => busiest(game, ledger, 'ws')),
@@ -1160,7 +1146,6 @@ export const advanceIncident = (
     nodes,
     incident: incidentStateStep(game.incident, { _tag: 'Updated', incident: acked }),
   }
-  const elapsedAfter = game.time - incident.startedAt
   const held = nodes.find((node) => node.id === incident.nodeId)
   const fixed =
     (incident.kind === 'instance' && (!target || !Life.guards.Stopped(target.life))) ||
@@ -1168,7 +1153,7 @@ export const advanceIncident = (
       (!target || (target.leak === 0 && incident.remaining < incidentDuration(game, 'leak')))) ||
     (incident.kind === 'gc-storm' && (!target || Life.guards.Restarting(target.life))) ||
     (incident.kind === 'retry-storm' &&
-      elapsedAfter >= STORM_TRIGGER &&
+      elapsed >= STORM_TRIGGER &&
       (!target || target.depth <= 0)) ||
     (incident.kind === 'double-charge' &&
       !game.links.some(
@@ -1177,7 +1162,7 @@ export const advanceIncident = (
           game.nodes.some((node) => node.id === link.to && node.type === 'psp'),
       )) ||
     (incident.kind === 'spot-reclaim' &&
-      elapsedAfter >= SPOT_WARNING &&
+      elapsed >= SPOT_WARNING &&
       (!held || !Life.guards.Restarting(held.life))) ||
     ((incident.kind === 'stale-opcache' || incident.kind === 'split-brain') &&
       (!target || Life.guards.Restarting(target.life))) ||

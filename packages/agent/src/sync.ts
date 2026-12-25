@@ -1,3 +1,4 @@
+import { fnv } from '@quorum/simulation/hash'
 import type { NodeSample } from './node-metrics.ts'
 import type { Ack, AgentHead, AgentSnapshot, Upload } from './snapshot.ts'
 import { INBOX_KEPT, NODE_SAMPLES_KEPT, SAMPLES_KEPT } from './store.ts'
@@ -9,15 +10,7 @@ export type SyncState = Readonly<{
   headJson: string | null
 }>
 
-const hashOf = (value: unknown): string => {
-  const text = JSON.stringify(value)
-  let hash = 2166136261
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0')
-}
+const hashOf = (value: unknown): string => fnv(JSON.stringify(value)).toString(16).padStart(8, '0')
 
 export const headOf = (snapshot: AgentSnapshot): AgentHead => ({
   game:

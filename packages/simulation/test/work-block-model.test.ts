@@ -2,20 +2,17 @@
 // packages/verification/work_block.blood. The Service already has a query shape with no index (a
 // deployed Pagination), so `blockReason` answers 'index' and the team blocks the item before it
 // pays any work: the Blocked and Approved paths are part of the runs.
-import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import type { Action } from '../src/action-kit.ts'
 import { FEATURE_IDS } from '../src/catalog.ts'
 import { preseedGame } from '../src/company.ts'
-import { nextRandom } from '../src/random.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import * as Work from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { accepted, roller } from './sandbox-kit.ts'
 
 type Observed = { block: string; spent: 0 | 1; done: 0 | 1 }
-
-const accepted = (action: Action): Game | null => (Result.isSuccess(action) ? action.success : null)
 
 const must = (action: Action): Game => {
   const game = accepted(action)
@@ -59,12 +56,7 @@ const play = (seed: number, moves: number, disagreements: Map<string, number>) =
   const lines: Array<TraceLine> = []
   let now = observe(game, id)
   lines.push({ state: done(now) })
-  let random = seed
-  const roll = (n: number): number => {
-    const [value, next] = nextRandom(random)
-    random = next
-    return Math.floor(value * n)
-  }
+  const roll = roller(seed)
   for (let at = 0; at < moves && now.done === 0; at++) {
     const pick = roll(9)
     if (pick >= 4) {

@@ -580,7 +580,7 @@ priv fn lower_condition_arg(form: Sexp, ty: ArgType, mut sink: Sink) -> Option<S
             sink.push(
                 Diagnostic.error(
                     "unknown-value", form.span,
-                    "an answering condition unless is one of rolling-back, config-answered",
+                    "an answering condition unless is one of ${std.text.join([word.clone() for word in UNLESS], ", ")}",
                 )
                     .label("unknown state"),
             )

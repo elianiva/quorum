@@ -3,18 +3,17 @@
 // verdicts are the solver's: a read is stale or refused when the home region's API reads fail with
 // that cause, and a checkout is stale when its stale share exceeds what a strong quorum (R = W = N)
 // leaves, which is the store's transaction share.
-import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
 import { forceIncident } from '../src/director.ts'
 import type { Ledger } from '../src/ledger.ts'
-import { nextRandom } from '../src/random.ts'
 import { GUIDED } from '../src/sandbox.ts'
 import { solveFlow } from '../src/solve.ts'
 import type { Game } from '../src/state.ts'
 import { activeIncident } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { accepted, roller } from './sandbox-kit.ts'
 
 type Observed = Readonly<{
   n: number
@@ -30,9 +29,6 @@ type Observed = Readonly<{
 
 const EPSILON = 1e-6
 const SERVERS = ['server1', 'server2']
-
-const accepted = (action: Actions.Action): Game | null =>
-  Result.isSuccess(action) ? action.success : null
 
 const setup = (): Game => {
   const game = GUIDED['missed-write'].start()
@@ -88,12 +84,7 @@ const play = (seed: number, moves: number, disagreements: Map<string, number>) =
   let game = setup()
   let now = observe(game)
   const lines: Array<TraceLine> = [{ state: now }]
-  let random = seed
-  const roll = (n: number): number => {
-    const [value, next] = nextRandom(random)
-    random = next
-    return Math.floor(value * n)
-  }
+  const roll = roller(seed)
   for (let at = 0; at < moves; at++) {
     const pick = roll(10)
     if (pick < 5) {

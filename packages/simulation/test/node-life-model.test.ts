@@ -1,19 +1,16 @@
 // Plays the real `restart`, `drain`, `resize` and one-second `step`s on a Document Store and checks
 // every run against packages/verification/node_life.blood.
-import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import type { Action } from '../src/action-kit.ts'
 import * as Actions from '../src/actions.ts'
 import { node, preseedGame } from '../src/company.ts'
-import { nextRandom } from '../src/random.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { setAutopilot } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { accepted, roller } from './sandbox-kit.ts'
 
 type Observed = { life: string; left: number; service: string }
-
-const accepted = (action: Action): Game | null => (Result.isSuccess(action) ? action.success : null)
 
 const setup = (seed: number): Game => {
   const base = setAutopilot(preseedGame(seed), false)
@@ -74,12 +71,7 @@ const play = (seed: number, moves: number, disagreements: Map<string, number>) =
   let game = setup(seed)
   let now = observe(game)
   const lines: Array<TraceLine> = [{ state: now }]
-  let random = seed
-  const roll = (n: number): number => {
-    const [value, next] = nextRandom(random)
-    random = next
-    return Math.floor(value * n)
-  }
+  const roll = roller(seed)
   for (let at = 0; at < moves; at++) {
     const pick = roll(7)
     if (pick >= 3) {

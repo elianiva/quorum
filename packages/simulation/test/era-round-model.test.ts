@@ -8,11 +8,11 @@ import { canRaise, decline, raise } from '../src/actions.ts'
 import { preseedGame } from '../src/company.ts'
 import { PRE_IPO_STAGE } from '../src/ipo.ts'
 import { eraOf } from '../src/lookups.ts'
-import { nextRandom } from '../src/random.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { setAutopilot } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { roller } from './sandbox-kit.ts'
 
 const FIRST_STAGE = 1
 
@@ -24,12 +24,7 @@ const observe = (game: Game): Record<string, unknown> => ({
 const play = (seed: number, disagreements: Map<string, number>) => {
   let game: Game = { ...setAutopilot(preseedGame(seed), false), cash: 1e12 }
   const lines: Array<TraceLine> = [{ state: observe(game) }]
-  let random = seed
-  const roll = (n: number): number => {
-    const [value, next] = nextRandom(random)
-    random = next
-    return Math.floor(value * n)
-  }
+  const roll = roller(seed)
   for (let at = 0; at < 80 && game.stage < PRE_IPO_STAGE; at++) {
     const pick = roll(6)
     if (pick === 0) {

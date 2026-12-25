@@ -15,7 +15,8 @@ import {
 import { preseedGame } from '../src/company.ts'
 import * as Mirrors from '../src/mirror.ts'
 import type { Game, GameNode, SyncMode } from '../src/state.ts'
-import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
+import { ok } from './sandbox-kit.ts'
 
 const RUNS = 40
 const MOVES = 260
@@ -23,18 +24,6 @@ const MOVES = 260
 const MAX_TIME = 160
 const MAX_RUNS = 3
 const TICK = REFRESH_TIME_MINUTES
-
-const random = (seed: number) => () => {
-  seed = (seed + 0x6d2b79f5) | 0
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-  return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
-}
-
-const ok = (action: Actions.Action): Game => {
-  if (Result.isFailure(action)) throw new Error(JSON.stringify(action.failure))
-  return action.success
-}
 
 const MODES: Readonly<Record<string, string>> = { null: 'NoSync', all: 'All', staged: 'Staged' }
 
@@ -78,7 +67,7 @@ const start = (): Game => {
 }
 
 const run = (seed: number) => {
-  const next = random(seed)
+  const next = seeded(seed)
   let game = start()
   const t0 = game.time
   const ticks = (time: number): number => Math.round((time - t0) / TICK)

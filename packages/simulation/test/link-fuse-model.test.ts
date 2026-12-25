@@ -7,7 +7,8 @@ import { preseedGame } from '../src/company.ts'
 import { solveFlow } from '../src/solve.ts'
 import { step } from '../src/step.ts'
 import type { Game, GameLink, Retries } from '../src/state.ts'
-import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
+import { ok } from './sandbox-kit.ts'
 
 const RUNS = 20
 const MOVES = 80
@@ -15,18 +16,6 @@ const RETRIES: Readonly<Record<Retries, string>> = {
   none: 'NoRetry',
   naive: 'Naive',
   backoff: 'Backoff',
-}
-
-const random = (seed: number) => () => {
-  seed = (seed + 0x6d2b79f5) | 0
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-  return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
-}
-
-const ok = (action: Actions.Action): Game => {
-  if (Result.isFailure(action)) throw new Error(JSON.stringify(action.failure))
-  return action.success
 }
 
 const linkOf = (game: Game): GameLink => {
@@ -75,7 +64,7 @@ const start = (): Game => ({
 })
 
 const run = (seed: number): Readonly<{ lines: TraceLine[]; disagreements: string[] }> => {
-  const next = random(seed)
+  const next = seeded(seed)
   let game = start()
   const lines: TraceLine[] = [{ state: { ...observed(game), sent: 0, storm: 0, clock: false } }]
   const disagreements: string[] = []

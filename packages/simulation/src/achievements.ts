@@ -19,7 +19,7 @@ import {
 import type { StepEvent } from './events.ts'
 import { PRE_IPO_STAGE } from './ipo.ts'
 import type { Ledger } from './ledger.ts'
-import { isDown, pricingOf } from './lookups.ts'
+import { isDown, pricingOf, servers } from './lookups.ts'
 import { openRegions, regionDiurnal, regionUsers, spreadRegions } from './regions.ts'
 import { budgetOf, budgeted } from './slo.ts'
 import { Migration, QuarterState, type Game, type GameNode } from './state.ts'
@@ -70,9 +70,6 @@ const languages = (game: Game): ReadonlySet<LanguageId> =>
       .filter((node) => COMPONENTS[node.type].group === 'compute')
       .map((node) => RUNTIMES[node.runtime].language),
   )
-
-const servers = (game: Game): ReadonlyArray<GameNode> =>
-  game.nodes.filter((node) => node.type === 'server')
 
 const foundedEquity = (game: Game): number =>
   VENTURES[game.founding.venture].bootstrapped ? 1 : 1 - (ERAS[0]?.dilution ?? 0)

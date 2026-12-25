@@ -78,28 +78,7 @@ priv fn push_doc(mut out: str, doc: str) {
 /// generated module, while a def that reads a typed export must come after it.
 pub fn typed_reads(catalog: Catalog) -> Set<str> {
     let out: Set<str> = Set.new()
-    for c in catalog.components {
-        add_read(mut out, c.name.value)
-        add_read(mut out, c.product.value)
-        add_read(mut out, c.blurb.value)
-        add_read(mut out, c.latency.value)
-    }
-    for r in catalog.research {
-        add_read(mut out, r.name.value)
-        add_read(mut out, r.blurb.value)
-        if r.shape is .Some(shape) { for field in shape.fields { add_read(mut out, field.value.value) } }
-    }
-    for era in catalog.eras {
-        add_read(mut out, era.name.value)
-        add_read(mut out, era.question.value)
-        add_read(mut out, era.arrivals.value)
-    }
-    for i in catalog.incidents {
-        add_read(mut out, i.name.value)
-        add_read(mut out, i.cause.value)
-        add_read(mut out, i.prevention.value)
-        if i.surge is .Some(surge) { add_read(mut out, surge.by.value) }
-    }
+    catalog.each_value { value => add_read(mut out, value) }
     for gate in catalog.gates {
         for value in gate.open.values { value.each_read { name => let _ = out.insert(name.text.clone()) } }
     }

@@ -1,8 +1,9 @@
-import { Data } from 'effect'
+import { Data, Schema } from 'effect'
 import type { FeatureId, ResearchId } from './catalog.ts'
 import type { BlockKind, Incident, Postmortem, WorkItem } from './state.ts'
 
-export type AlertRule = 'errors' | 'latency' | 'saturation' | 'queue' | 'budget'
+export const AlertRule = Schema.Literals(['errors', 'latency', 'saturation', 'queue', 'budget'])
+export type AlertRule = typeof AlertRule.Type
 
 export type StepEvent = Data.TaggedEnum<{
   IncidentStarted: { readonly incident: Incident }

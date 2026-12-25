@@ -1,21 +1,17 @@
 // Plays the real `startMigration`, `shiftMigration`, `cancelMigration` and `step` on the one
 // Service of a new Company (one App Server, PHP-FPM and mod_php as its two Stacks), and checks
 // every run against packages/verification/migration.blood.
-import { Result } from 'effect'
 import { expect, test } from 'vitest'
-import type { Action } from '../src/action-kit.ts'
 import { preseedGame } from '../src/company.ts'
 import { cancelMigration, shiftMigration, startMigration } from '../src/migration.ts'
-import { nextRandom } from '../src/random.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
 import { setAutopilot } from '../src/work.ts'
 import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { accepted, roller } from './sandbox-kit.ts'
 
 const A = 'php_fpm'
 const B = 'mod_php'
-
-const accepted = (action: Action): Game | null => (Result.isSuccess(action) ? action.success : null)
 
 const serverOf = (game: Game) => game.nodes.find((node) => node.type === 'server')!
 
@@ -41,12 +37,7 @@ const play = (seed: number, disagreements: Map<string, number>) => {
   // Which Stack the Service runs: A, then B once a migration's last step lands.
   let stack: 'A' | 'B' = 'A'
   const lines: Array<TraceLine> = [{ state: observe(game, stack) }]
-  let random = seed
-  const roll = (n: number): number => {
-    const [value, next] = nextRandom(random)
-    random = next
-    return Math.floor(value * n)
-  }
+  const roll = roller(seed)
   for (let at = 0; at < 120; at++) {
     const pick = roll(8)
     const mig = game.services[0]!.migration._tag

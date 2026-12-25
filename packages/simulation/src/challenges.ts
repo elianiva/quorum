@@ -1,6 +1,7 @@
 import { Effect, Result, Schema } from 'effect'
 import type { ComponentId, IncidentId, RequestKind, ResearchId } from './catalog.ts'
 import {
+  CALENDAR_DAY,
   COMPONENTS,
   CHALLENGE_TUNING,
   KINDS,
@@ -13,14 +14,14 @@ import {
 } from './catalog.ts'
 import type { Ledger } from './ledger.ts'
 import { stopped, warmOf } from './life.ts'
-import { isDown } from './lookups.ts'
+import { isDown, servers } from './lookups.ts'
 import { migrationCost } from './migration.ts'
 import { serviceOf, stackOf, withService } from './team.ts'
 import { company, link, node } from './company.ts'
 import { normalizeOrdinals } from './labels.ts'
 import { forceIncident } from './director.ts'
-import { hashGame } from './hash.ts'
-import { SHARED } from './clipboard.ts'
+import { fnv, hashGame } from './hash.ts'
+import { isPlaced } from './clipboard.ts'
 import * as Actions from './actions.ts'
 import type { RegionId } from './catalog.ts'
 import { nextRandom } from './random.ts'
@@ -164,8 +165,6 @@ const board = (
     boxes: [],
   })
 
-const servers = (game: Game) => game.nodes.filter((entry) => entry.type === 'server')
-
 const SEED_PALETTE: ReadonlyArray<ResearchId> = [
   'php-fpm',
   'load-balancing',
@@ -182,8 +181,7 @@ const SEED_PALETTE: ReadonlyArray<ResearchId> = [
   'lang-go',
 ]
 
-const placed = (game: Game) =>
-  game.nodes.filter((entry) => !COMPONENTS[entry.type].fixed && !SHARED.includes(entry.type))
+const placed = (game: Game) => game.nodes.filter(isPlaced)
 
 const PRESEED_PALETTE: ReadonlyArray<ResearchId> = [
   'php-fpm',
@@ -300,7 +298,6 @@ const NINES_MIX: Partial<Record<RequestKind, number>> = {
   buy: 0.05,
   feed: 0.05,
 }
-const DAY = 1_440
 const POSTGRES_USERS = 24_000
 const NOT_POSTGRES: ReadonlyArray<ComponentId> = [
   'cache',
@@ -1576,14 +1573,14 @@ export const CHALLENGES: ReadonlyArray<Challenge> = [
         scenario: { mix: NINES_MIX },
       }
     },
-    duration: 28 * DAY,
+    duration: 28 * CALENDAR_DAY,
     stepSeconds: 60,
     demand: [{ at: 0, users: NINES_USERS }],
     incidents: [
-      { at: 3 * DAY, kind: 'instance', only: 'server' },
-      { at: 10 * DAY, kind: 'spike', magnitude: 3 },
-      { at: 16 * DAY, kind: 'region' },
-      { at: 23 * DAY, kind: 'instance', only: 'server' },
+      { at: 3 * CALENDAR_DAY, kind: 'instance', only: 'server' },
+      { at: 10 * CALENDAR_DAY, kind: 'spike', magnitude: 3 },
+      { at: 16 * CALENDAR_DAY, kind: 'region' },
+      { at: 23 * CALENDAR_DAY, kind: 'instance', only: 'server' },
     ],
     targets: { errors: 0.000_01 },
     edges: {
@@ -1593,15 +1590,6 @@ export const CHALLENGES: ReadonlyArray<Challenge> = [
     },
   },
 ]
-
-const fnv = (text: string): number => {
-  let hash = 0x81_1c_9d_c5
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index)
-    hash = Math.imul(hash, 0x01_00_01_93) >>> 0
-  }
-  return hash
-}
 
 type DrillIncident = Readonly<{ kind: IncidentId; only?: ComponentId; magnitude?: number }>
 
@@ -1971,9 +1959,7 @@ const slowKind = (challenge: Challenge, totals: RunTotals): RequestKind | null =
   return null
 }
 
-export const complexityOf = (game: Game): number =>
-  game.nodes.filter((entry) => !COMPONENTS[entry.type].fixed && !SHARED.includes(entry.type))
-    .length + game.links.length
+export const complexityOf = (game: Game): number => placed(game).length + game.links.length
 
 export const resultOf = (challenge: Challenge, game: Game, totals: RunTotals): ChallengeResult => {
   const cost = totals.scored > 0 ? totals.burn / totals.scored : 0

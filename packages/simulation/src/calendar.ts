@@ -1,6 +1,10 @@
-import { CALENDAR_START, type SaleSchedule } from './catalog.ts'
+import { CALENDAR_START, CHAOS_EVERY, CHAOS_SECONDS, type SaleSchedule } from './catalog.ts'
+import type { Game } from './state.ts'
 
 export const calendarMinute = (time: number): number => CALENDAR_START + time
+
+export const chaosRunning = (game: Game): boolean =>
+  game.chaos && game.time % CHAOS_EVERY < CHAOS_SECONDS
 
 export const clockOf = (time: number) => {
   const minute = calendarMinute(time)

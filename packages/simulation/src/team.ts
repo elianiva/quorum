@@ -38,7 +38,6 @@ import {
   QUARTER_DAYS,
   RAMP_DAYS,
   RAMP_OUTPUT,
-  ROLLOUT_ALL,
   RETROGRADE,
   RUNTIMES,
   RUSH_BUG_CHANCE,
@@ -76,10 +75,13 @@ import {
   isDown,
   languageOf,
   perkLevel,
+  servers,
+  staffed,
   topologyOfGroup,
 } from './lookups.ts'
-import { awaitingFeatures, liveFeatures } from './features.ts'
-import { rolloutOf as rolloutShareOf } from './feature-machine.ts'
+import { awaitingFeatures, liveFeatures, rolloutOf } from './features.ts'
+
+export { rolloutOf }
 import { budgetVelocity } from './slo.ts'
 import {
   CORE_TEAM,
@@ -193,8 +195,6 @@ export const sharesDatabase = (game: Game, service: Service): boolean => {
 
 export const fixed = (game: Game, fix: FixId): boolean =>
   (game.sandbox && !game.scenario?.tasks) || serviceOf(game).fixes.includes(fix)
-
-const servers = (game: Game) => game.nodes.filter((node) => node.type === 'server')
 
 export const serversOfService = (game: Game, service: Service): ReadonlyArray<GameNode> =>
   servers(game).filter((node) => nodeServiceOf(game, node)?.id === service.id)
@@ -317,14 +317,7 @@ export const payGapOf = (game: Game, engineer: Engineer): number => {
 
 export const unhappy = (engineer: Engineer): boolean => engineer.mood <= UNHAPPY_MOOD
 
-export const dataStaffed = (game: Game): boolean =>
-  game.teams.some(
-    (team) =>
-      team.kind === 'data' &&
-      teamReady(game, team) &&
-      !teamBoosting(game, team) &&
-      game.engineers.some((engineer) => engineer.team === team.id),
-  )
+export const dataStaffed = (game: Game): boolean => staffed(game, 'data')
 
 export const memberOf = (game: Game, teamId: string, salt: number): Engineer | undefined => {
   const members = game.engineers.filter((engineer) => engineer.team === teamId)
@@ -426,14 +419,7 @@ export const offsiteCost = (game: Game, team: Team): number =>
 export const daysUntil = (game: Game, until: number, tuning: Tuning = LIVE_TUNING): number =>
   Math.max(0, Math.ceil(((until - game.time) * tuning.calendarPace) / CALENDAR_DAY))
 
-export const platformStaffed = (game: Game): boolean =>
-  game.teams.some(
-    (team) =>
-      team.kind === 'platform' &&
-      teamReady(game, team) &&
-      !teamBoosting(game, team) &&
-      game.engineers.some((engineer) => engineer.team === team.id),
-  )
+export const platformStaffed = (game: Game): boolean => staffed(game, 'platform')
 
 const liveClusters = (game: Game): number =>
   game.nodes.filter((node) => node.type === 'cluster' && !isDown(node)).length
@@ -567,7 +553,7 @@ export const deployMinutesOf = (game: Game): number => {
       : MANUAL_DEPLOY_MINUTES
 }
 
-const PLATFORM_DEPLOY_FACTOR = 0.5
+export const PLATFORM_DEPLOY_FACTOR = 0.5
 
 export const deploysPerDay = (game: Game, tuning: Tuning = LIVE_TUNING): number => {
   const team = game.teams[0]
@@ -630,13 +616,6 @@ export const doraMetrics = (game: Game, tuning: Tuning = LIVE_TUNING): DoraMetri
     changeFailureRate: game.deploys > 0 ? game.badDeploys / game.deploys : 0,
     mttr,
   }
-}
-
-export const rolloutOf = (game: Game, feature: string): number => {
-  const flags = game.nodes.some((node) => node.type === 'ff' && !isDown(node))
-  const phase = game.features[feature]
-  if (!flags || phase === undefined) return ROLLOUT_ALL
-  return Math.max(0, Math.min(ROLLOUT_ALL, rolloutShareOf(phase)))
 }
 
 export const badDeployShareOf = (game: Game, service: Service): number => {

@@ -17,22 +17,12 @@ export type { ExitId } from '../generated/legacy.ts'
 export type { PerkId } from '../generated/ids.ts'
 export type { ExitDef, PerkDef } from '../generated/types.ts'
 
-const doubling = (first: number, levels: number): ReadonlyArray<number> => {
+const geometric = (first: number, levels: number, factor: number): ReadonlyArray<number> => {
   const costs: Array<number> = []
   let cost = first
   for (let level = 0; level < levels; level += 1) {
     costs.push(cost)
-    cost *= 2
-  }
-  return costs
-}
-
-const tripling = (first: number, levels: number): ReadonlyArray<number> => {
-  const costs: Array<number> = []
-  let cost = first
-  for (let level = 0; level < levels; level += 1) {
-    costs.push(cost)
-    cost *= 3
+    cost *= factor
   }
   return costs
 }
@@ -44,13 +34,13 @@ export const PERKS: Record<PerkId, PerkDef> = {
   'angel-network': {
     id: 'angel-network',
     name: 'Angel network',
-    costs: shopPrice(doubling(2, 5)),
+    costs: shopPrice(geometric(2, 5, 2)),
     effect: 'Starting Cash ×2',
   },
   'alumni-network': {
     id: 'alumni-network',
     name: 'Alumni network',
-    costs: shopPrice(doubling(3, 5)),
+    costs: shopPrice(geometric(3, 5, 2)),
     effect: '+1 engineer at Pre-seed',
   },
   'institutional-knowledge': {
@@ -62,25 +52,25 @@ export const PERKS: Record<PerkId, PerkDef> = {
   'pattern-recognition': {
     id: 'pattern-recognition',
     name: 'Pattern recognition',
-    costs: shopPrice(doubling(4, 5)),
+    costs: shopPrice(geometric(4, 5, 2)),
     effect: 'Insight +20%',
   },
   'founders-reputation': {
     id: 'founders-reputation',
     name: 'Founder’s reputation',
-    costs: shopPrice(doubling(4, 5)),
+    costs: shopPrice(geometric(4, 5, 2)),
     effect: 'User growth +10%',
   },
   'better-terms': {
     id: 'better-terms',
     name: 'Better terms',
-    costs: shopPrice(doubling(6, 5)),
+    costs: shopPrice(geometric(6, 5, 2)),
     effect: 'Dilution per round −2 points',
   },
   'night-shift': {
     id: 'night-shift',
     name: 'Night shift',
-    costs: shopPrice(tripling(5, 3)),
+    costs: shopPrice(geometric(5, 3, 3)),
     effect: 'Dev Hours +10%',
   },
   'time-dilation': {
@@ -92,7 +82,7 @@ export const PERKS: Record<PerkId, PerkDef> = {
   'war-stories': {
     id: 'war-stories',
     name: 'War stories',
-    costs: shopPrice(tripling(8, 3)),
+    costs: shopPrice(geometric(8, 3, 3)),
     effect: 'Open action items raise odds half as much',
   },
   'head-start': {
@@ -104,7 +94,7 @@ export const PERKS: Record<PerkId, PerkDef> = {
   autopilot: {
     id: 'autopilot',
     name: 'Autopilot',
-    costs: shopPrice(tripling(10, 3)),
+    costs: shopPrice(geometric(10, 3, 3)),
     effect: 'Policies: queue the cheapest Study, hire, keep App Servers cool',
   },
 }

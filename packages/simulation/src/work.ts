@@ -86,6 +86,7 @@ import {
   shortOfCash,
   type Action,
 } from './actions.ts'
+import { no, notAllowed, ok } from './action-kit.ts'
 import { startIncident } from './director.ts'
 import { StepEvent } from './events.ts'
 import type { Ledger } from './ledger.ts'
@@ -142,6 +143,7 @@ import {
   blastService,
   dataStaffed,
   days,
+  PLATFORM_DEPLOY_FACTOR,
   deployEvery,
   deployMinutesOf,
   enqueue,
@@ -186,9 +188,6 @@ import {
 import { rollOutcome } from './features.ts'
 import { budgetVelocity } from './slo.ts'
 
-const ok = (game: Game): Action => Result.succeed(game)
-const no = (refusal: Refusal): Action => Result.fail(refusal)
-const notAllowed = (reason: string): Action => no(Refusal.NotAllowed({ reason }))
 const refuse = (reason: string): Refusal => Refusal.NotAllowed({ reason })
 
 const SPIKE_HOURS_UNSIZED = Number.MAX_SAFE_INTEGER
@@ -1168,8 +1167,7 @@ export const setResearchTeam = (game: Game, teamId: string | null): Action => {
   return ok({ ...game, researchTeam: team.id })
 }
 
-export const blockRemind = (tuning: Tuning = LIVE_TUNING): number =>
-  (BLOCK_REMIND_DAYS * CALENDAR_DAY) / tuning.calendarPace
+export const blockRemind = (tuning: Tuning = LIVE_TUNING): number => days(BLOCK_REMIND_DAYS, tuning)
 
 export const blockReason = (game: Game, item: WorkItem): BlockKind | null => {
   if (item.kind === 'patch') return null
@@ -1369,7 +1367,7 @@ export const giveTimeOff = (
   tuning: Tuning = LIVE_TUNING,
 ): Action => {
   if (!game.engineers.some((engineer) => engineer.id === engineerId)) return no(Refusal.Missing())
-  const off = (TIME_OFF_DAYS * CALENDAR_DAY) / tuning.calendarPace
+  const off = days(TIME_OFF_DAYS, tuning)
   return ok({
     ...game,
     engineers: game.engineers.map((engineer) =>
@@ -1459,43 +1457,30 @@ export const assign = (game: Game, engineerId: string, teamId: string): Action =
 const cleanedName = (name: string): string =>
   name.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME_CHARS)
 
-export const renameTeam = (game: Game, teamId: string, name: string): Action => {
-  const team = game.teams.find((entry) => entry.id === teamId)
-  if (!team) return no(Refusal.Missing())
+const renamed = <T extends Readonly<{ id: string; name: string }>>(
+  list: ReadonlyArray<T>,
+  id: string,
+  name: string,
+): Result.Result<ReadonlyArray<T>, Refusal> => {
+  const entry = list.find((item) => item.id === id)
+  if (!entry) return Result.fail(Refusal.Missing())
   const clean = cleanedName(name)
-  if (clean === '') return notAllowed('A name is needed.')
-  if (clean === team.name) return ok(game)
-  if (
-    game.teams.some(
-      (entry) => entry.id !== teamId && entry.name.toLowerCase() === clean.toLowerCase(),
-    )
-  )
-    return notAllowed('That name is taken.')
-  return ok({
-    ...game,
-    teams: game.teams.map((entry) => (entry.id === teamId ? { ...entry, name: clean } : entry)),
-  })
+  if (clean === '') return Result.fail(refuse('A name is needed.'))
+  if (clean === entry.name) return Result.succeed(list)
+  if (list.some((item) => item.id !== id && item.name.toLowerCase() === clean.toLowerCase()))
+    return Result.fail(refuse('That name is taken.'))
+  return Result.succeed(list.map((item) => (item.id === id ? { ...item, name: clean } : item)))
 }
 
-export const renameService = (game: Game, serviceId: string, name: string): Action => {
-  const service = game.services.find((entry) => entry.id === serviceId)
-  if (!service) return no(Refusal.Missing())
-  const clean = cleanedName(name)
-  if (clean === '') return notAllowed('A name is needed.')
-  if (clean === service.name) return ok(game)
-  if (
-    game.services.some(
-      (entry) => entry.id !== serviceId && entry.name.toLowerCase() === clean.toLowerCase(),
-    )
+export const renameTeam = (game: Game, teamId: string, name: string): Action =>
+  Result.map(renamed(game.teams, teamId, name), (teams) =>
+    teams === game.teams ? game : { ...game, teams },
   )
-    return notAllowed('That name is taken.')
-  return ok({
-    ...game,
-    services: game.services.map((entry) =>
-      entry.id === serviceId ? { ...entry, name: clean } : entry,
-    ),
-  })
-}
+
+export const renameService = (game: Game, serviceId: string, name: string): Action =>
+  Result.map(renamed(game.services, serviceId, name), (services) =>
+    services === game.services ? game : { ...game, services },
+  )
 
 export const setTeamKind = (
   game: Game,
@@ -1516,25 +1501,23 @@ export const setTeamKind = (
       return no(
         Refusal.Locked({ what: 'A Platform team', research: RESEARCH['platform-team'].name }),
       )
-    if (game.teams[0]?.id === teamId) return notAllowed('The founder’s team builds the product.')
   }
   if (kind === 'sre') {
     if (!has(game, 'sre-team'))
       return no(Refusal.Locked({ what: 'An SRE team', research: RESEARCH['sre-team'].name }))
-    if (game.teams[0]?.id === teamId) return notAllowed('The founder’s team builds the product.')
   }
   if (kind === 'data') {
     if (!has(game, 'data-team'))
       return no(Refusal.Locked({ what: 'A Data team', research: RESEARCH['data-team'].name }))
-    if (game.teams[0]?.id === teamId) return notAllowed('The founder’s team builds the product.')
   }
   if (kind === 'security') {
     if (!has(game, 'security-team'))
       return no(
         Refusal.Locked({ what: 'A Security team', research: RESEARCH['security-team'].name }),
       )
-    if (game.teams[0]?.id === teamId) return notAllowed('The founder’s team builds the product.')
   }
+  if (kind !== 'product' && game.teams[0]?.id === teamId)
+    return notAllowed('The founder’s team builds the product.')
   return ok({
     ...game,
     researchTeam: game.researchTeam === teamId ? null : game.researchTeam,
@@ -1654,7 +1637,7 @@ export const rollback = (game: Game): Action => {
   if (incident?.kind !== 'bad-deploy') return notAllowed('No deploy needs rolling back.')
   if (incident.rollingBack) return notAllowed('That deploy is already rolling back.')
   if (!has(game, 'ci')) return no(Refusal.Locked({ what: 'Roll back', research: RESEARCH.ci.name }))
-  const minutes = deployMinutesOf(game) * (platformStaffed(game) ? 0.5 : 1)
+  const minutes = deployMinutesOf(game) * (platformStaffed(game) ? PLATFORM_DEPLOY_FACTOR : 1)
   return ok({
     ...game,
     incident: updateIncident(game.incident, { rollingBack: true, remaining: minutes }),

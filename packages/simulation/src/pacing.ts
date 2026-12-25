@@ -79,13 +79,14 @@ import {
   researchReady,
   runtimeReady,
   securityStaffed,
+  servers,
 } from './lookups.ts'
 import { partsUnlocked } from './parts.ts'
 import { CACHE_HIT_LOW } from './rule-kit.ts'
 import { isBuilt, mixOf } from './features.ts'
 import { churnOf, type ChurnRow } from './churn.ts'
 import { currentStudy, studyCount, studyOf } from './study-machine.ts'
-import { recipeOf, shapeHolds } from './studies.ts'
+import { payable, shapeHolds } from './studies.ts'
 import {
   Change,
   driftOf,
@@ -360,9 +361,6 @@ const tried = (game: Game, action: Action): Game =>
 const marginOf = (revenue: number, burn: number): number =>
   revenue > 0 ? (revenue - burn) / revenue : -1
 
-const servers = (game: Game): ReadonlyArray<GameNode> =>
-  game.nodes.filter((node) => node.type === 'server')
-
 const byId = (game: Game, id: string): GameNode | undefined =>
   game.nodes.find((node) => node.id === id)
 
@@ -380,6 +378,16 @@ const affordable = (game: Game, ledger: Ledger, apply: (game: Game) => Action): 
   const reserve = ledger.burn * RESERVE_SECONDS
   const next = tried(game, apply(game))
   return next !== game && next.cash >= reserve ? next : game
+}
+
+const growBy = (game: Game, ledger: Ledger, id: string, steps: number): Game => {
+  let next = game
+  for (let step = 0; step < steps; step += 1) {
+    const grown = affordable(next, ledger, (current) => resize(current, id, 1))
+    if (grown === next) break
+    next = grown
+  }
+  return next
 }
 
 const placed = (
@@ -523,11 +531,7 @@ const addWorker = (game: Game, ledger: Ledger, model: GameNode): Game => {
   if (!copy) return game
   let next = tried(copy[0], setRuntime(copy[0], copy[1], model.runtime))
   next = tried(next, setFamily(next, copy[1], model.family))
-  while ((byId(next, copy[1])?.size ?? model.size) < model.size) {
-    const grown = affordable(next, ledger, (current) => resize(current, copy[1], 1))
-    if (grown === next) break
-    next = grown
-  }
+  next = growBy(next, ledger, copy[1], model.size - (byId(next, copy[1])?.size ?? model.size))
   if (RUNTIMES[model.runtime].pool)
     next = tried(next, setWorkers(next, copy[1], fittingWorkers(byId(next, copy[1]) ?? model)))
   for (const link of next.links.filter((entry) => entry.to === model.id))
@@ -753,12 +757,7 @@ const dsqlCutover = (game: Game, ledger: Ledger): Game => {
   if (!database) return game
   const made = placed(game, ledger, 'dsql', database.x + 320, database.y + 160)
   if (!made) return game
-  let next = made[0]
-  for (let size = 1; size < DSQL_SIZE; size += 1) {
-    const grown = affordable(next, ledger, (current) => resize(current, made[1], 1))
-    if (grown === next) break
-    next = grown
-  }
+  let next = growBy(made[0], ledger, made[1], DSQL_SIZE - 1)
   const stores = new Set(
     next.nodes
       .filter(
@@ -951,12 +950,7 @@ const addReplica = (game: Game, ledger: Ledger, database: GameNode): Game => {
   const count = game.nodes.filter((node) => node.type === 'replica').length
   const replica = placed(game, ledger, 'replica', database.x + 320, database.y - 160 - 140 * count)
   if (!replica) return game
-  let next = replica[0]
-  for (let size = 0; size < database.size; size += 1) {
-    const grown = affordable(next, ledger, (current) => resize(current, replica[1], 1))
-    if (grown === next) break
-    next = grown
-  }
+  let next = growBy(replica[0], ledger, replica[1], database.size)
   next = tried(next, connect(next, database.id, replica[1]))
   const pooler = has(next, 'pooling')
     ? placed(next, ledger, 'pooler', database.x + 160, database.y - 160 - 140 * count)
@@ -1128,21 +1122,17 @@ const studies = (
   ready: (id: ResearchId) => boolean,
   extra: ReadonlyArray<ResearchId> = [],
 ): Game => {
-  const payable = (id: ResearchId) =>
-    (Object.keys(RECIPE[id]) as Array<InsightPool>).every(
-      (pool) => ledger.insight[pool] > 0 || game.pools[pool] >= (recipeOf(game, id)[pool] ?? 0),
-    )
   const wants = (id: ResearchId) => id !== 'pooling' || connectionUse(game, ledger) > POOLER_AT
   let next = game
   const head = currentStudy(next.studies)
   if (
     head &&
-    (!payable(head.id) ||
+    (!payable(game, ledger, head.id) ||
       (head.phase._tag === 'Queued' && (!shapeHolds(next, ledger, head.id) || !wants(head.id))))
   )
     next = tried(next, cancelStudy(next, head.id))
   const urgent = (realtime ? REALTIME_RESEARCH : []).find(
-    (id) => ready(id) && payable(id) && shapeHolds(next, ledger, id) && wants(id),
+    (id) => ready(id) && payable(game, ledger, id) && shapeHolds(next, ledger, id) && wants(id),
   )
   if (urgent) next = tried(next, study(next, urgent, true))
   const order =
@@ -1153,13 +1143,18 @@ const studies = (
           .filter((id) => id !== 'replication' || game.stage >= 3)
           .filter((id) => id !== 'sharding' || game.stage >= 4)
   for (const blocked of order
-    .filter((id) => !payable(id))
+    .filter((id) => !payable(game, ledger, id))
     .slice(0, 2)
     .toReversed())
     next = planFeatureFor(next, ledger, blocked)
   for (const id of order) {
     if (studyCount(next.studies) >= QUEUED) break
-    if (payable(id) && shapeHolds(next, ledger, id) && wants(id) && !studyOf(next.studies, id))
+    if (
+      payable(game, ledger, id) &&
+      shapeHolds(next, ledger, id) &&
+      wants(id) &&
+      !studyOf(next.studies, id)
+    )
       next = tried(next, study(next, id))
   }
   return next

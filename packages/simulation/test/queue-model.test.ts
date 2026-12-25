@@ -11,8 +11,9 @@ import { isDown } from '../src/life.ts'
 import { freeSandbox } from '../src/sandbox.ts'
 import { solveFlow } from '../src/solve.ts'
 import { step } from '../src/step.ts'
-import { activeIncident, type Game, type GameNode } from '../src/state.ts'
-import { traceRefusal, type TraceLine } from '@quorum/verification'
+import { activeIncident, type Game } from '../src/state.ts'
+import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
+import { nodeOf, ok, pick } from './sandbox-kit.ts'
 
 const RUNS = 10
 const MOVES = 80
@@ -22,27 +23,6 @@ const USERS = [2_000, 20_000, 60_000] as const
 const ATTEMPT_TRIES = [...MAX_ATTEMPTS, 2, 5] as const
 const CONCURRENCY_TRIES = [...CONCURRENCY, 2, 7] as const
 const LENGTH_TRIES = [...QUEUE_LENGTHS, 500] as const
-
-const random = (seed: number) => () => {
-  seed = (seed + 0x6d2b79f5) | 0
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-  return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
-}
-
-const pick = <T>(next: () => number, items: ReadonlyArray<T>): T =>
-  items[Math.floor(next() * items.length)] as T
-
-const ok = (action: Actions.Action): Game => {
-  if (Result.isFailure(action)) throw new Error(JSON.stringify(action.failure))
-  return action.success
-}
-
-const nodeOf = (game: Game, id: string): GameNode => {
-  const node = game.nodes.find((entry) => entry.id === id)
-  if (!node) throw new Error(`No Node ${id}.`)
-  return node
-}
 
 // The model's level of a depth: 0 when empty, k when it is above QUEUE_LENGTHS[k - 1] and at most
 // QUEUE_LENGTHS[k], and 4 above the largest.
@@ -113,7 +93,7 @@ const disagreementsAt = ({ game, queue, worker }: Setup, move: number): string[]
 }
 
 const run = (seed: number): Readonly<{ lines: TraceLine[]; disagreements: string[] }> => {
-  const next = random(seed)
+  const next = seeded(seed)
   let setup = start()
   const { queue, worker } = setup
   const lines: TraceLine[] = [{ state: observed(setup.game, queue, worker) }]

@@ -62,7 +62,7 @@ import {
 } from './director.ts'
 import { advanceMirrors } from './mirror.ts'
 import { step as roundStep } from './era-round-machine.ts'
-import { StepEvent, type AlertRule } from './events.ts'
+import { AlertRule, StepEvent } from './events.ts'
 import {
   advanceFeatures,
   churnFactor,
@@ -96,7 +96,8 @@ import { autoscalerFor, scaleStateOf, withinMax } from './scaling.ts'
 import { canRaise } from './actions.ts'
 import { isDraining, step as serviceStep } from './node-service-machine.ts'
 import { burnRateOf, recordBudget, slaCreditsOf, spendBudget } from './slo.ts'
-import { calendarMinute, carryLedger, chaosRunning, solveFlow } from './solve.ts'
+import { chaosRunning } from './calendar.ts'
+import { calendarMinute, carryLedger, solveFlow } from './solve.ts'
 import { activeIncident } from './state.ts'
 import { ackAtOf, signalAtOf, updateIncident } from './incident-machine.ts'
 import { advanceDrill } from './ipo.ts'
@@ -290,15 +291,7 @@ const lostOnCrash = (game: Game, ledger: Ledger, from: number, seconds: number):
   return lost
 }
 
-const crashedLog = (node: GameNode, from: number, seconds: number): boolean =>
-  node.type === 'log' &&
-  isDown(node) &&
-  causeOf(node.life) !== 'restart' &&
-  node.downAt >= from &&
-  node.downAt < from + seconds
-
-const crashedCache = (node: GameNode, from: number, seconds: number): boolean =>
-  node.type === 'cache' &&
+const crashedIn = (node: GameNode, from: number, seconds: number): boolean =>
   isDown(node) &&
   causeOf(node.life) !== 'restart' &&
   node.downAt >= from &&
@@ -307,11 +300,13 @@ const crashedCache = (node: GameNode, from: number, seconds: number): boolean =>
 const lostOnBroker = (game: Game, from: number, seconds: number): number =>
   game.nodes.reduce(
     (lost, node) =>
-      crashedLog(node, from, seconds)
-        ? lost + node.depth * logLoss(node)
-        : crashedCache(node, from, seconds)
-          ? lost + node.depth
-          : lost,
+      !crashedIn(node, from, seconds)
+        ? lost
+        : node.type === 'log'
+          ? lost + node.depth * logLoss(node)
+          : node.type === 'cache'
+            ? lost + node.depth
+            : lost,
     0,
   )
 
@@ -406,7 +401,8 @@ const advanceNode = (
         ? (ledger.nodes[node.id]?.traffic['q-write'] ?? 0) * WRITE_BEHIND_SECONDS
         : 0,
     )
-  if (crashedLog(node, time, seconds)) next = { ...next, depth: next.depth * (1 - logLoss(node)) }
+  if (node.type === 'log' && crashedIn(node, time, seconds))
+    next = { ...next, depth: next.depth * (1 - logLoss(node)) }
   if (node.lost > 0) next = { ...next, lost: Math.max(0, node.lost - seconds) }
   if (isDraining(next.service)) {
     const handoff = ledger.links
@@ -565,7 +561,7 @@ const advanceAlarms = (
     queue: game.falseAlarms.queue,
     budget: game.falseAlarms.budget,
   }
-  for (const rule of ['errors', 'latency', 'saturation', 'queue', 'budget'] as const) {
+  for (const rule of AlertRule.literals) {
     if (fresh && counts[rule] < ALERT_FATIGUE) counts[rule] = 0
     if (!has(game, 'alerting')) continue
     const limit =

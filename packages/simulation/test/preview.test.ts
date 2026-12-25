@@ -6,6 +6,7 @@ import { previewOf, whatIfsOf, type Preview } from '../src/preview.ts'
 import { solveFlow } from '../src/solve.ts'
 import type { Game } from '../src/state.ts'
 import { step } from '../src/step.ts'
+import { ok } from './sandbox-kit.ts'
 
 const loaded = (): Game => ({
   ...preseedGame(),
@@ -21,11 +22,6 @@ const settled = (game: Game, seconds = 60) => {
   for (let elapsed = 0; elapsed < seconds; elapsed += 1)
     current = { ...step(current, 1).game, users: game.users }
   return solveFlow(current)
-}
-
-const success = (action: Action): Game => {
-  if (Result.isFailure(action)) throw new Error(JSON.stringify(action.failure))
-  return action.success
 }
 
 const preview = (game: Game, key: string, apply: (game: Game) => Action): Preview => {
@@ -48,7 +44,7 @@ describe('the Tradeoff preview', () => {
       const game = loaded()
       const predicted = preview(game, name, apply)
       const base = settled(game)
-      const after = settled(success(apply(game)))
+      const after = settled(ok(apply(game)))
       const delta = after.revenue - base.revenue
       expect(Math.abs(delta)).toBeGreaterThan(1)
       within(predicted.after.revenue - predicted.before.revenue, delta, 0.15)
@@ -58,7 +54,7 @@ describe('the Tradeoff preview', () => {
     const game = loaded()
     const apply = (current: Game) => setRuntime(current, 'server', 'node_cluster')
     const predicted = preview(game, 'cluster', apply)
-    const after = settled(success(apply(game)))
+    const after = settled(ok(apply(game)))
     within(predicted.after.revenue, after.revenue, 0.1)
     within(predicted.after.p99, after.p99, 0.1)
     expect(predicted.restart).toBeGreaterThan(0)

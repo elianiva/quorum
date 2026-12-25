@@ -125,12 +125,14 @@ export const pick = (from: object, keys: ReadonlyArray<string>): Record<string, 
 
 export const SHARED: ReadonlyArray<GameNode['type']> = ['users', 'payments', 'analytics']
 
+/** True for a Node the player places. Every Design already has the fixed and SHARED ones. */
+export const isPlaced = (node: GameNode): boolean =>
+  !COMPONENTS[node.type].fixed && !SHARED.includes(node.type)
+
 const fixedKey = (node: GameNode): string => `@${node.type}`
 
 export const capture = (game: Game, ids: ReadonlyArray<string>, name: string): Clip | null => {
-  const chosen = game.nodes.filter(
-    (node) => ids.includes(node.id) && !COMPONENTS[node.type].fixed && !SHARED.includes(node.type),
-  )
+  const chosen = game.nodes.filter((node) => ids.includes(node.id) && isPlaced(node))
   if (chosen.length === 0) return null
   const left = Math.min(...chosen.map((node) => node.x))
   const top = Math.min(...chosen.map((node) => node.y))

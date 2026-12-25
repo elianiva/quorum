@@ -457,9 +457,9 @@ leading spans all read the same fields, so they agree.
 ## Research screen
 
 - A fullscreen panel in three parts: the list of tracks, the tree of the shown track, and the detail
-  of the focused item. It shows one track at a time, so a long track such as Runtimes has the whole
-  tree to itself. The cost is that a prerequisite in another track is not on screen with the item
-  that needs it.
+  of the focused item. On a wide window the tree sits in the same rounded frame as the board. It
+  shows one track at a time, so a long track such as Runtimes has the whole tree to itself. The cost
+  is that a prerequisite in another track is not on screen with the item that needs it.
 - The track list names every track with its icon, the count of items owned out of its total, and the
   count of items ready to study. A dot on a track's icon marks a track that holds part of the
   focused item's chain, which is how a prerequisite in another track shows. On a narrow window the

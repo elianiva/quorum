@@ -958,7 +958,7 @@ const nodeView = (
     top: `${top}px`,
     width: `${width}px`,
   }
-  const shape = cx(NODE, far || dim ? css({ opacity: 0.4 }) : '')
+  const shape = cx(NODE, dim ? css({ opacity: 0.4 }) : far ? css({ opacity: 0.65 }) : '')
   return far
     ? h.div
         .key(entry.id)
@@ -1051,6 +1051,15 @@ const progressOf = (game: Game, track: ResearchTrack) => {
   }
 }
 
+/* Where an Era's column sits. The first and the last one reach the edges of the Frame. */
+const spanOf = (layout: Areas, index: number): Readonly<{ left: string; right: string }> => {
+  const next = layout.columns[index + 1]
+  return {
+    left: index === 0 ? '0' : `${layout.columns[index]!.x}px`,
+    right: next === undefined ? '0' : `calc(100% - ${next.x}px)`,
+  }
+}
+
 /* The Era of each group of columns. */
 const eraStrip = (game: Game, layout: Areas, h: H<Message>): Content =>
   h.div
@@ -1061,7 +1070,8 @@ const eraStrip = (game: Game, layout: Areas, h: H<Message>): Content =>
         position: 'sticky',
         top: '0',
         zIndex: '10',
-        height: '6',
+        flexShrink: '0',
+        height: '8',
         borderBottomWidth: '1px',
         borderBottomStyle: 'solid',
         borderColor: 'hairline',
@@ -1069,7 +1079,7 @@ const eraStrip = (game: Game, layout: Areas, h: H<Message>): Content =>
       }),
     )
     .children(
-      ...layout.columns.map((column) =>
+      ...layout.columns.map((column, index) =>
         h.span
           .key(`era-${column.x}`)
           .class(
@@ -1082,17 +1092,16 @@ const eraStrip = (game: Game, layout: Areas, h: H<Message>): Content =>
                 height: '100%',
                 alignItems: 'center',
                 gap: '1',
-                borderLeftWidth: '1px',
-                borderLeftStyle: 'solid',
                 borderColor: 'hairline',
-                paddingLeft: '2',
-                fontSize: 'type.10-5',
+                paddingLeft: '3',
+                '&:not(:first-child)': { borderLeftWidth: '1px', borderLeftStyle: 'solid' },
+                fontSize: 'type.11',
                 color: 'mutedForeground',
               }),
               column.era === game.stage ? css({ fontWeight: 'medium', color: 'foreground' }) : '',
             ),
           )
-          .style({ left: `${column.x}px`, width: `${column.w}px` })
+          .style(spanOf(layout, index))
           .children(
             copy(h).catalog.eras[column.era]?.name ?? eraName(column.era),
             column.era === game.stage
@@ -1113,24 +1122,23 @@ const eraStrip = (game: Game, layout: Areas, h: H<Message>): Content =>
     )
 
 const bands = (game: Game, layout: Areas, h: H<Message>): ReadonlyArray<Content> =>
-  layout.columns.map((column) =>
+  layout.columns.map((column, index) =>
     h.div
       .key(`band-${column.x}`)
       .class(
         cx(
           css({
             position: 'absolute',
-            top: '0',
-            borderLeftWidth: '1px',
-            borderLeftStyle: 'solid',
+            insetBlock: '0',
             borderColor: 'hairline',
+            '&:not(:first-child)': { borderLeftWidth: '1px', borderLeftStyle: 'solid' },
           }),
           column.era === game.stage
             ? css({ backgroundColor: 'color-mix(in oklab, var(--ok) 6%, transparent)' })
             : '',
         ),
       )
-      .style({ left: `${column.x}px`, width: `${column.w}px`, height: `${layout.height}px` })
+      .style(spanOf(layout, index))
       .children(),
   )
 
@@ -1175,8 +1183,8 @@ const tree = (
     .key('tree')
     .attr('data-track', track)
     .attr('data-height', String(layout.height))
-    .class(css({ position: 'relative' }))
-    .style({ minWidth: `${layout.width}px`, height: `${layout.height}px` })
+    .class(css({ position: 'relative', flex: '1 0 auto' }))
+    .style({ minWidth: `${layout.width}px`, minHeight: `${layout.height}px` })
     .children(
       ...bands(game, layout, h),
       keptMarks.view,
@@ -1273,7 +1281,7 @@ const dragScroll = (view: HTMLElement, signal: AbortSignal): void => {
 const attachTree = (host: HTMLElement): (() => void) => {
   const view = host.querySelector<HTMLElement>('[data-research-scroll]')
   if (!view) return () => {}
-  const STRIP = 24
+  const STRIP = 32
   const content = view.firstElementChild instanceof HTMLElement ? view.firstElementChild : null
   /* The tree fits the height of the view: a tall track shrinks to it instead of scrolling down,
      and no track grows past its own size. A phone scrolls instead, under its sheet. */
@@ -1435,10 +1443,10 @@ const trackList = (
         flexDirection: 'column',
         gap: '1',
         overflowY: 'auto',
-        paddingInline: '3',
         paddingBottom: '4',
         scrollbarWidth: 'thin',
         _compact: {
+          paddingInline: '3',
           flex: 'none',
           flexDirection: 'row',
           gap: '1',
@@ -2066,8 +2074,8 @@ const queuePanel = (model: Model, focus: ResearchId | null, h: H<Message>): Chil
             justifyContent: 'space-between',
             columnGap: '3',
             rowGap: '1',
-            paddingInline: '3',
-            paddingTop: '2',
+            paddingLeft: '2',
+            paddingTop: '3',
             paddingBottom: '1.5',
             _compact: { paddingInline: '5', paddingTop: '4' },
           }),
@@ -2201,10 +2209,13 @@ const queuePanel = (model: Model, focus: ResearchId | null, h: H<Message>): Chil
               flexDirection: 'column',
               gap: '0',
               overflow: 'auto',
-              paddingInline: '2',
-              paddingBottom: '2',
               scrollbarWidth: 'thin',
-              _compact: { flex: 'none', overflow: 'visible' },
+              _compact: {
+                flex: 'none',
+                overflow: 'visible',
+                paddingInline: '2',
+                paddingBottom: '2',
+              },
             }),
             overQueue &&
               css({
@@ -2646,15 +2657,13 @@ const detail = (model: Model, entry: ResearchDef, h: H<Message>): Content => {
         cx(
           css({
             position: 'absolute',
-            insetBlock: '0',
-            right: '0',
+            insetBlock: 'var(--frame-inset)',
+            right: 'var(--frame-inset)',
             zIndex: '20',
             display: 'flex',
             width: 'var(--detail-w)',
             flexDirection: 'column',
             overflow: 'hidden',
-            borderLeftWidth: '1px',
-            borderLeftStyle: 'solid',
             borderColor: 'hairline',
             backgroundColor: 'card',
             _compact: {
@@ -2670,7 +2679,6 @@ const detail = (model: Model, entry: ResearchDef, h: H<Message>): Content => {
               borderTopRightRadius: '2xl',
               borderTopWidth: '1px',
               borderTopStyle: 'solid',
-              borderLeftWidth: '0px',
               paddingBottom: 'env(safe-area-inset-bottom)',
               boxShadow: 'float',
               /* A phone's sheet starts as its header and its button, so the tree keeps the screen. */
@@ -2729,8 +2737,8 @@ const detail = (model: Model, entry: ResearchDef, h: H<Message>): Content => {
             cx(
               css({
                 position: 'absolute',
-                insetBlock: '0',
-                left: '0',
+                insetBlock: 'var(--frame-radius)',
+                left: '0.5',
                 zIndex: '10',
                 width: '2',
                 cursor: 'col-resize',
@@ -2783,7 +2791,8 @@ const detail = (model: Model, entry: ResearchDef, h: H<Message>): Content => {
               borderBottomStyle: 'solid',
               borderColor: 'hairline',
               paddingInline: '5',
-              paddingBlock: '4',
+              paddingTop: '1',
+              paddingBottom: '4',
               _compact: { paddingBlock: '2' },
             }),
           )
@@ -2800,47 +2809,37 @@ const detail = (model: Model, entry: ResearchDef, h: H<Message>): Content => {
                 }),
               )
               .children(
+                h.span
+                  .class(
+                    css({
+                      fontSize: 'type.17',
+                      lineHeight: 'tight',
+                      fontWeight: 'semibold',
+                      letterSpacing: 'tight',
+                      textWrap: 'balance',
+                    }),
+                  )
+                  .children(t.catalog.research[entry.id].name),
                 h.div
                   .class(
                     css({
                       display: 'flex',
-                      minWidth: '0',
+                      flexWrap: 'wrap',
                       alignItems: 'center',
-                      gap: '2',
+                      columnGap: '2',
+                      rowGap: '1',
                     }),
                   )
                   .children(
                     h.span
-                      .class(
-                        css({
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          fontSize: 'type.17',
-                          lineHeight: 'tight',
-                          fontWeight: 'semibold',
-                          letterSpacing: 'tight',
-                        }),
-                      )
-                      .children(t.catalog.research[entry.id].name),
-                    ...(status === null
-                      ? []
-                      : [
-                          badge(
-                            h,
-                            {
-                              variant: status.tone,
-                              className: css({
-                                flexShrink: '0',
-                              }),
-                            },
-                            [status.label],
-                          ),
-                        ]),
+                      .class(EYEBROW)
+                      .children(
+                        `${track} · ${t.catalog.eras[entry.era]?.name ?? eraName(entry.era)}`,
+                      ),
+                    status === null
+                      ? undefined
+                      : badge(h, { variant: status.tone }, [status.label]),
                   ),
-                h.span
-                  .class(EYEBROW)
-                  .children(`${track} · ${t.catalog.eras[entry.era]?.name ?? eraName(entry.era)}`),
               ),
             button(
               h,
@@ -2980,8 +2979,17 @@ const detail = (model: Model, entry: ResearchDef, h: H<Message>): Content => {
               borderTopWidth: '1px',
               borderTopStyle: 'solid',
               borderColor: 'hairline',
-              padding: '3',
-              _compact: { position: 'sticky', bottom: '0', zIndex: '5', backgroundColor: 'card' },
+              paddingLeft: '5',
+              paddingRight: '2',
+              paddingTop: '3',
+              paddingBottom: '2',
+              _compact: {
+                padding: '3',
+                position: 'sticky',
+                bottom: '0',
+                zIndex: '5',
+                backgroundColor: 'card',
+              },
             }),
           )
           .children(
@@ -3323,7 +3331,7 @@ export const researchPanel = (
           position: 'absolute',
           inset: '0',
           zIndex: '30',
-          backgroundColor: 'canvas',
+          backgroundColor: 'card',
         }),
         'enter-backdrop',
       ),
@@ -3335,14 +3343,16 @@ export const researchPanel = (
         .class(
           css({
             position: 'absolute',
-            insetBlock: '0',
-            left: '0',
-            right: 'var(--sheet-w)',
+            insetBlock: 'var(--frame-inset)',
+            left: 'var(--frame-inset)',
+            right: 'calc(var(--sheet-w) + var(--frame-inset))',
             display: 'flex',
             transition: 'right 320ms var(--ease-drawer)',
             '[data-research-panel]:has([data-resizing]) &': { transition: 'none' },
             '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
             _compact: {
+              insetBlock: '0',
+              left: '0',
               right: '0',
               flexDirection: 'column',
             },
@@ -3358,11 +3368,8 @@ export const researchPanel = (
                 width: 'var(--side-w)',
                 flexShrink: '0',
                 flexDirection: 'column',
-                backgroundColor: 'card',
-                borderRightWidth: '1px',
-                borderRightStyle: 'solid',
-                borderColor: 'hairline',
-                _compact: { width: 'auto', borderRightWidth: '0' },
+                paddingRight: 'var(--frame-inset)',
+                _compact: { width: 'auto', paddingRight: '0' },
               }),
             )
             .children(
@@ -3373,10 +3380,11 @@ export const researchPanel = (
                     flexShrink: '0',
                     flexDirection: 'column',
                     gap: '3',
-                    paddingInline: '4',
-                    paddingTop: '5',
+                    paddingLeft: '2',
+                    paddingTop: '1',
                     paddingBottom: '4',
                     _compact: {
+                      paddingInline: '4',
                       height: '11',
                       flexDirection: 'row',
                       alignItems: 'center',
@@ -3447,8 +3455,8 @@ export const researchPanel = (
                   cx(
                     css({
                       position: 'absolute',
-                      insetBlock: '0',
-                      right: '-1',
+                      insetBlock: 'var(--frame-radius)',
+                      right: '0.5',
                       zIndex: '10',
                       width: '2',
                       cursor: 'col-resize',
@@ -3493,6 +3501,20 @@ export const researchPanel = (
                 minWidth: '0',
                 minHeight: '0',
                 flex: '1 1 0%',
+                overflow: 'hidden',
+                borderRadius: 'var(--frame-radius)',
+                backgroundColor: 'canvas',
+                /* The outline sits over the tree, so an Era's tint does not cover it. */
+                _after: {
+                  content: '""',
+                  position: 'absolute',
+                  inset: '0',
+                  zIndex: '20',
+                  pointerEvents: 'none',
+                  borderRadius: 'inherit',
+                  boxShadow: 'inset var(--frame-outline)',
+                },
+                _compact: { borderRadius: '0', _after: { display: 'none' } },
               }),
             )
             .children(
@@ -3519,8 +3541,11 @@ export const researchPanel = (
                   h.div
                     .class(
                       css({
+                        display: 'flex',
+                        flexDirection: 'column',
                         width: 'max-content',
                         minWidth: '100%',
+                        minHeight: '100%',
                         _compact: {
                           paddingBottom: '68vh',
                         },

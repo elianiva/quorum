@@ -58,6 +58,7 @@ export type ButtonConfig<M> = Readonly<{
   variant?: ButtonVariant
   size?: ButtonSize
   className?: string
+  key?: string
   attributes?: Readonly<Record<string, string | undefined>>
 }>
 
@@ -68,7 +69,8 @@ export const button = <M>(
   config: ButtonConfig<M>,
   label: ReadonlyArray<View.Input<M>> | View.Input<M>,
 ): View.Content<M> => {
-  const base = h.button
+  const root = config.key === undefined ? h.button : h.button.key(config.key)
+  const base = root
     .attr('type', config.type ?? 'button')
     .attr('tabindex', '0')
     .attr('aria-disabled', config.isDisabled ? 'true' : undefined)

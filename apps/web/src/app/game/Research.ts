@@ -89,80 +89,12 @@ import { stallNeedIn, stallReasonIn } from '../../i18n/format.ts'
 import { copy, insightName, localeOf, localized, type Messages } from '../../i18n/messages.ts'
 import { refusalIn } from '../../i18n/refusal.ts'
 import { badge, type BadgeVariant } from '../ui/badge.ts'
-import { buttonClass, type ButtonSize, type ButtonVariant } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
-import { groupBadge } from './inspector/shared.ts'
+import { groupBadge, button, meter } from './inspector/shared.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
 type Child = View.Input<Message>
-type Label = View.Content<Message> | string | false | null | undefined
-
-/* The button `@quorum/ui/primitives/button` drew, hand-written for Effect UI
-   the same way Hud.ts writes it. */
-const button = (
-  h: H<Message>,
-  config: Readonly<{
-    onClick?: Message
-    isDisabled?: boolean
-    type?: 'button' | 'submit' | 'reset'
-    variant?: ButtonVariant
-    size?: ButtonSize
-    className?: string
-    key?: string
-    attributes?: Readonly<Record<string, string | undefined>>
-  }>,
-  label: Label | ReadonlyArray<Label>,
-): Content => {
-  const root = config.key === undefined ? h.button : h.button.key(config.key)
-  const base = root
-    .attr('type', config.type ?? 'button')
-    .attr('tabindex', '0')
-    .attr('aria-disabled', config.isDisabled ? 'true' : undefined)
-    .attr('data-disabled', config.isDisabled ? '' : undefined)
-    .class(buttonClass(config.variant, config.size), config.className)
-    .attr('data-slot', 'button')
-    .attrs(config.attributes ?? {})
-  const clickable =
-    config.onClick !== undefined && config.isDisabled !== true
-      ? base.on('click', () => config.onClick)
-      : base
-  const inputs: ReadonlyArray<View.Input<Message>> = Array.isArray(label) ? label : [label]
-  return clickable.children(...inputs)
-}
-
-/* The meter `@quorum/ui/game/bits` drew, hand-written for Effect UI. */
-const meter = (h: H<Message>, share: number, fill: string): Content =>
-  h.div
-    .class(
-      css({
-        height: '1.5',
-        overflow: 'hidden',
-        borderRadius: 'full',
-        backgroundColor: 'well',
-        boxShadow: 'well',
-      }),
-    )
-    .children(
-      h.div
-        .class(
-          cx(
-            css({
-              height: '100%',
-              width: '100%',
-              borderRadius: 'full',
-              transitionProperty: 'transform',
-              transitionDuration: 'slow',
-              transitionTimingFunction: 'linear',
-            }),
-            fill,
-          ),
-        )
-        .style({
-          transform: `translateX(${(Math.max(0, Math.min(1, share)) - 1) * 100}%)`,
-        })
-        .children(),
-    )
 
 /* The Insight cost chip `@quorum/ui/game/bits` drew, hand-written for Effect UI. */
 const insightChip = (

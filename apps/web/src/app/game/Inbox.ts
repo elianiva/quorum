@@ -46,69 +46,13 @@ import { isPhone } from '@/game/viewport.ts'
 import { glossaryUrl } from '@/platform/analytics.ts'
 import { EYEBROW, FIGURE, FLOAT, PANEL, SCROLL, WELL } from '@quorum/ui/game/bits'
 import { badge as chip } from '../ui/badge.ts'
-import { buttonClass, type ButtonSize, type ButtonVariant } from '../ui/button-styles.ts'
+import { buttonClass } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
-import { groupBadge } from './inspector/shared.ts'
+import { groupBadge, button, closeButton } from './inspector/shared.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
 type Child = View.Input<Message>
-type Label = View.Content<Message> | string | false | null | undefined
-
-const button = (
-  h: H<Message>,
-  config: Readonly<{
-    onClick?: Message
-    type?: 'button' | 'submit' | 'reset'
-    variant?: ButtonVariant
-    size?: ButtonSize
-    className?: string
-    key?: string
-    attributes?: Readonly<Record<string, string | undefined>>
-  }>,
-  label: Label | ReadonlyArray<Label>,
-): Content => {
-  const root = config.key === undefined ? h.button : h.button.key(config.key)
-  const base = root
-    .attr('type', config.type ?? 'button')
-    .attr('tabindex', '0')
-    .class(buttonClass(config.variant, config.size), config.className)
-    .attr('data-slot', 'button')
-    .attrs(config.attributes ?? {})
-  const clickable = config.onClick === undefined ? base : base.on('click', () => config.onClick)
-  const inputs: ReadonlyArray<View.Input<Message>> = Array.isArray(label) ? label : [label]
-  return clickable.children(...inputs)
-}
-
-const closeButton = (
-  h: H<Message>,
-  config: Readonly<{ label: string; onClick: Message }>,
-): Content =>
-  h.button
-    .attr('type', 'button')
-    .attr('aria-label', config.label)
-    .attr('title', config.label)
-    .on('click', () => config.onClick)
-    .class(
-      css({
-        position: 'absolute',
-        top: '1.5',
-        right: '1.5',
-        zIndex: 10,
-        display: 'grid',
-        width: '7',
-        height: '7',
-        placeItems: 'center',
-        borderRadius: 'lg',
-        color: 'color-mix(in oklab, var(--muted-foreground) 80%, transparent)',
-        _hover: { backgroundColor: 'well', color: 'foreground' },
-        _focusVisible: {
-          boxShadow: 'focus',
-          outlineStyle: 'none',
-        },
-      }),
-    )
-    .children(icon(h, X, css({ width: '3.5', height: '3.5' })))
 
 /* The kbd `@quorum/ui/primitives/kbd` drew, hand-written for Effect UI. */
 const KBD = css({

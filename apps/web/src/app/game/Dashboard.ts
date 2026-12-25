@@ -78,44 +78,12 @@ import { autoscalerViewOf } from '@quorum/simulation/scaling'
 import { teamOutputs } from '@quorum/simulation/team'
 import { compact, money, rate as rateText } from '@quorum/ui/game/format'
 import { EYEBROW, FIGURE, FIGURE_STYLE, PANEL, SCROLL, WELL } from '@quorum/ui/game/bits'
-import { buttonClass } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
+import { button } from './inspector/shared.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
 type Child = View.Input<Message>
-type Label = View.Content<Message> | string | false | null | undefined
-
-const button = (
-  h: H<Message>,
-  config: Readonly<{
-    onClick?: Message
-    isDisabled?: boolean
-    type?: 'button' | 'submit' | 'reset'
-    variant?: 'default' | 'destructive' | 'outline' | 'secondary' | 'ghost' | 'link'
-    size?: 'default' | 'xs' | 'sm' | 'lg' | 'row' | 'icon' | 'icon-xs' | 'icon-sm' | 'icon-lg'
-    className?: string
-    key?: string
-    attributes?: Readonly<Record<string, string | undefined>>
-  }>,
-  label: Label | ReadonlyArray<Label>,
-): Content => {
-  const root = config.key === undefined ? h.button : h.button.key(config.key)
-  const base = root
-    .attr('type', config.type ?? 'button')
-    .attr('tabindex', '0')
-    .attr('aria-disabled', config.isDisabled ? 'true' : undefined)
-    .attr('data-disabled', config.isDisabled ? '' : undefined)
-    .class(buttonClass(config.variant, config.size), config.className)
-    .attr('data-slot', 'button')
-    .attrs(config.attributes ?? {})
-  const clickable =
-    config.onClick !== undefined && config.isDisabled !== true
-      ? base.on('click', () => config.onClick)
-      : base
-  const inputs: ReadonlyArray<View.Input<Message>> = Array.isArray(label) ? label : [label]
-  return clickable.children(...inputs)
-}
 
 /* The charts, hand-written from `packages/ui/src/primitives/chart-core.ts`
    and `line-chart.ts`. The Dashboard draws a composed line/area chart with one

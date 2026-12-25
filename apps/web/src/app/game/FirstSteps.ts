@@ -9,8 +9,7 @@ import { copy } from '@/i18n/messages.ts'
 import { firstStepOf, firstStepNodeOf, upgradePriceOf } from '@/game/first-steps.ts'
 import { Message } from '@/game/message.ts'
 import type { Model } from '@/game/model.ts'
-import { buttonClass } from '../ui/button-styles.ts'
-import { groupBadge } from './inspector/shared.ts'
+import { groupBadge, button } from './inspector/shared.ts'
 
 type Child = View.Input<Message>
 
@@ -75,26 +74,6 @@ const FOOT = css({
 
 const AMOUNT = css({ fontWeight: 'semibold' })
 
-const button = (
-  h: H<Message>,
-  config: Readonly<{
-    onClick: Message
-    isDisabled: boolean
-    title?: string | undefined
-  }>,
-  label: ReadonlyArray<Child>,
-): Child => {
-  const base = h.button
-    .attr('type', 'button')
-    .attr('tabindex', '0')
-    .attr('aria-disabled', config.isDisabled ? 'true' : undefined)
-    .attr('data-disabled', config.isDisabled ? '' : undefined)
-    .attr('title', config.title)
-    .class(buttonClass(undefined, 'sm'))
-    .attr('data-slot', 'button')
-  return (config.isDisabled ? base : base.on('click', () => config.onClick)).children(...label)
-}
-
 export const firstStepsBar = (h: H<Message>, model: Model): Child => {
   const step = firstStepOf(model)
   if (step === null) return undefined
@@ -144,10 +123,13 @@ export const firstStepsBar = (h: H<Message>, model: Model): Child => {
           {
             onClick: action,
             isDisabled: !enabled,
-            title:
-              !enabled && step === 'upgrade'
-                ? t.toasts.costs(t.catalog.components.server.name, money(price ?? 0))
-                : undefined,
+            size: 'sm',
+            attributes: {
+              title:
+                !enabled && step === 'upgrade'
+                  ? t.toasts.costs(t.catalog.components.server.name, money(price ?? 0))
+                  : undefined,
+            },
           },
           label,
         ),

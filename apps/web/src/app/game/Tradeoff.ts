@@ -2,7 +2,7 @@ import type { View } from 'effect/ui'
 import type { H } from 'effect/ui/html/Html'
 import { css, cx } from '@quorum/styled-system/css'
 import { copy, localeOf, type Messages } from '@/i18n/messages.ts'
-import { Check, Sparkles, X } from 'lucide'
+import { Check, Sparkles } from 'lucide'
 import {
   AXES,
   FAMILIES,
@@ -24,73 +24,10 @@ import { glossaryUrl } from '@/platform/analytics.ts'
 import type { Model, PreviewFigures, TradeoffOption } from '@/game/model.ts'
 import type { TradeoffState } from '@/game/tradeoff-machine.ts'
 import { icon } from '../ui/icon.ts'
-import { buttonClass, type ButtonSize, type ButtonVariant } from '../ui/button-styles.ts'
 import { FIGURE, PANEL } from '@quorum/ui/game/bits'
+import { button, closeButton } from './inspector/shared.ts'
 
 type Content = View.Content<Message>
-type Label = View.Content<Message> | string | false | null | undefined
-
-const button = (
-  h: H<Message>,
-  config: Readonly<{
-    onClick?: Message
-    isDisabled?: boolean
-    type?: 'button' | 'submit' | 'reset'
-    variant?: ButtonVariant
-    size?: ButtonSize
-    className?: string
-    attributes?: Readonly<Record<string, string | undefined>>
-  }>,
-  label: Label | ReadonlyArray<Label>,
-): Content => {
-  const base = h.button
-    .attr('type', config.type ?? 'button')
-    .attr('tabindex', '0')
-    .attr('aria-disabled', config.isDisabled ? 'true' : undefined)
-    .attr('data-disabled', config.isDisabled ? '' : undefined)
-    .class(buttonClass(config.variant, config.size), config.className)
-    .attr('data-slot', 'button')
-    .attrs(config.attributes ?? {})
-  const clickable =
-    config.onClick !== undefined && config.isDisabled !== true
-      ? base.on('click', () => config.onClick)
-      : base
-  const inputs: ReadonlyArray<View.Input<Message>> = Array.isArray(label) ? label : [label]
-  return clickable.children(...inputs)
-}
-
-const closeButton = (
-  h: H<Message>,
-  config: Readonly<{ label: string; onClick: Message; className?: string }>,
-): Content =>
-  h.button
-    .attr('type', 'button')
-    .attr('aria-label', config.label)
-    .attr('title', config.label)
-    .on('click', () => config.onClick)
-    .class(
-      cx(
-        css({
-          position: 'absolute',
-          top: '1.5',
-          right: '1.5',
-          zIndex: 10,
-          display: 'grid',
-          width: '7',
-          height: '7',
-          placeItems: 'center',
-          borderRadius: 'lg',
-          color: 'color-mix(in oklab, var(--muted-foreground) 80%, transparent)',
-          _hover: { backgroundColor: 'well', color: 'foreground' },
-          _focusVisible: {
-            boxShadow: 'focus',
-            outlineStyle: 'none',
-          },
-        }),
-        config.className,
-      ),
-    )
-    .children(icon(h, X, css({ width: '3.5', height: '3.5' })))
 
 const kindTitleOf = (t: Messages): Record<TradeoffOption['kind'], string> => ({
   runtime: t.tradeoff.runtime,

@@ -1,4 +1,3 @@
-import { Component, Mount } from 'effect/ui'
 import type { View } from 'effect/ui'
 import type { H } from 'effect/ui/html/Html'
 import { css, cx } from '@quorum/styled-system/css'
@@ -24,7 +23,6 @@ import {
 } from '@quorum/simulation/parts'
 import type { GameNode, IopsClass } from '@quorum/simulation/state'
 import { money } from '@quorum/ui/game/format'
-import { Effect } from 'effect'
 import {
   ArrowDown,
   ArrowUp,
@@ -42,6 +40,7 @@ import { Message } from '../../game/message.ts'
 import type { Model, ShopMode, ShopSort } from '../../game/model.ts'
 import { buttonClass } from '../ui/button-styles.ts'
 import { icon } from '../ui/icon.ts'
+import { shell } from './shell.ts'
 
 /* The eyebrow and figure type styles come from @quorum/ui/game/bits, which
    imports the shared UI. The same Panda calls here produce the same classes. */
@@ -59,8 +58,6 @@ const FIGURE = css({
   fontVariantNumeric: 'tabular-nums',
   letterSpacing: 'subtle',
 })
-
-const FLOAT = css({ borderRadius: '2xl', layerStyle: 'surface', boxShadow: 'float' })
 
 const SLOT_ORDER: ReadonlyArray<SlotKind> = ['cpu', 'ram', 'disk']
 const SLOT_ICON = { cpu: Cpu, ram: MemoryStick, disk: HardDrive } as const
@@ -1312,155 +1309,6 @@ const partsPanel = (h: H<Message>, model: Model, node: GameNode, t: Messages) =>
     PANEL_WIDTH,
   )
 }
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-
-const PanelFocus = Mount.make('PanelFocus', {}, (element: HTMLElement) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          const before =
-            document.activeElement instanceof HTMLElement ? document.activeElement : null
-          element.focus()
-          const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key !== 'Tab') return
-            const items = [...element.querySelectorAll<HTMLElement>(FOCUSABLE)]
-            const first = items[0]
-            const last = items[items.length - 1]
-            if (first === undefined || last === undefined) return
-            if (
-              event.shiftKey &&
-              (document.activeElement === first || document.activeElement === element)
-            ) {
-              event.preventDefault()
-              last.focus()
-            } else if (!event.shiftKey && document.activeElement === last) {
-              event.preventDefault()
-              first.focus()
-            }
-          }
-          element.addEventListener('keydown', onKeyDown)
-          return () => {
-            element.removeEventListener('keydown', onKeyDown)
-            if (
-              element.contains(document.activeElement) ||
-              document.activeElement === document.body
-            )
-              before?.focus()
-          }
-        }),
-        (cleanup) => Effect.sync(cleanup),
-      )
-      return yield* Effect.never
-    }),
-  ).pipe(Effect.as(Component.noop)),
-)
-
-const OVERLAY = cx(
-  'modal-overlay',
-  css({
-    position: 'absolute',
-    inset: '0',
-    zIndex: '30',
-    display: 'grid',
-    placeItems: 'center',
-    padding: '6',
-    _compact: { padding: '0' },
-    _short: {
-      '[data-toast="on"] &': { paddingTop: '3rem !important' },
-    },
-  }),
-)
-
-const DIALOG = cx(
-  'round-ends',
-  css({
-    display: 'flex',
-    maxHeight: '100%',
-    width: '100%',
-    flexDirection: 'column',
-    outlineStyle: 'none',
-    _compact: {
-      height: '100%',
-      maxHeight: 'none',
-      maxWidth: 'none',
-      borderRadius: '0',
-      paddingBottom: 'env(safe-area-inset-bottom)',
-      boxShadow: 'none',
-    },
-  }),
-)
-
-const HEADER = css({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '4',
-  paddingInline: '5',
-  paddingTop: '4',
-  paddingBottom: '3',
-  _compact: {
-    paddingInline: '4',
-    paddingTop: 'max(12px,env(safe-area-inset-top))',
-  },
-})
-
-const HEADER_TITLE = css({
-  fontSize: 'type.17',
-  fontWeight: 'semibold',
-  letterSpacing: 'tight',
-})
-
-const HEADER_TOOLS = css({ display: 'flex', alignItems: 'center', gap: '3' })
-const CLOSE = css({
-  color: 'mutedForeground',
-  _compact: {
-    width: '11',
-    height: '11',
-  },
-})
-const CLOSE_GLYPH = css({ width: '4', height: '4' })
-
-const shell = (
-  h: H<Message>,
-  t: Messages,
-  title: string,
-  right: ReadonlyArray<View.Input<Message>>,
-  body: ReadonlyArray<View.Input<Message>>,
-  width: string,
-) =>
-  h.div
-    .attr('data-exit', 'gesture')
-    .class(OVERLAY)
-    .children(
-      h.div
-        .key(title)
-        .attr('role', 'dialog')
-        .attr('aria-modal', 'true')
-        .attr('aria-label', title)
-        .attr('tabindex', '-1')
-        .onMount(PanelFocus({}))
-        .class(cx(DIALOG, width, FLOAT, 'enter-modal'))
-        .children(
-          h.div.class(HEADER).children(
-            h.span.class(HEADER_TITLE).children(title),
-            h.div.class(HEADER_TOOLS).children(
-              ...right,
-              h.button
-                .attr('type', 'button')
-                .attr('tabindex', '0')
-                .class(buttonClass('ghost', 'icon', CLOSE))
-                .attr('data-slot', 'button')
-                .attr('aria-label', t.panels.closeEsc)
-                .on('click', () => Message.PanelClosed())
-                .children(icon(h, X, CLOSE_GLYPH)),
-            ),
-          ),
-          ...body,
-        ),
-    )
 
 export const Shop = (h: H<Message>, model: Model): View.Input<Message> => {
   const t = copyIn(model.prefs.locale)

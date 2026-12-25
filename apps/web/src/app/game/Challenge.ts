@@ -1,8 +1,6 @@
-import { Component, Mount } from 'effect/ui'
 import type { View } from 'effect/ui'
 import type { H } from 'effect/ui/html/Html'
 import { css, cx } from '@quorum/styled-system/css'
-import { Effect } from 'effect'
 import {
   Check,
   ChevronLeft,
@@ -15,7 +13,6 @@ import {
   TriangleAlert,
   Wallet,
   Waypoints,
-  X,
   type IconNode,
 } from 'lucide'
 import { FIXES, KINDS, TASKS, type RequestKind } from '@quorum/simulation/catalog'
@@ -40,225 +37,14 @@ import {
   type ChallengeRun,
   type Model,
 } from '@/game/model.ts'
-import { CHIPS, FIGURE, FLOAT, PANEL, WELL, toneText, type Tone } from '@quorum/ui/game/bits'
-import { buttonClass, type ButtonSize, type ButtonVariant } from '../ui/button-styles.ts'
+import { CHIPS, FIGURE, PANEL, WELL, toneText, type Tone } from '@quorum/ui/game/bits'
 import { icon } from '../ui/icon.ts'
+import { button, meter } from './inspector/shared.ts'
+import { shell } from './shell.ts'
 
 /* The view content and children these helpers pass around. */
 type Content = View.Content<Message>
 type Child = View.Input<Message>
-type Label = View.Content<Message> | string | false | null | undefined
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-
-const PanelFocus = Mount.make('PanelFocus', {}, (element: HTMLElement) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          const before =
-            document.activeElement instanceof HTMLElement ? document.activeElement : null
-          element.focus()
-          const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key !== 'Tab') return
-            const items = [...element.querySelectorAll<HTMLElement>(FOCUSABLE)]
-            const first = items[0]
-            const last = items[items.length - 1]
-            if (first === undefined || last === undefined) return
-            if (
-              event.shiftKey &&
-              (document.activeElement === first || document.activeElement === element)
-            ) {
-              event.preventDefault()
-              last.focus()
-            } else if (!event.shiftKey && document.activeElement === last) {
-              event.preventDefault()
-              first.focus()
-            }
-          }
-          element.addEventListener('keydown', onKeyDown)
-          return () => {
-            element.removeEventListener('keydown', onKeyDown)
-            if (
-              element.contains(document.activeElement) ||
-              document.activeElement === document.body
-            )
-              before?.focus()
-          }
-        }),
-        (cleanup) => Effect.sync(cleanup),
-      )
-      return yield* Effect.never
-    }),
-  ).pipe(Effect.as(Component.noop)),
-)
-
-const OVERLAY = cx(
-  'modal-overlay',
-  css({
-    position: 'absolute',
-    inset: '0',
-    zIndex: '30',
-    display: 'grid',
-    placeItems: 'center',
-    padding: '6',
-    _compact: { padding: '0' },
-    _short: {
-      '[data-toast="on"] &': { paddingTop: '3rem !important' },
-    },
-  }),
-)
-
-const DIALOG = cx(
-  'round-ends',
-  css({
-    display: 'flex',
-    maxHeight: '100%',
-    width: '100%',
-    flexDirection: 'column',
-    outlineStyle: 'none',
-    _compact: {
-      height: '100%',
-      maxHeight: 'none',
-      maxWidth: 'none',
-      borderRadius: '0',
-      paddingBottom: 'env(safe-area-inset-bottom)',
-      boxShadow: 'none',
-    },
-  }),
-)
-
-const SHELL_HEAD = css({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '4',
-  paddingInline: '5',
-  paddingTop: '4',
-  paddingBottom: '3',
-  _compact: {
-    paddingInline: '4',
-    paddingTop: 'max(12px,env(safe-area-inset-top))',
-  },
-})
-
-const SHELL_TITLE = css({
-  fontSize: 'type.17',
-  fontWeight: 'semibold',
-  letterSpacing: 'tight',
-})
-
-const SHELL_TOOLS = css({ display: 'flex', alignItems: 'center', gap: '3' })
-
-const SHELL_CLOSE = css({
-  color: 'mutedForeground',
-  _compact: {
-    width: '11',
-    height: '11',
-  },
-})
-
-/* The panel frame `components/lab/panels.ts` drew, hand-written for Effect UI. */
-const shell = (
-  h: H<Message>,
-  t: Messages,
-  title: string,
-  right: ReadonlyArray<Child>,
-  body: ReadonlyArray<Child>,
-  width: string,
-): Content =>
-  h.div
-    .attr('data-exit', 'gesture')
-    .class(OVERLAY)
-    .children(
-      h.div
-        .key(title)
-        .attr('role', 'dialog')
-        .attr('aria-modal', 'true')
-        .attr('aria-label', title)
-        .attr('tabindex', '-1')
-        .onMount(PanelFocus({}))
-        .class(cx(DIALOG, width, FLOAT, 'enter-modal'))
-        .children(
-          h.div.class(SHELL_HEAD).children(
-            h.span.class(SHELL_TITLE).children(title),
-            h.div.class(SHELL_TOOLS).children(
-              ...right,
-              h.button
-                .attr('type', 'button')
-                .attr('tabindex', '0')
-                .class(buttonClass('ghost', 'icon', SHELL_CLOSE))
-                .attr('data-slot', 'button')
-                .attr('aria-label', t.panels.closeEsc)
-                .on('click', () => Message.PanelClosed())
-                .children(icon(h, X, css({ width: '4', height: '4' }))),
-            ),
-          ),
-          ...body,
-        ),
-    )
-
-const button = (
-  h: H<Message>,
-  config: Readonly<{
-    onClick?: Message
-    isDisabled?: boolean
-    type?: 'button' | 'submit' | 'reset'
-    variant?: ButtonVariant
-    size?: ButtonSize
-    className?: string
-    attributes?: Readonly<Record<string, string | undefined>>
-  }>,
-  label: Label | ReadonlyArray<Label>,
-): Content => {
-  const base = h.button
-    .attr('type', config.type ?? 'button')
-    .attr('tabindex', '0')
-    .attr('aria-disabled', config.isDisabled ? 'true' : undefined)
-    .attr('data-disabled', config.isDisabled ? '' : undefined)
-    .class(buttonClass(config.variant, config.size), config.className)
-    .attr('data-slot', 'button')
-    .attrs(config.attributes ?? {})
-  const clickable =
-    config.onClick !== undefined && config.isDisabled !== true
-      ? base.on('click', () => config.onClick)
-      : base
-  const inputs: ReadonlyArray<View.Input<Message>> = Array.isArray(label) ? label : [label]
-  return clickable.children(...inputs)
-}
-
-const meter = (h: H<Message>, share: number, fill: string): Content =>
-  h.div
-    .class(
-      css({
-        height: '1.5',
-        overflow: 'hidden',
-        borderRadius: 'full',
-        backgroundColor: 'well',
-        boxShadow: 'well',
-      }),
-    )
-    .children(
-      h.div
-        .class(
-          cx(
-            css({
-              height: '100%',
-              width: '100%',
-              borderRadius: 'full',
-              transitionProperty: 'transform',
-              transitionDuration: 'slow',
-              transitionTimingFunction: 'linear',
-            }),
-            fill,
-          ),
-        )
-        .style({
-          transform: `translateX(${(Math.max(0, Math.min(1, share)) - 1) * 100}%)`,
-        })
-        .children(),
-    )
 
 const axisNamesOf = (t: Messages): Record<ScoreAxis, string> => ({
   cost: t.challenge.cost,

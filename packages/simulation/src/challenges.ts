@@ -197,9 +197,9 @@ const SHOESTRING_USERS = 40_000
 const C10K_MIX: Partial<Record<RequestKind, number>> = { page: 0.3, read: 0.2, rt: 0.5 }
 
 const STUFFING_USERS = 12_000
-const POKEMON_USERS = 4_000
+const POKEMON_USERS = 2_000
 const POKEMON_RAMP = [
-  4_000, 5_915, 8_747, 12_935, 19_127, 28_284, 41_826, 61_850, 91_461, 135_249, 200_000,
+  2_000, 2_957, 4_373, 6_467, 9_563, 14_142, 20_913, 30_925, 45_730, 67_624, 100_000,
 ]
 const LAUNCH_USERS = 20_000
 const HERD_USERS = 60_000
@@ -226,7 +226,7 @@ const N_PLUS_ONE_USERS = 2_000
 const N_PLUS_ONE_COST = 2.8
 const N_PLUS_ONE_KLOC = 40
 const THIRTEEN_USERS = 20_000
-const THIRTEEN_COST = 11.5
+const THIRTEEN_COST = 11.6
 const THIRTEEN_KLOC = 115
 
 const READ_STATES_USERS = 4_000
@@ -800,7 +800,7 @@ export const CHALLENGES: ReadonlyArray<Challenge> = [
     devHours: 104,
     targets: { errors: 0.01, cost: THIRTEEN_COST },
     edges: {
-      cost: [9, 9.5, 10, 10.5, 11, 11.5],
+      cost: [9, 9.5, 10, 10.5, 11, 11.6],
       tail: [200, 250, 300, 350, 400, 500, 750, 1_000],
       complexity: [16, 18, 20, 22, 24, 26, 30],
     },
@@ -1035,10 +1035,17 @@ export const CHALLENGES: ReadonlyArray<Challenge> = [
     brief: 'The chat servers restart at minute 2. 240,000 clients reconnect and log in at once.',
     inspiredBy: 'Reconnect storms',
     legacy: 5,
-    start: () => ({
-      ...seriesA(HERD_USERS, 3, { size: 3 }, 5, ['auth-provider']),
-      scenario: { mix: HERD_MIX },
-    }),
+    start: () => {
+      const game = seriesA(HERD_USERS, 3, { size: 3 }, 5, ['auth-provider'])
+      return {
+        ...game,
+        /* The calm load has to fit the Database, so only the reconnect storm breaks the Design. */
+        nodes: game.nodes.map((entry) =>
+          entry.id === 'database' ? { ...entry, family: 'memory' as const } : entry,
+        ),
+        scenario: { mix: HERD_MIX },
+      }
+    },
     duration: 420,
     stepSeconds: 1,
     demand: [

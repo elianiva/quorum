@@ -130,16 +130,13 @@ export const REFERENCE: Record<string, (game: Game) => Game> = {
     )
     return ok(Actions.setHealthCheck(standby, 'lb', { checkEvery: 2 }))
   },
-  'two-million-sockets': (start) =>
-    ok(
-      Actions.setRuntime(
-        servers(start)
-          .slice(1)
-          .reduce((game, id) => ok(Actions.sell(game, id)), start),
-        'server1',
-        'beam',
-      ),
-    ),
+  'two-million-sockets': (start) => {
+    const single = servers(start)
+      .slice(1)
+      .reduce((game, id) => ok(Actions.sell(game, id)), start)
+    const beam = ok(Actions.setRuntime(single, 'server1', 'beam'))
+    return ok(Actions.resize(ok(Actions.setFamily(beam, 'server1', 'memory')), 'server1', 1))
+  },
   'pokemon-go': (start) => {
     let game = inFront(atEdge(start, 'cdn'), 'cache', 'database')
     const cache = lastId(game)

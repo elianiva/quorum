@@ -191,8 +191,11 @@ export const reasons: Messages['toasts']['reasons'] = {
   pickAnotherRegionToMirrorFrom: 'Elige otra región de la que hacer espejo.',
   pickWhereEachNewDataNodesWrites:
     'Elige primero adónde van las escrituras de cada nodo de datos nuevo.',
-  putALoadBalancerInFrontOf:
-    'Pon un balanceador de carga delante de los servidores de aplicaciones para enrutar el inicio de sesión a otro sitio.',
+  onlyADatabasePicksAnEngine: 'Solo una base de datos elige un motor.',
+  linkTheGatewayToAServiceWithoutAnEventLoop:
+    'Enlaza el Gateway con un Servicio cuyo runtime no use un bucle de eventos para enrutar allí el inicio de sesión.',
+  putAnApiGatewayInFrontOf:
+    'Pon un API Gateway delante de los servidores de aplicaciones para enrutar el inicio de sesión a otro sitio.',
   rAndWAreBetween1And: 'R y W están entre 1 y N; N va de 1 a 5.',
   reservedPricingNeedsResearchReservedInstances:
     'El precio reservado necesita investigación: instancias reservadas.',

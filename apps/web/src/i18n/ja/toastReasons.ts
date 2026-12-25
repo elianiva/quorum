@@ -186,8 +186,11 @@ export const reasons: Messages['toasts']['reasons'] = {
   pickAnotherRegionToMirrorFrom: 'ミラー元にする別のリージョンを選んでください。',
   pickWhereEachNewDataNodesWrites:
     '新しいデータノードの書き込みが最初に向かう先を、それぞれ選んでください。',
-  putALoadBalancerInFrontOf:
-    'ログインを別へ回すには、アプリサーバーの前にロードバランサーを置いてください。',
+  onlyADatabasePicksAnEngine: 'エンジンを選べるのはデータベースだけです。',
+  linkTheGatewayToAServiceWithoutAnEventLoop:
+    'ログインを別へ回すには、イベントループを使わないランタイムのサービスにゲートウェイをつないでください。',
+  putAnApiGatewayInFrontOf:
+    'ログインを別へ回すには、アプリサーバーの前に API ゲートウェイを置いてください。',
   rAndWAreBetween1And: 'RとWは1からNの間です。Nは1から5です。',
   reservedPricingNeedsResearchReservedInstances:
     'リザーブド料金にはリサーチが必要です: リザーブドインスタンス。',

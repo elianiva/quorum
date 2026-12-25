@@ -174,8 +174,11 @@ export const reasons = {
   pickAnIaCToolFirst: 'Pick an IaC tool first.',
   pickAnotherRegionToMirrorFrom: 'Pick another region to mirror from.',
   pickWhereEachNewDataNodesWrites: 'Pick where each new data Node’s writes go first.',
-  putALoadBalancerInFrontOf:
-    'Put a Load Balancer in front of the App Servers to route login elsewhere.',
+  onlyADatabasePicksAnEngine: 'Only a Database picks an engine.',
+  linkTheGatewayToAServiceWithoutAnEventLoop:
+    'Link the Gateway to a Service on a runtime without an event loop to route login there.',
+  putAnApiGatewayInFrontOf:
+    'Put an API Gateway in front of the App Servers to route login elsewhere.',
   rAndWAreBetween1And: 'R and W are between 1 and N; N is 1 to 5.',
   reservedPricingNeedsResearchReservedInstances:
     'Reserved pricing needs research: Reserved instances.',

@@ -195,8 +195,11 @@ export const reasons: Messages['toasts']['reasons'] = {
   pickAnotherRegionToMirrorFrom: 'Choisissez une autre région à répliquer.',
   pickWhereEachNewDataNodesWrites:
     'Choisissez d’abord où vont les écritures de chaque nouveau Nœud de données.',
-  putALoadBalancerInFrontOf:
-    'Placez un répartiteur de charge devant les serveurs applicatifs pour router la connexion ailleurs.',
+  onlyADatabasePicksAnEngine: 'Seule une base de données choisit un moteur.',
+  linkTheGatewayToAServiceWithoutAnEventLoop:
+    'Reliez la passerelle à un Service dont le runtime n’utilise pas de boucle d’événements pour y router la connexion.',
+  putAnApiGatewayInFrontOf:
+    'Placez une passerelle API devant les serveurs applicatifs pour router la connexion ailleurs.',
   rAndWAreBetween1And: 'R et W sont compris entre 1 et N ; N est compris entre 1 et 5.',
   reservedPricingNeedsResearchReservedInstances:
     'La tarification réservée exige une recherche : Instances réservées.',

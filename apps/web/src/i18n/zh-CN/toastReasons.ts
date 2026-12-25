@@ -167,7 +167,10 @@ export const reasons: Messages['toasts']['reasons'] = {
   pickAnIaCToolFirst: '请先选择一个 IaC 工具。',
   pickAnotherRegionToMirrorFrom: '请选择另一个区域作为镜像来源。',
   pickWhereEachNewDataNodesWrites: '请先为每个新数据节点选择写入去向。',
-  putALoadBalancerInFrontOf: '请在应用服务器前放置负载均衡器，把登录路由到别处。',
+  onlyADatabasePicksAnEngine: '只有数据库能选择引擎。',
+  linkTheGatewayToAServiceWithoutAnEventLoop:
+    '请将网关连接到运行时不使用事件循环的服务，把登录路由到那里。',
+  putAnApiGatewayInFrontOf: '请在应用服务器前放置 API 网关，把登录路由到别处。',
   rAndWAreBetween1And: 'R 和 W 的范围为 1 至 N；N 的范围为 1 至 5。',
   reservedPricingNeedsResearchReservedInstances: '预留计费需要先研究：预留实例。',
   selectTwoOrMoreNodesToBox: '请选择两个或更多节点进行框选。',

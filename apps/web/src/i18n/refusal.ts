@@ -74,6 +74,9 @@ const patterns: ReadonlyArray<
   [/^(.+) needs (\d+) Legacy\.$/, (t, [a, b]) => t.toasts.reason.needsLegacy(nameIn(t, a!), b!)],
   [/^(.+) is at its top level\.$/, (t, [a]) => t.toasts.reason.topLevel(nameIn(t, a!))],
   [/^(.+) is already on the Board\.$/, (t, [a]) => t.toasts.reason.onTheBoard(nameIn(t, a!))],
+  [/^A Service is already called (.+)\.$/, (t, [a]) => t.team.refusal.serviceExists(a!)],
+  [/^No App Server runs (.+)\.$/, (t, [a]) => t.team.refusal.noServerRuns(a!)],
+  [/^(.+) is not live\.$/, (t, [a]) => t.team.refusal.notLive(nameIn(t, a!))],
   [/^(.+) is not Postgres\.$/, (t, [a]) => t.toasts.reason.notPostgres(nameIn(t, a!))],
   [
     /^That save is from another version \((.+); this build reads (.+)\)\.$/,

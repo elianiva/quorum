@@ -182,8 +182,14 @@ describe('a keyboard action that has nothing to do', () => {
   })
 })
 
-describe('a Link refusal in another language', () => {
+describe('a refusal in another language', () => {
   const reasons: ReadonlyArray<string> = [
+    'Put an API Gateway in front of the App Servers to route login elsewhere.',
+    'A Service is already called Billing.',
+    'Only a Database picks an engine.',
+    'Link the Gateway to a Service on a runtime without an event loop to route login there.',
+    'No App Server runs Go.',
+    'Search is not live.',
     'A domain resolves to one host. Put DNS or a Load Balancer in front to reach more.',
     'A domain resolves to one host. Research DNS round robin to spread Users over more.',
     'One caller reads one Data Group. Box the Databases into one group, or route a second store through an API Gateway and its own App Server.',
@@ -204,7 +210,7 @@ describe('a Link refusal in another language', () => {
   ]
 
   for (const locale of ['es', 'fr', 'ja', 'zh-CN'] as const)
-    test(`${locale} translates every Link reason`, async () => {
+    test(`${locale} translates every reason`, async () => {
       await loadLocale(locale)
       for (const reason of reasons) expect(reasonIn(copyIn(locale), reason)).not.toBe(reason)
     })

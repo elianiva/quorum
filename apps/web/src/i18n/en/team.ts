@@ -250,7 +250,7 @@ export const team = {
     chooseTarget: 'Choose a Service to carve into.',
     teamGone: 'That team is gone.',
     serviceExists: (name: string | number) => `A Service is already called ${name}.`,
-    notLive: (name: string | number) => `${name} is not live yet.`,
+    notLive: (name: string | number) => `${name} is not live.`,
     alreadyOn: (feature: string | number, service: string | number) =>
       `${feature} is already on ${service}.`,
   },

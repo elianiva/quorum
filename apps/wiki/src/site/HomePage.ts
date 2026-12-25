@@ -31,7 +31,8 @@ import { langOf } from '../i18n/lang.ts'
 import type { Section } from '../frontmatter.ts'
 import type { Page } from './page.ts'
 import { navOf, pageIn } from './pages.ts'
-import { PATHS, stepsOf, type Path } from './paths.ts'
+import { segments } from './PathNav.ts'
+import { PATHS, resumeOf, stepsOf, type Path } from './paths.ts'
 import { KOFI, REPOSITORY } from '../site.ts'
 import { componentBadge, groupBadge } from './badge.ts'
 import { githubMark } from './github.ts'
@@ -377,37 +378,15 @@ const kind = (section: Section, h: H0): View.Content<never> => {
     )
 }
 
-const segments = (steps: ReadonlyArray<Page>, h: H0): View.Content<never> =>
-  h.ol
-    .attr('aria-hidden', 'true')
-    .class(css({ display: 'flex', gap: '1' }))
-    .children(
-      ...steps.map((step) =>
-        h.li
-          .key(step.path)
-          .class(css({ flex: '1 1 0%' }))
-          .children(
-            h.span
-              .class(
-                css({
-                  display: 'block',
-                  height: '1.5',
-                  borderRadius: 'full',
-                  backgroundColor: 'color-mix(in oklab, var(--foreground) 10%, transparent)',
-                }),
-              )
-              .children(),
-          ),
-      ),
-    )
-
-const pathCard = (path: Path, h: H0): View.Content<never> => {
+const pathCard = (path: Path, visited: ReadonlyArray<string>, h: H0): View.Content<never> => {
   const l = langOf('en')
   const copy = l.t.paths[path.id]
   const steps = stepsOf<never>('en', path)
-  const target = steps[0]
+  const resume = resumeOf<never>('en', path, visited)
+  const target = resume ?? steps[0]
   if (target === undefined) return h.span.children()
-  const read = 0
+  const read = steps.filter((step) => visited.includes(step.path)).length
+  const label = read === 0 ? l.t.pathNav.start : resume ? l.t.pathNav.continue : l.t.pathNav.again
   return h.article
     .key(path.id)
     .class(
@@ -473,7 +452,7 @@ const pathCard = (path: Path, h: H0): View.Content<never> => {
           }),
         )
         .children(copy.summary),
-      segments(steps, h),
+      segments(steps, null, visited, h),
       h.a
         .attr('href', target.path)
         .class(
@@ -514,8 +493,10 @@ const pathCard = (path: Path, h: H0): View.Content<never> => {
               }),
             )
             .children(
-              h.span.class(css({ fontWeight: 'medium' })).children(l.t.pathNav.start),
-              h.span.class(css({ color: 'mutedForeground' })).children(` · ${target.title}`),
+              h.span.class(css({ fontWeight: 'medium' })).children(label),
+              label === l.t.pathNav.again
+                ? null
+                : h.span.class(css({ color: 'mutedForeground' })).children(` · ${target.title}`),
             ),
           icon(
             h,
@@ -730,6 +711,7 @@ const projectCard = (stats: ProjectStats | null, h: H0): View.Content<never> => 
 
 const HomePageNoDeps = Html.component({
   name: 'HomePage',
+  props: Schema.Struct({ visited: Schema.Array(Schema.String) }),
   model: Schema.Struct({}),
   message: Schema.Never,
   queries: { project: { query: GetProject, args: () => ({}) } },
@@ -878,7 +860,7 @@ const HomePageNoDeps = Html.component({
             },
           }),
           PATHS.filter((path) => stepsOf<never>('en', path).length > 0).map((path) =>
-            pathCard(path, h),
+            pathCard(path, h.props.visited, h),
           ),
           h,
         ),

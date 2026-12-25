@@ -9,7 +9,7 @@ import { PATHS, placeOf, stepsOf } from './paths.ts'
 import type { Page } from './page.ts'
 import { quadrantColor } from './quadrant.ts'
 
-const segments = <Msg>(
+export const segments = <Msg>(
   steps: ReadonlyArray<Page<Msg>>,
   current: string | null,
   visited: ReadonlyArray<string>,

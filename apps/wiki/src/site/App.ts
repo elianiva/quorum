@@ -250,7 +250,7 @@ const SiteAppNoDeps = Html.component({
           stripLocale(pathOf(route)) === stripLocale(pathOf($.model.route))
             ? $.model.navToggled
             : [],
-      }),
+      }).run(LoadProgressCommand.make({ path: stripLocale(pathOf(route)) })),
     ToggledMenu: ($) => $.evolve({ menu: !$.model.menu, eraOpen: false }),
     ToggledNavGroup: ($, { path }) =>
       $.evolve({
@@ -329,7 +329,7 @@ const SiteAppNoDeps = Html.component({
               .class(css({ minWidth: '0' }))
               .children(
                 Resume(h, locale, model.visited, model.missed),
-                HomePage(h, { key: 'home' }),
+                HomePage(h, { key: 'home', props: { visited: model.visited } }),
               )
           : page === null
             ? NotFound(h, inner, locale)

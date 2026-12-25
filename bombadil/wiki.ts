@@ -1,10 +1,10 @@
 // Bombadil specification for the wiki: every page, with extra weight on the Component cards,
 // the Design boards, and the practice boards.
 import { always, eventually, extract, now } from '@antithesishq/bombadil'
-import { actions, registerCustomAction, weighted } from '@antithesishq/bombadil/browser'
+import { actions, weighted } from '@antithesishq/bombadil/browser'
 import { clicks, inputs, navigation, scroll } from '@antithesishq/bombadil/browser/defaults/actions'
 import sitemap from '../apps/wiki/dist/site/sitemap.xml' with { type: 'text' }
-import { boardGestures, keys, revealBoards, viewports } from './shared.ts'
+import { boardGestures, keys, page, revealBoards, viewports, visit } from './shared.ts'
 
 export * from '@antithesishq/bombadil/browser/defaults/properties'
 export { controlsHaveNames, noBrokenText, noHorizontalOverflow } from './shared.ts'
@@ -13,10 +13,6 @@ const PAGES = Array.from(sitemap.matchAll(/<loc>https:\/\/[^/]+(\/[^<]*)<\/loc>/
 const BOARDS = ['/play/place-components', '/play/wire-nodes', '/play/move-and-select']
 const CARDS = PAGES.filter((path) => /^\/components\/[^/]+$/.test(path))
 const DESIGNS = PAGES.filter((path) => path.startsWith('/patterns/'))
-
-const visit = registerCustomAction('visit', async (_document, window, path: string) => {
-  window.location.assign(path)
-})
 
 const visits = (paths: ReadonlyArray<string>) => actions(() => paths.map((path) => visit(path)))
 
@@ -49,8 +45,6 @@ const undrawn = extract((state) =>
     .filter((island) => island.querySelector('canvas') === null)
     .map((island) => island.getAttribute('aria-label') ?? ''),
 )
-
-const page = extract((state) => state.window.location.pathname)
 
 /** Every card and board on a page draws its canvas within a few seconds of the page opening. */
 export const islandsDraw = always(() => {

@@ -55,6 +55,13 @@ const showBoard = registerCustomAction('showBoard', async (document, _window, in
 /** Scrolls a board that is below or above the fold into view, so gestures can reach it. */
 export const revealBoards = actions(() => offscreenBoards.current.map((index) => showBoard(index)))
 
+export const visit = registerCustomAction('visit', async (_document, window, path: string) => {
+  window.location.assign(path)
+})
+
+/** The path of the page the browser shows. */
+export const page = extract((state) => state.window.location.pathname)
+
 // Key codes: Tab, Enter, Escape, Space, arrows, Delete, Backspace, and a few letter shortcuts.
 const KEYS = [9, 13, 27, 32, 37, 38, 39, 40, 46, 8, 65, 67, 68, 70, 82, 86, 90, 191]
 

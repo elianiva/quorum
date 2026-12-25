@@ -4,7 +4,7 @@ import { always, eventually, extract, now } from '@antithesishq/bombadil'
 import { actions, registerCustomAction, weighted } from '@antithesishq/bombadil/browser'
 import { clicks, inputs, navigation, scroll } from '@antithesishq/bombadil/browser/defaults/actions'
 import { MENU_PAGES } from '../apps/web/src/game/menu-pages.ts'
-import { boardGestures, keys, revealBoards, viewports } from './shared.ts'
+import { boardGestures, keys, page, revealBoards, viewports, visit } from './shared.ts'
 
 export * from '@antithesishq/bombadil/browser/defaults/properties'
 export { controlsHaveNames, noBrokenText, noHorizontalOverflow } from './shared.ts'
@@ -12,10 +12,6 @@ export { controlsHaveNames, noBrokenText, noHorizontalOverflow } from './shared.
 // Guided Sandboxes and Challenges are reached through their menus: Bombadil's bundler follows
 // every import of the Simulation's files, even type-only ones, and cannot load the Simulation.
 const ROUTES = ['/', '/company', ...MENU_PAGES.map((page) => `/${page}`), '/sandbox/free']
-
-const visit = registerCustomAction('visit', async (_document, window, path: string) => {
-  window.location.assign(path)
-})
 
 const visits = actions(() => ROUTES.map((path) => visit(path)))
 
@@ -97,8 +93,6 @@ const notices = extract((state) =>
     .map((el) => el.textContent?.trim() ?? ''),
 )
 const notice = notices.map((all) => all.find((text) => text !== '') ?? '')
-
-const page = extract((state) => state.window.location.pathname)
 
 /** No file the fuzzer imports is a save, so every import says why it failed, unless the player
     leaves the page first. */

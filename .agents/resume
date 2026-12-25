@@ -16,8 +16,9 @@ if (major < 24 || (major === 24 && minor < 11)) {
 }
 ' >/dev/null
 
-if [[ "$(pnpm --version 2>/dev/null || true)" != '12.25.1' ]]; then
-  echo 'pnpm 12.25.1 is missing. Run .agents/setup.' >&2
+pnpm_version="$(node -p "require('./package.json').packageManager.split('@')[1]")"
+if [[ "$(pnpm --version 2>/dev/null || true)" != "$pnpm_version" ]]; then
+  echo "pnpm $pnpm_version is missing. Run .agents/setup." >&2
   exit 1
 fi
 

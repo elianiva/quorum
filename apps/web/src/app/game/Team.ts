@@ -75,8 +75,7 @@ import {
 } from '@quorum/simulation/catalog'
 import { MAX_NAME_CHARS, leverRefusal } from '@quorum/simulation/work'
 import { perkLevel } from '@quorum/simulation/founding'
-import { frameworkReady, has, ramOf, runtimeReady, sreStaffed } from '@quorum/simulation/lookups'
-import { openRegions } from '@quorum/simulation/regions'
+import { frameworkReady, has, ramOf, runtimeReady } from '@quorum/simulation/lookups'
 import {
   activeIncident,
   type BlockKind,
@@ -164,16 +163,14 @@ import {
   splitCost,
   splitRefusal,
   capabilityKloc,
-  type SplitRequest,
   taskRefusal,
 } from '@quorum/simulation/work'
-import { Refusal } from '@quorum/simulation/actions'
-import { refusalIn } from '../../i18n/refusal.ts'
+import { refusalIn, serviceNameIn } from '../../i18n/refusal.ts'
 import { money, sharePercent } from '@quorum/ui/game/format'
 import { STACK_LOGOS, type StackLogoId } from '@quorum/ui/game/icons'
 import { serviceTradeoff } from './Tradeoff.ts'
 import { Message } from '../../game/message.ts'
-import { ledgerOf, type Model, type ServiceDraft } from '../../game/model.ts'
+import { ledgerOf, type Model } from '../../game/model.ts'
 import { identityOf } from '../../game/mail.ts'
 import { glowing, shown } from '../../game/reveal.ts'
 import { copy, localized, nodeTitle, type Messages } from '../../i18n/messages.ts'
@@ -575,11 +572,7 @@ export const teamName = (t: Messages, team: Team): string => {
   return numbered ? t.team.teamN(Number(numbered[1])) : team.name
 }
 
-export const serviceName = (t: Messages, service: Service): string => {
-  if (service.id === 'monolith' && service.name === 'Monolith') return t.team.monolith
-  const numbered = /^Service (\d+)$/.exec(service.name)
-  return numbered ? t.team.serviceN(Number(numbered[1])) : service.name
-}
+export const serviceName = (t: Messages, service: Service): string => serviceNameIn(t, service.name)
 
 const workItemName = (t: Messages, item: WorkItem): string => {
   if (item.kind === 'feature') return t.catalog.features[item.ref as FeatureId]?.name ?? item.ref
@@ -616,79 +609,6 @@ const workItemName = (t: Messages, item: WorkItem): string => {
 
 const planned = (game: Game, id: FeatureId): boolean =>
   isBuilt(game, id) || game.backlog.some((item) => item.ref === id)
-
-const featureWhy = (t: Messages, game: Game, id: FeatureId, refusal: Refusal): string => {
-  const reason = t.team.refusal
-  const def = FEATURES[id]
-  const name = t.catalog.features[id].name
-  if (game.sandbox) return reason.sandbox
-  if (def.era > game.stage) return t.research.opensIn(t.catalog.eras[def.era]?.name ?? '')
-  if (def.research && !has(game, def.research))
-    return reason.locked(name, t.catalog.research[def.research].name)
-  const missing = def.requires.filter((needed) => !planned(game, needed))
-  if (missing.length > 0)
-    return reason.needs(
-      name,
-      missing.map((needed) => t.catalog.features[needed].name).join(reason.and),
-    )
-  if (id === 'data-residency' && !openRegions(game).includes('eu'))
-    return reason.needsEuRegion(name)
-  if (id === 'email-digests' && !game.nodes.some((node) => node.type === 'queue'))
-    return reason.needsQueue(name)
-  return refusalIn(t, refusal)
-}
-
-const taskWhy = (t: Messages, game: Game, id: TaskId, refusal: Refusal): string => {
-  const reason = t.team.refusal
-  const research = TASKS[id].research
-  if (game.sandbox) return reason.sandbox
-  if (research && !has(game, research))
-    return reason.locked(t.catalog.tasks[id].name, t.catalog.research[research].name)
-  return id === 'add-index'
-    ? reason.everyQueryIndexed
-    : id === 'refactor'
-      ? reason.noTechDebt
-      : id === 'upgrade-cluster'
-        ? reason.noCluster
-        : id === 'off-loop'
-          ? reason.noEventLoop
-          : id === 'timeouts-retries'
-            ? reason.everyLinkPolicy
-            : id === 'load-test'
-              ? reason.loadTestRunning
-              : refusalIn(t, refusal)
-}
-
-const runbookWhy = (t: Messages, game: Game, kind: IncidentId, refusal: Refusal): string => {
-  const reason = t.team.refusal
-  if (game.sandbox) return reason.sandbox
-  if (!has(game, 'runbooks'))
-    return reason.locked(reason.aRunbook, t.catalog.research.runbooks.name)
-  if (!sreStaffed(game)) return reason.needsSre
-  if (
-    game.backlog.some(
-      (item) => item.kind === 'task' && item.ref === 'runbook' && item.target === kind,
-    )
-  )
-    return reason.runbookOnBacklog(t.catalog.incidents[kind].name)
-  return refusalIn(t, refusal)
-}
-
-const splitWhy = (t: Messages, game: Game, draft: ServiceDraft, refusal: Refusal): string => {
-  const reason = t.team.refusal
-  if (game.sandbox) return reason.sandbox
-  if (!has(game, 'service-carve-out'))
-    return reason.locked(reason.aServiceSplit, t.catalog.research['service-carve-out'].name)
-  if (draft.kinds.length === 0) return reason.chooseFeature
-  if (draft.target === '') return reason.chooseTarget
-  const target = game.services.find((service) => service.id === draft.target)
-  if (target && serversOfService(game, target).length === 0)
-    return reason.noServerRuns(serviceName(t, target))
-  return refusalIn(t, refusal)
-}
-
-const splitRequestOf = (draft: ServiceDraft): SplitRequest | null =>
-  draft.kinds.length === 0 ? null : { kinds: draft.kinds, service: draft.target }
 
 /* The runtime a Service in this language starts on: the first one the Company can run. */
 const runtimeFor = (game: Game, language: LanguageId): RuntimeId | undefined =>
@@ -2864,13 +2784,8 @@ const carveOut = (model: Model, h: H<Message>): Content => {
   const candidates = REQUEST_KINDS.filter((kind) => (mixOf(game)[kind] ?? 0) > 0).toSorted(
     (left, right) => order(left) - order(right),
   )
-  const request = splitRequestOf(draft)
-  const refusal =
-    request === null
-      ? Refusal.NotAllowed({ reason: t.team.refusal.chooseFeature })
-      : draft.target === ''
-        ? Refusal.NotAllowed({ reason: t.team.refusal.chooseTarget })
-        : splitRefusal(game, request)
+  const request = { kinds: draft.kinds, service: draft.target }
+  const refusal = splitRefusal(game, request)
   const targets = carveTargets(t, game)
   const sources = [...new Set(draft.kinds.map((kind) => serviceOfKind(game, kind)))]
   const from = sources[0] ?? serviceOf(game)
@@ -3003,15 +2918,12 @@ const carveOut = (model: Model, h: H<Message>): Content => {
               variant: refusal === null ? 'default' : 'outline',
               size: 'sm',
               attributes: {
-                title:
-                  refusal === null
-                    ? t.team.moveFeaturesToCodebase
-                    : splitWhy(t, game, draft, refusal),
+                title: refusal === null ? t.team.moveFeaturesToCodebase : refusalIn(t, refusal),
               },
             },
             [
               icon(h, Scissors, css({ width: '3.5', height: '3.5' })),
-              request === null
+              draft.kinds.length === 0
                 ? t.team.carveOut
                 : t.team.splitFor(t.units.devHours(splitCost(game, request))),
             ],
@@ -3026,7 +2938,7 @@ const carveOut = (model: Model, h: H<Message>): Content => {
         ? undefined
         : h.span
             .class(css({ fontSize: 'type.11', color: 'mutedForeground' }))
-            .children(splitWhy(t, game, draft, refusal)),
+            .children(refusalIn(t, refusal)),
     )
 }
 
@@ -5821,7 +5733,7 @@ const featureShelf = (model: Model, plan: Plan, h: H<Message>): ReadonlyArray<Ch
           .join(t.team.refusal.and),
       )
     const refusal = featureRefusal(game, id)
-    return refusal ? featureWhy(t, game, id, refusal) : null
+    return refusal ? refusalIn(t, refusal) : null
   }
   const groups: ReadonlyArray<readonly [Wait, string]> = [
     ['feature', t.team.waitingOnFeature],
@@ -5979,7 +5891,7 @@ const engineeringShelf = (
           `idle-${id}`,
           Minus,
           t.catalog.tasks[id].name,
-          refusal ? taskWhy(t, game, id, refusal) : null,
+          refusal ? refusalIn(t, refusal) : null,
           h,
         )
       }),
@@ -6031,7 +5943,7 @@ const runbookPicker = (game: Game, h: H<Message>): Content => {
           .attr(
             'title',
             refusal
-              ? runbookWhy(t, game, kind, refusal)
+              ? refusalIn(t, refusal)
               : t.team.writeRunbookFor(t.catalog.incidents[kind].name),
           )
           .class(

@@ -35,9 +35,30 @@ const names = (() => {
   return index
 })()
 
+type Table = Readonly<Record<string, string>>
+type Template = Readonly<{ id: string; keys: ReadonlyArray<string>; pattern: RegExp }>
+
 const reasonIds = new Map(
   Object.entries(copyIn('en').toasts.reasons).map(([id, text]) => [text, id] as const),
 )
+
+const fixedLength = (text: string): number => text.replace(/\{\w+\}/g, '').length
+
+/** The English texts with a slot such as `{a}`. The one with the most fixed text matches first. */
+const templatesOf = (table: Table): ReadonlyArray<Template> =>
+  Object.entries(table)
+    .filter(([, text]) => /\{\w+\}/.test(text))
+    .sort(([, one], [, other]) => fixedLength(other) - fixedLength(one))
+    .map(([id, text]) => ({
+      id,
+      keys: [...text.matchAll(/\{(\w+)\}/g)].map((slot) => slot[1]!),
+      pattern: new RegExp(
+        `^${text.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\w+\}/g, '(.+)')}$`,
+      ),
+    }))
+
+const reasonTemplates = templatesOf(copyIn('en').toasts.reasons)
+const whatTemplates = templatesOf(copyIn('en').toasts.whats)
 
 const kindIds = new Map(
   Object.entries(copyIn('en').catalog.kinds).map(
@@ -60,6 +81,53 @@ export const kindIn = (t: Messages, text: string): string => {
 
 export const nameIn = (t: Messages, text: string): string => names.get(text)?.(t) ?? text
 
+/** What fills a slot: a name, a refusal inside the refusal, or a list of either. */
+const fillIn = (t: Messages, text: string): string => {
+  const whole = text.endsWith('.') ? reasonIn(t, text) : nameIn(t, text)
+  if (whole !== text) return whole
+  return text
+    .split(/(, | and | or )/)
+    .map((part) =>
+      part === ' and '
+        ? t.team.refusal.and
+        : part === ' or '
+          ? t.team.refusal.or
+          : nameIn(t, reasonIn(t, part)),
+    )
+    .join('')
+}
+
+/** Fills the first template that matches. `{own}` holds the name of a Service. */
+const templateIn = (
+  t: Messages,
+  templates: ReadonlyArray<Template>,
+  table: Table,
+  text: string,
+): string => {
+  for (const { id, keys, pattern } of templates) {
+    const found = pattern.exec(text)
+    if (found)
+      return table[id]!.replace(/\{(\w+)\}/g, (_, key: string) => {
+        const fill = found[keys.indexOf(key) + 1]!
+        return key === 'own' ? serviceNameIn(t, fill) : fillIn(t, fill)
+      })
+  }
+  return text
+}
+
+/** The thing a refusal names, such as `A runbook` or `Large CPU`. */
+const whatIn = (t: Messages, text: string): string => {
+  const name = nameIn(t, text)
+  return name === text ? templateIn(t, whatTemplates, t.toasts.whats, text) : name
+}
+
+/** The name of a Service. One the player typed stays as typed. */
+export const serviceNameIn = (t: Messages, text: string): string => {
+  if (text === 'Monolith') return t.team.monolith
+  const numbered = /^Service (\d+)$/.exec(text)
+  return numbered ? t.team.serviceN(Number(numbered[1])) : text
+}
+
 const patterns: ReadonlyArray<
   readonly [RegExp, (t: Messages, found: ReadonlyArray<string>) => string]
 > = [
@@ -75,7 +143,7 @@ const patterns: ReadonlyArray<
   [/^(.+) is at its top level\.$/, (t, [a]) => t.toasts.reason.topLevel(nameIn(t, a!))],
   [/^(.+) is already on the Board\.$/, (t, [a]) => t.toasts.reason.onTheBoard(nameIn(t, a!))],
   [/^A Service is already called (.+)\.$/, (t, [a]) => t.team.refusal.serviceExists(a!)],
-  [/^No App Server runs (.+)\.$/, (t, [a]) => t.team.refusal.noServerRuns(a!)],
+  [/^No App Server runs (.+)\.$/, (t, [a]) => t.team.refusal.noServerRuns(serviceNameIn(t, a!))],
   [/^(.+) is not live\.$/, (t, [a]) => t.team.refusal.notLive(nameIn(t, a!))],
   [/^(.+) is not Postgres\.$/, (t, [a]) => t.toasts.reason.notPostgres(nameIn(t, a!))],
   [
@@ -162,20 +230,20 @@ const patterns: ReadonlyArray<
 
 export const reasonIn = (t: Messages, text: string): string => {
   const id = reasonIds.get(text)
-  if (id !== undefined) return (t.toasts.reasons as Readonly<Record<string, string>>)[id] ?? text
+  if (id !== undefined) return (t.toasts.reasons as Table)[id] ?? text
   for (const [pattern, write] of patterns) {
     const found = pattern.exec(text)
     if (found) return write(t, found.slice(1))
   }
-  return text
+  return templateIn(t, reasonTemplates, t.toasts.reasons, text)
 }
 
 export const refusalIn = (t: Messages, refusal: Refusal): string =>
   Refusal.$match(refusal, {
-    Locked: ({ what, research }) => t.team.refusal.locked(nameIn(t, what), nameIn(t, research)),
-    TooEarly: ({ what, era }) => t.team.refusal.tooEarly(nameIn(t, what), nameIn(t, era)),
+    Locked: ({ what, research }) => t.team.refusal.locked(whatIn(t, what), nameIn(t, research)),
+    TooEarly: ({ what, era }) => t.team.refusal.tooEarly(whatIn(t, what), nameIn(t, era)),
     Unaffordable: ({ what, price }) =>
-      t.toasts.costs(nameIn(t, what), `$${Math.round(price).toLocaleString('en-US')}`),
+      t.toasts.costs(whatIn(t, what), `$${Math.round(price).toLocaleString('en-US')}`),
     NotAllowed: ({ reason }) => reasonIn(t, reason),
     Missing: () => t.toasts.missing,
   })

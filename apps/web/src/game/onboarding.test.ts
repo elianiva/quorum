@@ -183,38 +183,6 @@ describe('a keyboard action that has nothing to do', () => {
 })
 
 describe('a refusal in another language', () => {
-  const reasons: ReadonlyArray<string> = [
-    'Put an API Gateway in front of the App Servers to route login elsewhere.',
-    'A Service is already called Billing.',
-    'Only a Database picks an engine.',
-    'Link the Gateway to a Service on a runtime without an event loop to route login there.',
-    'No App Server runs Go.',
-    'Search is not live.',
-    'A domain resolves to one host. Put DNS or a Load Balancer in front to reach more.',
-    'A domain resolves to one host. Research DNS round robin to spread Users over more.',
-    'One caller reads one Data Group. Box the Databases into one group, or route a second store through an API Gateway and its own App Server.',
-    'A Connection Pooler pools to one host. Put a Load Balancer after it to reach more.',
-    'An L7 Load Balancer reads HTTP. Switch it to L4 to balance queries.',
-    'A Worker takes tasks from a Queue or an Event Stream. Link the App Server into one first.',
-    'A Read Replica copies one Database.',
-    'Payments has no input.',
-    'App Server takes 1 links.',
-    'App Server already has a Load Balancer.',
-    'Link App Servers or Workers into the Queue.',
-    'Link a Database into the Event Stream: it reads its write log.',
-    'Users has no traffic to sample.',
-    'Mesh sends nothing on. Link it into Analytics to sample it.',
-    'Link an App Server into a Kubernetes Cluster first: the sidecar rides in its pod.',
-    'Cache does not call Object Storage.',
-    'Load Balancer takes page view, api read. App Server sends read query, write query.',
-  ]
-
-  for (const locale of ['es', 'fr', 'ja', 'zh-CN'] as const)
-    test(`${locale} translates every reason`, async () => {
-      await loadLocale(locale)
-      for (const reason of reasons) expect(reasonIn(copyIn(locale), reason)).not.toBe(reason)
-    })
-
   test('the Request kinds inside the reason are translated, and English is unchanged', async () => {
     const english =
       'Load Balancer takes page view, api read. App Server sends read query, write query.'

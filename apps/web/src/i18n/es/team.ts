@@ -243,30 +243,10 @@ export const team: Messages['team'] = {
     locked: (what: string | number, research: string | number) =>
       `${what} necesita la Investigación de ${research}.`,
     tooEarly: (what: string | number, era: string | number) => `${what} se abre en ${era}.`,
-    sandbox: 'Un Sandbox no tiene Equipo.',
     and: ' y ',
-    needs: (name: string | number, needed: string | number) => `${name} necesita ${needed}.`,
-    needsEuRegion: (name: string | number) => `${name} necesita una región UE abierta.`,
-    needsQueue: (name: string | number) => `${name} necesita una Cola por la que enviar.`,
-    everyQueryIndexed: 'Todas las consultas tienen índice.',
-    noTechDebt: 'No hay deuda técnica.',
-    noCluster: 'No hay ningún Clúster de Kubernetes que actualizar.',
-    noEventLoop:
-      'Ningún Servidor de aplicaciones ejecuta Node.js o Python sobre un bucle de eventos.',
-    everyLinkPolicy: 'Todos los Enlaces que salen de un servidor ya tienen una política.',
-    loadTestRunning: 'Ya hay una prueba de carga en curso.',
-    needsSre: 'Un runbook necesita un equipo SRE con un ingeniero asignado.',
-    runbookOnBacklog: (incident: string | number) =>
-      `El runbook de ${incident} está en el backlog.`,
-    aRunbook: 'Un runbook',
-    aServiceSplit: 'Una división de servicio',
-    chooseFeature: 'Elige una capacidad para mover.',
+    or: ' o ',
     noServerRuns: (name: string | number) => `Ningún App Server ejecuta ${name}.`,
-    chooseTarget: 'Elige un Servicio de destino.',
-    teamGone: 'Ese equipo ya no existe.',
     serviceExists: (name: string | number) => `Ya hay un Servicio llamado ${name}.`,
     notLive: (name: string | number) => `${name} aún no está en producción.`,
-    alreadyOn: (feature: string | number, service: string | number) =>
-      `${feature} ya está en ${service}.`,
   },
 }

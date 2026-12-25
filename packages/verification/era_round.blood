@@ -90,10 +90,6 @@ impl models.StepRules<State, Act> for Rules {
     }
 }
 
-priv fn round_name(r: Round) -> str {
-    match r { .Waiting => "Waiting", .Offered => "Offered", .Raised => "Raised", .Declined => "Declined" }
-}
-
 /// The player's `raise` and `decline` are logged as `answer(Raised)` and `answer(Declined)`, and
 /// each Step of the game is a line without an action (its step is `offer`, or none). Users grow and
 /// leave inside a Step and between moves; that is not logged. `stage` and `round` are observed.
@@ -103,14 +99,14 @@ impl models.Traced<State, Act> for Rules {
             .Grow => .{ name: "grow", hidden: true }
             .Leave => .{ name: "leave", hidden: true }
             .Offer => .{ name: "offer" }
-            .Answer { r } => .{ name: "answer", args: [models.json_str(round_name(r))] }
+            .Answer { r } => .{ name: "answer", args: [models.json_variant("$r")] }
         }
     }
 
     fn observe(_m: Self, s: State) -> std.json.Value {
         let out = std.json.object()
         out.push("stage", models.json_int(s.stage))
-        out.push("round", models.json_str(round_name(s.round)))
+        out.push("round", models.json_variant("${s.round}"))
         out.push("users", models.json_int(s.users))
         out.finish()
     }

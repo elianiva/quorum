@@ -361,18 +361,12 @@ impl models.StepRules<Board, BoardAct> for Rules {
     }
 }
 
-priv fn engine_name(e: Engine) -> str { if e == .Redis { "Redis" } else { "Memcached" } }
-
-priv fn strategy_name(s: Strategy) -> str {
-    match s { .Aside => "Aside", .ReadThrough => "ReadThrough", .WriteThrough => "WriteThrough", .WriteBehind => "WriteBehind" }
-}
-
 /// Every step is logged; a move that changes nothing the model sees is not a step.
 impl models.Traced<Board, BoardAct> for Rules {
     fn label(_m: Self, a: BoardAct) -> models.Label {
         match a {
-            .SetEngine { e } => .{ name: "set_engine", args: [models.json_str(engine_name(e))] }
-            .SetStrategy { s } => .{ name: "set_strategy", args: [models.json_str(strategy_name(s))] }
+            .SetEngine { e } => .{ name: "set_engine", args: [models.json_variant("$e")] }
+            .SetStrategy { s } => .{ name: "set_strategy", args: [models.json_variant("$s")] }
             .SetTtl { t } => .{ name: "set_ttl", args: [models.json_int(t)] }
             .SetCoalesce { on } => .{ name: "set_coalesce", args: [models.json_bool(on)] }
             .SetSwr { on } => .{ name: "set_swr", args: [models.json_bool(on)] }
@@ -387,14 +381,14 @@ impl models.Traced<Board, BoardAct> for Rules {
 
     fn observe(_m: Self, b: Board) -> std.json.Value {
         let out = std.json.object()
-        out.push("engine", models.json_str(engine_name(b.engine)))
-        out.push("strategy", models.json_str(strategy_name(b.strategy)))
+        out.push("engine", models.json_variant("${b.engine}"))
+        out.push("strategy", models.json_variant("${b.strategy}"))
         out.push("ttl", models.json_int(b.ttl))
         out.push("coalesce", models.json_bool(b.coalesce))
         out.push("swr", models.json_bool(b.swr))
         out.push("early", models.json_bool(b.early))
         out.push("warming", models.json_bool(b.warming))
-        out.push("life", models.json_str(match b.life { .Up => "Up", .Restarting => "Restarting", .Stopped => "Stopped" }))
+        out.push("life", models.json_variant("${b.life}"))
         out.push("warm", models.json_int(b.warm))
         out.finish()
     }

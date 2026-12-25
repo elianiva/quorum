@@ -186,22 +186,6 @@ impl models.StepRules<State, Act> for Rules {
     }
 }
 
-priv fn kind_name(k: Kind) -> str {
-    match k {
-        .Fund => "Fund"
-        .Exit => "Exit"
-    }
-}
-
-priv fn close_name(c: Close) -> str {
-    match c {
-        .Pass => "Pass"
-        .Exit => "Exit"
-        .Failed => "Failed"
-        .Lapse => "Lapse"
-    }
-}
-
 /// apps/backend/src/contexts/room/room-vote.test.ts logs each accepted call; `open` without its kind.
 impl models.Traced<State, Act> for Rules {
     fn label(_m: Self, a: Act) -> models.Label {
@@ -213,23 +197,23 @@ impl models.Traced<State, Act> for Rules {
             .Exit => .{ name: "exit" }
             .FailedAnswer => .{ name: "failed_answer" }
             .Lapse => .{ name: "lapse" }
-            .Open(k) => .{ name: "open", args: [.Str { value: kind_name(k) }] }
+            .Open(k) => .{ name: "open", args: [models.json_variant("$k")] }
         }
     }
 
     fn observe(_m: Self, s: State) -> std.json.Value {
         let out = std.json.object()
-        out.push("phase", .Str { value: if s.phase == .Idle { "Idle" } else { "Live" } })
+        out.push("phase", models.json_variant("${s.phase}"))
         out.push("seats", models.json_int(s.seats))
-        out.push("vote", .Str { value: if s.vote == .Idle { "Idle" } else { "Open" } })
+        out.push("vote", models.json_variant("${s.vote}"))
         out.push("kind", match s.kind {
-            .Some(k) => .Str { value: kind_name(k) }
+            .Some(k) => models.json_variant("$k")
             .None => .Null
         })
         out.push("opens", models.json_int(s.opens))
         out.push("ballots", models.json_int(s.ballots))
         out.push("last_close", match s.last_close {
-            .Some(c) => .Str { value: close_name(c) }
+            .Some(c) => models.json_variant("$c")
             .None => .Null
         })
         out.finish()

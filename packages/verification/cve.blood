@@ -217,16 +217,6 @@ priv fn atom(c: u8) -> str {
     }
 }
 
-priv fn source_name(source: Source) -> str {
-    match source {
-        .Director => "Director"
-        .Deploy => "Deploy"
-        .Certificate => "Certificate"
-        .Cascade => "Cascade"
-        .Player => "Player"
-    }
-}
-
 /// Disclosures, breaches, starts and resolutions come from the Step's events; a Team's build and a
 /// defuse leave none, so they are hidden.
 impl models.Traced<State, Act> for Rules {
@@ -238,7 +228,7 @@ impl models.Traced<State, Act> for Rules {
             .InstallBackdoor => .{ name: "install_backdoor" }
             .Defuse => .{ name: "defuse", hidden: true }
             .BackdoorBreach => .{ name: "backdoor_breach" }
-            .Start { source } => .{ name: "start", args: [models.json_str(source_name(source))] }
+            .Start { source } => .{ name: "start", args: [models.json_variant("$source")] }
             .Resolve => .{ name: "resolve" }
             .Stutter => .{ name: "stutter", hidden: true }
         }

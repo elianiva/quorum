@@ -139,12 +139,7 @@ impl models.Traced<State, Act> for Rules {
 
     fn observe(_m: Self, s: State) -> std.json.Value {
         let out = std.json.object()
-        let phase = match s.phase {
-            .NotStarted => "NotStarted",
-            .AwaitingGuidance => "AwaitingGuidance",
-            .Running => "Running",
-        }
-        out.push("phase", models.json_str(phase))
+        out.push("phase", models.json_variant("${s.phase}"))
         out.push("index", models.json_u64(s.index.to_u64()))
         out.push("opened", models.json_bool(s.opened))
         out.finish()

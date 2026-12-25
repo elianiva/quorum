@@ -162,9 +162,7 @@ pub fn bridge_counts(m: Rules, s: State) -> bool {
 
 impl models.Inductive<State> for Rules {
     fn inductive(m: Self, s: State) -> bool {
-        let broken: Vec<verify.FailureId> = []
-        verify.Model.check(m, s, mut broken)
-        broken.len() == 0 && bridge_counts(m, s)
+        models.keeps_invariants<Rules, State, Act>(m, s) && bridge_counts(m, s)
     }
 }
 

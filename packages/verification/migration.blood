@@ -292,9 +292,7 @@ pub fn consistent(m: Rules, s: State) -> bool {
 
 impl models.Inductive<State> for Rules {
     fn inductive(m: Self, s: State) -> bool {
-        let broken: Vec<verify.FailureId> = []
-        verify.Model.check(m, s, mut broken)
-        broken.len() == 0 && consistent(m, s)
+        models.keeps_invariants<Rules, State, Act>(m, s) && consistent(m, s)
     }
 }
 

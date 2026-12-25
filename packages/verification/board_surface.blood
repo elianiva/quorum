@@ -110,21 +110,6 @@ impl verify.Model<State, Act> for Rules {
     }
 }
 
-priv fn surface_name(s: Surface) -> str {
-    match s {
-        .Starting => "Starting"
-        .Ready => "Ready"
-        .Unavailable => "Unavailable"
-    }
-}
-
-priv fn clock_name(c: Clock) -> str {
-    match c {
-        .Running => "Running"
-        .Paused => "Paused"
-    }
-}
-
 /// apps/web/src/game/board-surface.test.ts logs every move but `quiet`, which it never makes.
 impl models.Traced<State, Act> for Rules {
     fn label(_m: Self, a: Act) -> models.Label {
@@ -142,8 +127,8 @@ impl models.Traced<State, Act> for Rules {
     fn observe(_m: Self, s: State) -> std.json.Value {
         let out = std.json.object()
         out.push("on_board", models.json_bool(s.on_board))
-        out.push("surface", .Str { value: surface_name(s.surface) })
-        out.push("clock", .Str { value: clock_name(s.clock) })
+        out.push("surface", models.json_variant("${s.surface}"))
+        out.push("clock", models.json_variant("${s.clock}"))
         out.push("ticks", models.json_int(s.ticks))
         out.push("tick_ok", models.json_bool(s.tick_ok))
         out.finish()

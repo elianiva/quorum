@@ -479,28 +479,6 @@ priv fn pair(move key: std.json.Value, value: u8) -> std.json.Value {
     .List { items: move items }
 }
 
-priv fn phase_name(p: Phase) -> str {
-    match p {
-        .Off => "Off"
-        .Waiting => "Waiting"
-        .Creating => "Creating"
-        .Ready => "Ready"
-        .Uploading => "Uploading"
-        .Failed => "Failed"
-    }
-}
-
-priv fn pc_name(p: Pc) -> str {
-    match p {
-        .Idle => "Idle"
-        .Ensuring => "Ensuring"
-        .Inflight => "Inflight"
-        .Landed => "Landed"
-        .Parsing => "Parsing"
-        .Deleting => "Deleting"
-    }
-}
-
 /// apps/web/src/game/agent-sync.test.ts logs every step with its arguments, and what the test
 /// can see of the machine, the Model and the server after it.
 impl models.Traced<State, Act> for Rules {
@@ -541,7 +519,7 @@ impl models.Traced<State, Act> for Rules {
             if s.dels & room_bit(r) != 0 { dels.push(models.json_int(r)) }
         }
         let out = std.json.object()
-        out.push("phase", .Str { value: phase_name(s.phase) })
+        out.push("phase", models.json_variant("${s.phase}"))
         out.push("pco", company_json(s.pco))
         out.push("proom", models.json_int(s.proom))
         out.push("prev", models.json_int(s.prev))
@@ -554,7 +532,7 @@ impl models.Traced<State, Act> for Rules {
         out.push("rooms", .List { items: move rooms })
         out.push("next_room", models.json_int(s.next_room))
         out.push("thens", .List { items: move thens })
-        out.push("send_pc", .Str { value: pc_name(s.send_pc) })
+        out.push("send_pc", models.json_variant("${s.send_pc}"))
         out.push("send_co", company_json(s.send_co))
         out.push("send_rid", models.json_int(s.send_rid))
         out.push("put_room", models.json_int(s.put_room))

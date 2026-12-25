@@ -239,15 +239,6 @@ impl models.StepRules<State, Act> for Rules {
     }
 }
 
-priv fn phase_name(p: Phase) -> str {
-    match p {
-        .Live => "Live"
-        .Abandoned => "Abandoned"
-        .Idle => "Idle"
-        .Ended => "Ended"
-    }
-}
-
 /// apps/backend/src/contexts/room/room-lifecycle.test.ts logs every move the code takes, and the
 /// whole state but `since` on a Live or Ended Room.
 impl models.Traced<State, Act> for Rules {
@@ -271,7 +262,7 @@ impl models.Traced<State, Act> for Rules {
 
     fn observe(_m: Self, s: State) -> std.json.Value {
         let out = std.json.object()
-        out.push("phase", .Str { value: phase_name(s.phase) })
+        out.push("phase", models.json_variant("${s.phase}"))
         out.push("seats", models.json_int(s.seats))
         out.push("sockets", models.json_int(s.sockets))
         out.push("since", models.json_int(s.since))

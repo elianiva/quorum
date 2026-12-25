@@ -186,9 +186,7 @@ pub fn bounds(m: Rules) -> bool {
 impl models.Inductive<State> for Rules {
     /// `held` within its range `0..=hold + max_steps`, and the two invariants.
     fn inductive(m: Self, s: State) -> bool {
-        let broken: Vec<verify.FailureId> = []
-        verify.Model.check(m, s, mut broken)
-        s.held <= m.hold + m.max_steps && broken.len() == 0
+        s.held <= m.hold + m.max_steps && models.keeps_invariants<Rules, State, Act>(m, s)
     }
 }
 

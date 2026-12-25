@@ -276,14 +276,6 @@ impl verify.Temporal<State, Act, Pred, Law> for Rules {
 
 priv fn node_name(n: u8) -> str { "n${n + 1}" }
 
-priv fn phase_name(p: Phase) -> str {
-    match p { .Idle => "Idle", .Building => "Building", .Copying => "Copying" }
-}
-
-priv fn service_name(s: Service) -> str {
-    match s { .InService => "InService", .Draining => "Draining", .Shut => "Shut" }
-}
-
 /// The player's `queue_reshard`, `queue_engine`, `cancel_reshard`, `cancel_engine`, `sell` and
 /// `drain` are logged, and each Step of the game is a line without an action. The team builds the
 /// move items and the copies finish inside a Step, and a drain ends there, so those are not logged;
@@ -310,13 +302,13 @@ impl models.Traced<State, Act> for Rules {
 
     fn observe(m: Self, s: State) -> std.json.Value {
         let out = std.json.object()
-        out.push("rphase", models.json_str(phase_name(s.rphase)))
-        out.push("ephase", models.json_str(phase_name(s.ephase)))
+        out.push("rphase", models.json_variant("${s.rphase}"))
+        out.push("ephase", models.json_variant("${s.ephase}"))
         out.push("ritems", models.json_int(s.ritems))
         out.push("eitems", models.json_int(s.eitems))
         for n in 0..m.nodes {
             out.push("present[${node_name(n)}]", models.json_bool(present(s, n)))
-            out.push("service[${node_name(n)}]", models.json_str(service_name(service(s, n))))
+            out.push("service[${node_name(n)}]", models.json_variant("${service(s, n)}"))
         }
         out.finish()
     }

@@ -1,4 +1,4 @@
-// The clock and its overlays (clock-machine.ts, model.ts `halted`).
+// The clock and its overlays (clock-machine.ts, model.ts `clockPaused`).
 namespace models.clock_overlay
 
 /// The rules of the code. A bug model turns one off.
@@ -174,42 +174,15 @@ impl verify.Model<State, Act> for Rules {
     }
 }
 
-priv fn cause_name(c: Cause) -> str {
-    match c {
-        .Palette => "Palette"
-        .Menu => "Menu"
-        .Boot => "Boot"
-    }
-}
-
-priv fn clock_name(c: Clock) -> str {
-    match c {
-        .Running => "Running"
-        .Player => "Player"
-        .Blur => "Blur"
-        .Incident => "Incident"
-        .Overlay => "Overlay"
-    }
-}
-
-priv fn before_name(b: Before) -> str {
-    match b {
-        .Running => "Running"
-        .Player => "Player"
-        .Blur => "Blur"
-        .Incident => "Incident"
-    }
-}
-
 /// apps/web/src/game/clock-overlay.test.ts logs the clock, the open overlays and, behind an
 /// overlay, what the clock was before it.
 impl models.Traced<State, Act> for Rules {
     fn label(_m: Self, a: Act) -> models.Label {
         match a {
-            .OpenNew(c) => .{ name: "open_new", args: [.Str { value: cause_name(c) }] }
-            .OpenBypass(c) => .{ name: "open_bypass", args: [.Str { value: cause_name(c) }] }
-            .CloseNew(c) => .{ name: "close_new", args: [.Str { value: cause_name(c) }] }
-            .CloseBypass(c) => .{ name: "close_bypass", args: [.Str { value: cause_name(c) }] }
+            .OpenNew(c) => .{ name: "open_new", args: [models.json_variant("$c")] }
+            .OpenBypass(c) => .{ name: "open_bypass", args: [models.json_variant("$c")] }
+            .CloseNew(c) => .{ name: "close_new", args: [models.json_variant("$c")] }
+            .CloseBypass(c) => .{ name: "close_bypass", args: [models.json_variant("$c")] }
             .Pause => .{ name: "pause" }
             .Blur => .{ name: "blur" }
             .Focus => .{ name: "focus" }
@@ -223,12 +196,12 @@ impl models.Traced<State, Act> for Rules {
         // A recorded run writes a set as an array in the order of its values.
         let overlays: buf<std.json.Value> = std.buf.new<std.json.Value>()
         for c in CAUSES {
-            if s.overlays & bit(c) != 0 { overlays.push(.Str { value: cause_name(c) }) }
+            if s.overlays & bit(c) != 0 { overlays.push(models.json_variant("$c")) }
         }
         let out = std.json.object()
-        out.push("clock", .Str { value: clock_name(s.clock) })
+        out.push("clock", models.json_variant("${s.clock}"))
         out.push("overlays", .List { items: move overlays })
-        out.push("before", .Str { value: before_name(s.before) })
+        out.push("before", models.json_variant("${s.before}"))
         out.push("ticks", models.json_int(s.ticks))
         out.push("tick_ok", models.json_bool(s.tick_ok))
         out.finish()

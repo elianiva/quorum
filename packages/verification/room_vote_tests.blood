@@ -6,13 +6,6 @@ priv fn explored(m: Rules) -> verify.Explored<State, Act, verify.Exact<Rules, St
 
 priv fn verdict(m: Rules) -> str { models.verdict_name(explored(m).verdict) }
 
-/// The step rule the walk of `m` breaks, after it keeps every invariant.
-priv fn step_verdict(m: Rules) -> str {
-    let found = explored(m)
-    if !(found.verdict is .Proved { .. }) { return models.verdict_name(found.verdict) }
-    models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(m, found.space) ?? "proved"
-}
-
 // The guards on `opens` and `ballots` keep every state inside the bound of the finite check.
 test "room_vote: the code keeps every rule" {
     let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "room_vote" })
@@ -22,7 +15,7 @@ test "room_vote: the code keeps every rule" {
 
 // `startVote` without its guard: a second Opened reaches the machine while a vote is open.
 test "room_vote: a second open reaches the machine while a vote is open" {
-    assert step_verdict(Rules { refuses_second_open: false }) == "second_open_refused"
+    assert models.step_verdict<Rules, State, Act>(Rules { refuses_second_open: false }) == "second_open_refused"
 }
 
 // `leave` without closing the vote: an Idle Room keeps an Open vote.

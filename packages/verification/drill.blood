@@ -135,8 +135,7 @@ impl models.Traced<State, Act> for Rules {
 
     fn observe(_m: Self, s: State) -> std.json.Value {
         let out = std.json.object()
-        let phase = match s.phase { .Idle => "Idle", .Running => "Running", .Recovered => "Recovered", .Failed => "Failed" }
-        out.push("phase", models.json_str(phase))
+        out.push("phase", models.json_variant("${s.phase}"))
         out.push("elapsed", models.json_int(s.elapsed))
         let reason = match s.reason {
             .None => models.json_null()

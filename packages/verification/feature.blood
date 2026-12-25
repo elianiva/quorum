@@ -258,14 +258,6 @@ impl verify.Temporal<State, Act, Pred, Law> for Rules {
 /// The Features of the played model, the first two of FEATURE_IDS, as the test names them.
 priv fn atom(f: u8) -> str { if f == 0 { "f_landing_page" } else { "f_signup_flow" } }
 
-priv fn phase_name(p: Phase) -> str {
-    match p { .Absent => "Absent", .Awaiting => "Awaiting", .Live => "Live" }
-}
-
-priv fn incident_name(i: Incident) -> str {
-    match i { .Quiet => "Quiet", .Bad => "Bad", .RollingBack => "RollingBack", .Other => "Other" }
-}
-
 /// One `[atom, value]` pair per Feature, as a recorded run writes a map.
 priv fn per_feature(m: Rules, value: (u8) -> std.json.Value) -> std.json.Value {
     let pairs: buf<std.json.Value> = std.buf.new()
@@ -302,7 +294,7 @@ impl models.Traced<State, Act> for Rules {
             if s.last & bit(f) != 0 { last.push(models.json_str(atom(f))) }
         }
         let out = std.json.object()
-        out.push("phase", per_feature(m) { f => models.json_str(phase_name(s.phase[f.to_u64()])) })
+        out.push("phase", per_feature(m) { f => models.json_variant("${s.phase[f.to_u64()]}") })
         out.push("target", per_feature(m) { f => models.json_int(s.target[f.to_u64()]) })
         out.push("rollout", per_feature(m) { f =>
             let at = s.rollout[f.to_u64()]
@@ -310,7 +302,7 @@ impl models.Traced<State, Act> for Rules {
         })
         out.push("adopted", per_feature(m) { f => models.json_bool(s.adopted[f.to_u64()]) })
         out.push("last", .List { items: last })
-        out.push("incident", models.json_str(incident_name(s.incident)))
+        out.push("incident", models.json_variant("${s.incident}"))
         out.finish()
     }
 }

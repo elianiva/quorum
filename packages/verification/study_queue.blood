@@ -248,17 +248,9 @@ impl models.StepRules<State, Act> for Rules {
     }
 }
 
-priv fn id_name(id: Id) -> str {
-    match id {
-        .A => "A"
-        .B => "B"
-        .C => "C"
-    }
-}
-
 priv fn id_json(id: Option<Id>) -> std.json.Value {
     match id {
-        .Some(x) => .Str { value: id_name(x) }
+        .Some(x) => models.json_variant("$x")
         .None => .Null
     }
 }
@@ -268,11 +260,11 @@ priv fn id_json(id: Option<Id>) -> std.json.Value {
 impl models.Traced<State, Act> for Rules {
     fn label(_m: Self, a: Act) -> models.Label {
         match a {
-            .Add { id, first } => .{ name: "add", args: [.Str { value: id_name(id) }, models.json_bool(first)] }
-            .Cancel(id) => .{ name: "cancel", args: [.Str { value: id_name(id) }] }
-            .Drop(id) => .{ name: "drop", args: [.Str { value: id_name(id) }] }
-            .MoveUp(id) => .{ name: "move_up", args: [.Str { value: id_name(id) }] }
-            .MoveDown(id) => .{ name: "move_down", args: [.Str { value: id_name(id) }] }
+            .Add { id, first } => .{ name: "add", args: [models.json_variant("$id"), models.json_bool(first)] }
+            .Cancel(id) => .{ name: "cancel", args: [models.json_variant("$id")] }
+            .Drop(id) => .{ name: "drop", args: [models.json_variant("$id")] }
+            .MoveUp(id) => .{ name: "move_up", args: [models.json_variant("$id")] }
+            .MoveDown(id) => .{ name: "move_down", args: [models.json_variant("$id")] }
             .Tick => .{ name: "tick" }
             .Finish => .{ name: "finish" }
         }
@@ -280,10 +272,10 @@ impl models.Traced<State, Act> for Rules {
 
     fn observe(_m: Self, s: State) -> std.json.Value {
         let q: buf<std.json.Value> = std.buf.new<std.json.Value>()
-        for i in 0..s.q.len() { q.push(.Str { value: id_name(s.q.at(i)) }) }
+        for i in 0..s.q.len() { q.push(models.json_variant("${s.q.at(i)}")) }
         let out = std.json.object()
         out.push("q", .List { items: move q })
-        out.push("tag", .Str { value: if s.tag == .Empty { "Empty" } else { "Working" } })
+        out.push("tag", models.json_variant("${s.tag}"))
         out.push("ticked", id_json(s.ticked))
         out.push("cancelled", id_json(s.cancelled))
         out.push("cancels", models.json_int(s.cancels))

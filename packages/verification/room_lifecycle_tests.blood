@@ -6,13 +6,6 @@ priv fn explored(m: Rules) -> verify.Explored<State, Act, verify.Exact<Rules, St
 
 priv fn verdict(m: Rules) -> str { models.verdict_name(explored(m).verdict) }
 
-/// The step rule the walk of `m` breaks, after it keeps every invariant.
-priv fn step_verdict(m: Rules) -> str {
-    let found = explored(m)
-    if !(found.verdict is .Proved { .. }) { return models.verdict_name(found.verdict) }
-    models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(m, found.space) ?? "proved"
-}
-
 test "room_lifecycle: the code keeps every rule" {
     let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "room_lifecycle" })
     assert space.states_len() == 300
@@ -26,10 +19,10 @@ test "room_lifecycle: resting with Emptied leaves a seat in an Idle Room" {
 
 // `resting` leaves a Live Room with seats and no socket Live, so its expiry never frees the slot.
 test "room_lifecycle: resting that sends nothing keeps a Live Room Live" {
-    assert step_verdict(Rules { seat_guard: .SendNothing }) == "rest_leaves_live"
+    assert models.step_verdict<Rules, State, Act>(Rules { seat_guard: .SendNothing }) == "rest_leaves_live"
 }
 
 // `stop` does not clear an Ended Room, so it outlives its last socket.
 test "room_lifecycle: without cleanup on stop an Ended Room outlives its last socket" {
-    assert step_verdict(Rules { cleanup_on_stop: false }) == "ended_cleans_up"
+    assert models.step_verdict<Rules, State, Act>(Rules { cleanup_on_stop: false }) == "ended_cleans_up"
 }

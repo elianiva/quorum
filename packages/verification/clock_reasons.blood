@@ -43,7 +43,7 @@ namespace models.clock_reasons
 pub struct Rules {
     /// The gate at the top of clock.ts `tick` (`clockPaused`: no Room and the clock not Running),
     /// which replaces the subscription gate 3d57c7a^ game/subscriptions.ts had
-    /// (`running: onBoard && !halted`). Off is the code without it (the bug).
+    /// (`running: onBoard && !clockPaused`). Off is the code without it (the bug).
     pub tick_gate: bool = true
     /// A blur on an overlay keeps the `stronger` reason it held back. Off drops `stronger`.
     pub blur_rank: bool = true
@@ -331,39 +331,12 @@ impl models.StepRules<State, Act> for Rules {
     }
 }
 
-priv fn cause_name(c: Cause) -> str {
-    match c {
-        .Palette => "Palette"
-        .Menu => "Menu"
-        .Boot => "Boot"
-    }
-}
-
 priv fn causes_json(set: u8) -> std.json.Value {
     let items: buf<std.json.Value> = std.buf.new<std.json.Value>()
     for c in CAUSES {
-        if set & bit(c) != 0 { items.push(.Str { value: cause_name(c) }) }
+        if set & bit(c) != 0 { items.push(models.json_variant("$c")) }
     }
     .List { items: move items }
-}
-
-priv fn mode_name(m: Mode) -> str {
-    match m {
-        .Running => "Running"
-        .Player => "Player"
-        .Blur => "Blur"
-        .Incident => "Incident"
-        .Overlay => "Overlay"
-    }
-}
-
-priv fn before_name(b: Before) -> str {
-    match b {
-        .Running => "Running"
-        .Player => "Player"
-        .Blur => "Blur"
-        .Incident => "Incident"
-    }
 }
 
 /// apps/web/src/game/clock-reasons.test.ts logs the clock, the overlays on screen and what the
@@ -371,8 +344,8 @@ priv fn before_name(b: Before) -> str {
 impl models.Traced<State, Act> for Rules {
     fn label(_m: Self, a: Act) -> models.Label {
         match a {
-            .OpenOv(c) => .{ name: "open_ov", args: [.Str { value: cause_name(c) }] }
-            .CloseOv(c) => .{ name: "close_ov", args: [.Str { value: cause_name(c) }] }
+            .OpenOv(c) => .{ name: "open_ov", args: [models.json_variant("$c")] }
+            .CloseOv(c) => .{ name: "close_ov", args: [models.json_variant("$c")] }
             .Toggle => .{ name: "toggle" }
             .Blur => .{ name: "blur" }
             .Focus => .{ name: "focus" }
@@ -389,9 +362,9 @@ impl models.Traced<State, Act> for Rules {
 
     fn observe(_m: Self, s: State) -> std.json.Value {
         let out = std.json.object()
-        out.push("mode", .Str { value: mode_name(s.mode) })
+        out.push("mode", models.json_variant("${s.mode}"))
         out.push("causes", causes_json(s.causes))
-        out.push("before", .Str { value: before_name(s.before) })
+        out.push("before", models.json_variant("${s.before}"))
         out.push("ui", causes_json(s.ui))
         out.push("room", models.json_bool(s.room))
         out.push("board", models.json_bool(s.board))

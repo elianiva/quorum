@@ -587,15 +587,6 @@ priv fn sock_name(k: Sock) -> str {
     }
 }
 
-priv fn phase_name(p: Phase) -> str {
-    match p {
-        .Live => "Live"
-        .Abandoned => "Abandoned"
-        .Idle => "Idle"
-        .Ended => "Ended"
-    }
-}
-
 /// The form `{"Name": value}`, which room-server.test.ts writes for `Some` and
 /// `Seated`.
 priv fn tagged(name: str, value: std.json.Value) -> std.json.Value {
@@ -651,7 +642,7 @@ impl models.Traced<State, Act> for Rules {
         }
         let out = std.json.object()
         out.push("exists", models.json_bool(s.exists))
-        out.push("phase", .Str { value: phase_name(s.phase) })
+        out.push("phase", models.json_variant("${s.phase}"))
         out.push("since", models.json_int(s.since))
         out.push("now", models.json_int(s.now))
         out.push("seats", seats_json(s.seats))
@@ -661,15 +652,11 @@ impl models.Traced<State, Act> for Rules {
         })
         out.push("sock", .List { items: move sock })
         out.push("closing", .List { items: move closing })
-        out.push("alarm", .Str { value: match s.alarm {
-            .Unset => "Unset"
-            .Ticking => "Ticking"
-            .IdleAlarm => "IdleAlarm"
-        } })
+        out.push("alarm", models.json_variant("${s.alarm}"))
         out.push("due", models.json_int(s.due))
-        out.push("vote", .Str { value: if s.vote == .Open { "Open" } else { "Closed" } })
+        out.push("vote", models.json_variant("${s.vote}"))
         out.push("kind", match s.kind {
-            .Some(kind) => tagged("Some", .Str { value: if kind == .Exit { "Exit" } else { "Fund" } })
+            .Some(kind) => tagged("Some", models.json_variant("$kind"))
             .None => .Null
         })
         out.push("yes", seats_json(s.yes))

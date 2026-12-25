@@ -288,15 +288,6 @@ priv fn set_json(set: u8) -> std.json.Value {
     .List { items: move items }
 }
 
-priv fn phase_name(p: Phase) -> str {
-    match p {
-        .NoCompany => "NoCompany"
-        .Opening => "Opening"
-        .Open => "Open"
-        .Exited => "Exited"
-    }
-}
-
 /// apps/web/src/game/company-phase.test.ts logs every Message with its id, and the whole state.
 impl models.Traced<State, Act> for Rules {
     fn label(_m: Self, a: Act) -> models.Label {
@@ -324,7 +315,7 @@ impl models.Traced<State, Act> for Rules {
             loads.push(.List { items: move pair })
         }
         let out = std.json.object()
-        out.push("phase", .Str { value: phase_name(s.phase) })
+        out.push("phase", models.json_variant("${s.phase}"))
         out.push("pid", id_json(s.pid))
         out.push("saves", set_json(s.saves))
         out.push("last", id_json(s.last))

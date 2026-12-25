@@ -126,26 +126,6 @@ impl verify.Model<State, Act> for Rules {
     }
 }
 
-priv fn phase_name(p: Phase) -> str {
-    match p {
-        .Idle => "Idle"
-        .Connecting => "Connecting"
-        .Online => "Online"
-        .Reconnecting => "Reconnecting"
-        .Closed => "Closed"
-        .Failed => "Failed"
-    }
-}
-
-priv fn status_name(s: Status) -> str {
-    match s {
-        .Open => "Open"
-        .Closed => "Closed"
-        .Error => "Error"
-        .Full => "Full"
-    }
-}
-
 /// apps/web/src/game/room-client.test.ts logs the phase after each move, and `fail` with its status.
 impl models.Traced<State, Act> for Rules {
     fn label(_m: Self, a: Act) -> models.Label {
@@ -155,15 +135,15 @@ impl models.Traced<State, Act> for Rules {
             .Drop => .{ name: "drop" }
             .Full => .{ name: "full" }
             .Left => .{ name: "left" }
-            .Fail(reason) => .{ name: "fail", args: [.Str { value: status_name(reason) }] }
+            .Fail(reason) => .{ name: "fail", args: [models.json_variant("$reason")] }
             .SocketOpen => .{ name: "socket_open" }
         }
     }
 
     fn observe(_m: Self, s: State) -> std.json.Value {
         let out = std.json.object()
-        out.push("phase", .Str { value: phase_name(s.phase) })
-        out.push("status", .Str { value: status_name(s.status) })
+        out.push("phase", models.json_variant("${s.phase}"))
+        out.push("status", models.json_variant("${s.status}"))
         out.push("welcomed", models.json_bool(s.welcomed))
         out.push("failures", models.json_int(s.failures))
         out.finish()

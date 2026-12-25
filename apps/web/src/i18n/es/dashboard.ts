@@ -100,7 +100,6 @@ export const dashboard: Messages['dashboard'] = {
   chartsFillInAsTheClock: 'Los gráficos se rellenan a medida que corre el reloj.',
   hottestNode: (p0: string | number | null) => `Nodo más cargado · ${p0}`,
   hottestNode2: 'Nodo más cargado',
-  errors2: 'errores',
   errorRate: 'Tasa de error',
   p99Latency: 'latencia p99',
   meanLatency: 'Latencia media',

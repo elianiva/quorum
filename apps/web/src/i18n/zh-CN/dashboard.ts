@@ -93,7 +93,6 @@ export const dashboard: Messages['dashboard'] = {
   chartsFillInAsTheClock: '随着游戏时间推进，图表会逐渐积累数据。',
   hottestNode: (p0) => `负载最高的节点 · ${p0}`,
   hottestNode2: '负载最高的节点',
-  errors2: '错误',
   errorRate: '错误率',
   p99Latency: 'p99 延迟',
   meanLatency: '平均延迟',

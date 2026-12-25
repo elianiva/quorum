@@ -93,7 +93,6 @@ export const dashboard: Messages['dashboard'] = {
   chartsFillInAsTheClock: '時間が進むにつれてグラフが埋まります。',
   hottestNode: (p0) => `高負荷ノード · ${p0}`,
   hottestNode2: '高負荷ノード',
-  errors2: 'エラー',
   errorRate: 'エラー率',
   p99Latency: 'p99レイテンシ',
   meanLatency: '平均レイテンシ',

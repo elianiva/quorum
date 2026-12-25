@@ -98,7 +98,6 @@ export const dashboard = {
   chartsFillInAsTheClock: 'Charts fill in as the clock runs.',
   hottestNode: (p0: string | number | null) => `Hottest Node · ${p0}`,
   hottestNode2: 'Hottest Node',
-  errors2: 'errors',
   errorRate: 'Error rate',
   p99Latency: 'p99 latency',
   meanLatency: 'Mean latency',

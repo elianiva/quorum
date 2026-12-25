@@ -94,7 +94,6 @@ export const dashboard: Messages['dashboard'] = {
   chartsFillInAsTheClock: 'Les graphiques se remplissent au fil du temps.',
   hottestNode: (p0) => `Nœud le plus chargé · ${p0}`,
   hottestNode2: 'Nœud le plus chargé',
-  errors2: 'erreurs',
   errorRate: 'Taux d’erreur',
   p99Latency: 'Latence p99',
   meanLatency: 'Latence moyenne',

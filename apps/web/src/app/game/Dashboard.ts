@@ -5956,17 +5956,17 @@ export const dashboardPanel = (
           ),
           has(game, 'logs')
             ? stat(
-                t.dashboard.errors2,
+                'errors',
                 t.dashboard.errorRate,
                 percent(latest.errors, latest.errors < 0.1 ? 2 : 1),
                 levelOf(latest.errors, { warn: 0.001, danger: 0.01 }),
                 rows,
-                t.dashboard.errors2,
+                'errors',
                 RED,
                 localized,
                 true,
               )
-            : locked(t.dashboard.errors2, SPAN.stat, t.dashboard.errorRate, 'logs', localized),
+            : locked('errors', SPAN.stat, t.dashboard.errorRate, 'logs', localized),
           stat(
             'latency-now',
             percentiles ? t.dashboard.p99Latency : t.dashboard.meanLatency,

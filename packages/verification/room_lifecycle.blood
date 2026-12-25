@@ -13,9 +13,9 @@
 // `seat_guard` selects `resting`: SendAbandoned sends Abandoned for a Live Room that still holds
 // seats and has no socket, SendEmptied sends Emptied, and SendNothing leaves the lifecycle
 // unchanged. `cleanup_on_stop` clears an Ended Room with no socket; off leaves it to the alarm.
-// The vote's ballots and the game itself are outside this model, and `steps`, `vote`,
-// `revivals` and `rests` stop at one: the model checks the first Step, the first vote, the first
-// revival and the first `stop` of each behaviour.
+// The vote's ballots and the game itself are outside this model, and `steps`, `vote` and `rests`
+// stop at one: the model checks the first Step, the first vote and the first `stop` of each
+// behaviour.
 namespace models.room_lifecycle
 
 @derive(Copy, Eq, Show)
@@ -32,9 +32,6 @@ pub struct Rules {
     pub seat_guard: SeatGuard = .SendAbandoned
     /// `stop` clears an Ended Room. Off leaves cleanup to the alarm.
     pub cleanup_on_stop: bool = true
-    /// The bound of the finite check: states past it are checked but not explored.
-    /// A recorded run has no bound, so the trace check turns this off.
-    pub bounded: bool = true
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -56,12 +53,8 @@ pub struct State {
     pub exists: bool = true
     pub steps: u8 = 0
     pub vote: bool = false
-    pub revivals: u8 = 0
     pub rests: u8 = 0
 }
-
-/// Whether the finite check explores `s`.
-pub fn bounded(s: State) -> bool { s.now <= 1 && s.revivals <= 1 && s.rests <= 1 }
 
 priv fn expired(s: State) -> bool { (s.phase == .Idle || s.phase == .Abandoned) && s.now > s.since }
 
@@ -82,7 +75,6 @@ pub enum Act {
     StartVote
     ExitPasses
     Clear
-    Revive
 }
 
 impl verify.Model<State, Act> for Rules {
@@ -90,8 +82,7 @@ impl verify.Model<State, Act> for Rules {
         out.push(State {})
     }
 
-    fn actions(m: Self, s: State, mut out: Vec<Act>) {
-        if m.bounded && !bounded(s) { return }
+    fn actions(_m: Self, _s: State, mut out: Vec<Act>) {
         out.push(.Tick)
         out.push(.Wake)
         out.push(.Connect)
@@ -105,7 +96,6 @@ impl verify.Model<State, Act> for Rules {
         out.push(.StartVote)
         out.push(.ExitPasses)
         out.push(.Clear)
-        out.push(.Revive)
     }
 
     fn step(m: Self, s: State, a: Act) -> Option<State> {
@@ -205,11 +195,6 @@ impl verify.Model<State, Act> for Rules {
                 if !s.exists { return .None }
                 .Some(State { exists: false, ..s })
             }
-            // The machine's declared revival (nothing in the code sends Revived).
-            .Revive => {
-                if !(s.exists && s.phase != .Live) { return .None }
-                .Some(State { phase: .Live, revivals: s.revivals + 1, ..s })
-            }
         }
     }
 
@@ -219,7 +204,7 @@ impl verify.Model<State, Act> for Rules {
         // An Abandoned Room still holds the seats it was abandoned with.
         models.breaks(mut broken, s.phase != .Abandoned || s.seats > 0, "abandoned_is_seated")
         // The range of each field is checked on every state.
-        let ranges = s.seats <= 1 && s.sockets <= 1 && s.since <= 1 && s.now <= 1 && s.steps <= 1 && s.revivals <= 2 && s.rests <= 1
+        let ranges = s.seats <= 1 && s.sockets <= 1 && s.since <= 1 && s.now <= 1 && s.steps <= 1 && s.rests <= 1
         models.breaks(mut broken, ranges, "State field ranges")
     }
 }
@@ -241,10 +226,9 @@ impl models.StepRules<State, Act> for Rules {
         // Resting a Live Room never leaves it Live: a Room with seats and no socket moves to
         // Abandoned or Idle, so its expiry can free the slot.
         if next.rests > s.rests && s.phase == .Live && next.phase == .Live { broken.push("rest_leaves_live") }
-        // An Ended Room never moves, except through the declared revival.
+        // An Ended Room never moves.
         if s.phase == .Ended {
-            let stays = (next.phase == .Ended || next.phase == .Live)
-                && (next.phase != .Live || next.revivals > s.revivals)
+            let stays = next.phase == .Ended
                 && next.steps == s.steps
                 && next.vote == s.vote
                 && next.seats <= s.seats
@@ -282,7 +266,6 @@ impl models.Traced<State, Act> for Rules {
             .StartVote => .{ name: "start_vote" }
             .ExitPasses => .{ name: "exit_passes" }
             .Clear => .{ name: "clear" }
-            .Revive => .{ name: "revive" }
         }
     }
 
@@ -296,7 +279,6 @@ impl models.Traced<State, Act> for Rules {
         out.push("exists", models.json_bool(s.exists))
         out.push("steps", models.json_int(s.steps))
         out.push("vote", models.json_bool(s.vote))
-        out.push("revivals", models.json_int(s.revivals))
         out.push("rests", models.json_int(s.rests))
         out.finish()
     }

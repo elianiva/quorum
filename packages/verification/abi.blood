@@ -49,7 +49,7 @@ priv fn refusal_of(name: str, log: str) -> Option<str> {
         "quorum" => trace_refusal<models.quorum.Rules, models.quorum.State, models.quorum.Act>(.{}, log)
         "replication" => trace_refusal<models.replication.Rules, models.replication.State, models.replication.Act>(.{}, log)
         "room_client" => trace_refusal<models.room_client.Rules, models.room_client.State, models.room_client.Act>(.{ bounded: false }, log)
-        "room_lifecycle" => trace_refusal<models.room_lifecycle.Rules, models.room_lifecycle.State, models.room_lifecycle.Act>(.{ bounded: false }, log)
+        "room_lifecycle" => trace_refusal<models.room_lifecycle.Rules, models.room_lifecycle.State, models.room_lifecycle.Act>(.{}, log)
         // The recorded server is always published.
         "room_server" => trace_refusal<models.room_server.Rules, models.room_server.State, models.room_server.Act>(.{ published: true, bounded: false }, log)
         "room_vote" => trace_refusal<models.room_vote.Rules, models.room_vote.State, models.room_vote.Act>(.{ bounded: false }, log)

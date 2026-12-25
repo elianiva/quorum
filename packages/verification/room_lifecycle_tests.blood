@@ -13,19 +13,9 @@ priv fn step_verdict(m: Rules) -> str {
     models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(m, found.space) ?? "proved"
 }
 
-priv fn inside(space: verify.Space<State, Act, verify.Exact<Rules, State>>) -> u64 {
-    let n: u64 = 0
-    for index in 0..space.states_len() {
-        if space.get_cloned(index) is .Some(s) && bounded(s) { n += 1 }
-    }
-    n
-}
-
-// The walk checks the states one revival past the bound and explores none of them, so the test
-// counts the states inside the bound.
 test "room_lifecycle: the code keeps every rule" {
     let space = verify.spec<Rules, State, Act>(Rules {}).explore(.{ name: "room_lifecycle" })
-    assert inside(space) == 696
+    assert space.states_len() == 300
     assert models.broken_step<Rules, State, Act, verify.Exact<Rules, State>>(Rules {}, space) is .None
 }
 

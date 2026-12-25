@@ -15,7 +15,6 @@ export const RoomLifecycleEvent = Schema.TaggedUnion({
   Abandoned: { at: Schema.Finite },
   Joined: {},
   Ended: { reason: Schema.Literals(['handover']) },
-  Revived: {},
 })
 export type RoomLifecycleEvent = typeof RoomLifecycleEvent.Type
 
@@ -37,20 +36,14 @@ export const roomLifecycleMachine = Machine.make({ root: States, events: Events 
         Joined: { target: 'Live' },
         Emptied: { target: 'Idle', data: ({ event }) => ({ since: event.at }) },
         Ended: { target: 'Ended', data: ({ event }) => ({ reason: event.reason }) },
-        Revived: { target: 'Live' },
       },
     },
     Idle: {
       on: {
         Joined: { target: 'Live' },
-        Revived: { target: 'Live' },
       },
     },
-    Ended: {
-      on: {
-        Revived: { target: 'Live' },
-      },
-    },
+    Ended: {},
   },
 })
 

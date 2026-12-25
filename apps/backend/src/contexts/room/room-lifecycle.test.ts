@@ -1,17 +1,15 @@
 // Drives a Room's lifecycle through room.ts (`openRoom`, `join`, `leave`, `resting`, `expired`,
-// `advance`, `startVote`, `ballot`, `restoreRoom`) and the machine's own `step` (Revived), with
-// random moves, and checks each run against packages/verification/room_lifecycle.blood. The test
-// plays the RoomObject around them: it counts the one socket (`fetch` refuses an Ended Room or a
-// gone one), and a `wake` drops it. One seat, as in the model. `now` is the wall clock at W0 or W1,
-// more than ROOM_IDLE_MS apart. `steps`, `revivals` and `rests` count the moves the code accepted,
-// and `vote` is the model's flag: true from the first vote opened until it passes. A run ends when
-// the Room is gone. Each move is also tried from every state the run reaches, and the code's answer
+// `advance`, `startVote`, `ballot`, `restoreRoom`) with random moves, and checks each run against
+// packages/verification/room_lifecycle.blood. The test plays the RoomObject around them: it counts
+// the one socket (`fetch` refuses an Ended Room or a gone one), and a `wake` drops it. One
+// seat, as in the model. `now` is the wall clock at W0 or W1, more than ROOM_IDLE_MS apart. `steps`
+// and `rests` count the moves the code accepted, and `vote` is the model's flag: true from the first
+// vote opened until it passes. A run ends when the Room is gone. Each move is also tried from every state the run reaches, and the code's answer
 // is compared with the model's guard for it.
 import { Result } from 'effect'
 import { expect, test } from 'vitest'
 import { newGame } from '@quorum/simulation/company'
 import { seeded, traceRefusal, type TraceLine } from '@quorum/verification'
-import { RoomLifecycleEvent, step as stepLifecycle } from './room-lifecycle-machine.ts'
 import {
   advance,
   ballot,
@@ -39,7 +37,6 @@ type World = {
   now: 0 | 1
   steps: number
   vote: boolean
-  revivals: number
   rests: number
 }
 
@@ -59,7 +56,6 @@ const observed = (world: World): Record<string, unknown> => {
     exists: world.exists,
     steps: world.steps,
     vote: world.vote,
-    revivals: world.revivals,
     rests: world.rests,
   }
 }
@@ -76,7 +72,6 @@ const MOVES = [
   'start_vote',
   'exit_passes',
   'clear',
-  'revive',
 ] as const
 type Move = (typeof MOVES)[number]
 
@@ -150,15 +145,6 @@ const codeStep = (world: World, move: Move): Readonly<{ world: World; action: st
     }
     case 'clear':
       return { world: { ...world, exists: false }, action: 'clear' }
-    case 'revive': {
-      if (world.revivals >= 1) return null
-      const lifecycle = stepLifecycle(state.lifecycle, RoomLifecycleEvent.cases.Revived.make({}))
-      if (lifecycle === state.lifecycle) return null
-      return {
-        world: { ...world, state: { ...state, lifecycle }, revivals: world.revivals + 1 },
-        action: 'revive',
-      }
-    }
   }
 }
 
@@ -179,14 +165,12 @@ const modelAllows = (world: World, move: Move): boolean => {
       return tag === 'Live'
     case 'start_vote':
       return tag === 'Live' && seats > 0 && !world.vote
-    case 'revive':
-      return tag !== 'Live'
     default:
       return true
   }
 }
 
-const CHECKED: ReadonlyArray<Move> = ['hello', 'expire', 'step', 'start_vote', 'revive']
+const CHECKED: ReadonlyArray<Move> = ['hello', 'expire', 'step', 'start_vote']
 
 test('the Room lifecycle follows room_lifecycle.blood through random moves', () => {
   const seen = new Set<string>()
@@ -208,7 +192,6 @@ test('the Room lifecycle follows room_lifecycle.blood through random moves', () 
       now: 0,
       steps: 0,
       vote: false,
-      revivals: 0,
       rests: 0,
     }
     const lines: Array<TraceLine> = [{ state: observed(world) }]
@@ -221,7 +204,6 @@ test('the Room lifecycle follows room_lifecycle.blood through random moves', () 
           sockets: 1,
           greeted: true,
           steps: 0,
-          revivals: 0,
           vote: world.state.vote._tag === 'Open',
         }
         const did = codeStep(probe, move) !== null

@@ -2,7 +2,7 @@
 import { Result } from 'effect'
 import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
-import { RESEARCH_IDS } from '../src/catalog.ts'
+import { IAC_TOOLS, type IacToolId, RESEARCH_IDS } from '../src/catalog.ts'
 import { preseedGame } from '../src/company.ts'
 import * as Mirrors from '../src/mirror.ts'
 import type { Game } from '../src/state.ts'
@@ -14,8 +14,8 @@ const ok = (action: Actions.Action): Game => {
 
 const lastId = (game: Game): string => game.nodes.at(-1)?.id ?? ''
 
-const mirrored = (game: Game): Game => {
-  const chosen = ok(Mirrors.pickIacTool(game, 'terraform'))
+const mirrored = (game: Game, tool: IacToolId = 'terraform'): Game => {
+  const chosen = ok(Mirrors.pickIacTool(game, tool))
   return ok(Mirrors.startMirror(chosen, 'eu', 'na'))
 }
 
@@ -71,5 +71,21 @@ describe('a Mirror Apply keeps the Link rules', () => {
     const after = landed(game)
     if (after !== null) expect(refused(after)).toEqual([])
     else expect(Result.isFailure(Mirrors.applyMirror(game, 'eu'))).toBe(true)
+  })
+})
+
+describe('GitOps reverts a hand change with every tool', () => {
+  test.each(IAC_TOOLS)('%s', (tool) => {
+    let game = landed(mirrored(base(), tool))
+    expect(game).not.toBeNull()
+    const copy = Mirrors.mirrorOf(game!, 'eu')?.nodes['server'] ?? ''
+    const workersOf = (at: Game) => at.nodes.find((node) => node.id === copy)?.workers
+    const wanted = game!.nodes.find((node) => node.id === 'server')?.workers
+    const byHand = wanted === 8 ? 12 : 8
+    game = ok(Actions.setWorkers(ok(Mirrors.setSyncMode(game!, 'all')), copy, byHand))
+    expect(workersOf(game)).toBe(byHand)
+    for (let tick = 0; tick < 200; tick += 1)
+      game = Mirrors.advanceMirrors({ ...game, time: game.time + 60 })
+    expect(workersOf(game)).toBe(wanted)
   })
 })

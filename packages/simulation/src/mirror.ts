@@ -875,7 +875,10 @@ export const advanceMirrors = (game: Game): Game => {
       })
     if (next.time < since + syncDelay(sync)) continue
     const latest = mirrorOf(next, mirror.region)
-    const live = latest && { ...latest, seen: observe(next, latest) }
+    const live = latest && {
+      ...latest,
+      sync: MirrorSync.cases.InSync.make({ seen: observe(next, latest) }),
+    }
     if (live && applyRefusal(next, live) === null) next = write(next, live, false)
   }
   return next

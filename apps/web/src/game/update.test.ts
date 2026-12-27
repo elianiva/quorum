@@ -21,7 +21,7 @@ import {
   researchList,
   type ResearchId,
 } from '@quorum/simulation/catalog'
-import type { Advice } from '@quorum/simulation/goals'
+import { cloudActions, type Advice } from '@quorum/simulation/goals'
 import { researchReady, resizePrice } from '@quorum/simulation/lookups'
 import { solveFlow } from '@quorum/simulation/solve'
 import { NEW_ENGINEER, type Postmortem, type WorkItem } from '@quorum/simulation/state'
@@ -2550,15 +2550,7 @@ describe('Mail actions (GDD 18)', () => {
             text: `${name} is out of CPU.`,
             topic: 'cpu',
             vars: { node: name },
-            actions: [
-              { id: `show:${nodeId}`, label: 'Show on Board' },
-              { id: `resize:${nodeId}`, label: 'Resize' },
-              { id: `quota:${nodeId}`, label: 'Raise quota' },
-              ...(game.stage >= 3
-                ? [{ id: `reserved:${nodeId}`, label: 'Switch to Reserved' }]
-                : []),
-              { id: 'ack', label: 'Acknowledge' },
-            ],
+            actions: cloudActions(game, nodeId),
           }
     return [game, factOf(advice, game)]
   }
@@ -2621,13 +2613,7 @@ describe('Mail actions (GDD 18)', () => {
         text: 'App Server is out of CPU.',
         topic: 'cpu',
         vars: { node: 'App Server' },
-        actions: [
-          { id: 'show:server', label: 'Show on Board' },
-          { id: 'resize:server', label: 'Resize' },
-          { id: 'quota:server', label: 'Raise quota' },
-          { id: 'reserved:server', label: 'Switch to Reserved' },
-          { id: 'ack', label: 'Acknowledge' },
-        ],
+        actions: cloudActions(reservedGame, 'server'),
       },
       reservedGame,
     )

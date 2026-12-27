@@ -75,14 +75,6 @@ describe('the service worker install list', () => {
     ])
   })
 
-  test('leaves art, og.png, screenshots, and splash out', () => {
-    const list = precacheOf(outputs, publicFiles)
-    for (const path of list) {
-      expect(path).not.toMatch(/^\/(?:art|splash|screenshots)\//)
-      expect(path).not.toBe('/og.png')
-    }
-  })
-
   test('the art, og.png, and the worker itself are never precached', () => {
     expect(excludedFromCache('index.html')).toBe(false)
     expect(excludedFromCache('og.png')).toBe(true)

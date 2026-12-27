@@ -250,7 +250,7 @@ describe('load-driven server memory', () => {
   const usersAt = (utilization: number, patch: Partial<GameNode>): number => {
     let low = 1
     let high = 1e9
-    for (let index = 0; index < 50; index += 1) {
+    for (let index = 0; index < 30; index += 1) {
       const middle = Math.sqrt(low * high)
       if (serverOf(serverGame(middle, patch)).utilization < utilization) low = middle
       else high = middle

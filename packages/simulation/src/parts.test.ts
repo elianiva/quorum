@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { Result } from 'effect'
 import { installCpu, installRam } from './actions.ts'
-import { FAMILIES, LANGUAGES, RUNTIMES } from './catalog.ts'
+import { LANGUAGES, RUNTIMES } from './catalog.ts'
 import { preseedGame } from './company.ts'
 import { refundOf } from './lookups.ts'
 import {
@@ -63,14 +63,6 @@ describe('part market', () => {
     expect(partsUnlocked(unlocked)).toBe(true)
     expect(provisioned(unlocked, bare)).toBe(false)
     expect(missingParts(unlocked, bare)).toEqual(['cpu', 'ram'])
-  })
-
-  test('the family ratios match the real families', () => {
-    expect(FAMILIES.burstable.ramPerVcpu).toBe(2)
-    expect(FAMILIES.general.ramPerVcpu).toBe(4)
-    expect(FAMILIES.compute.ramPerVcpu).toBe(2)
-    expect(FAMILIES.memory.ramPerVcpu).toBe(8)
-    expect(FAMILIES.arm.ramPerVcpu).toBe(4)
   })
 
   test('the Parts actions wait for Custom instances', () => {

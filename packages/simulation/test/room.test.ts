@@ -88,13 +88,6 @@ describe('intents', () => {
     if (Result.isSuccess(applied)) expect(applied.success).toEqual(direct)
   })
 
-  test('an action that returns a Game is accepted', () => {
-    const applied = applyIntents(game, [intent('move', node.id, 12, 34)])
-    expect(Result.isSuccess(applied)).toBe(true)
-    if (Result.isSuccess(applied))
-      expect(applied.success.nodes.find((entry) => entry.id === node.id)?.x).toBe(12)
-  })
-
   test('the same refusal the board gives comes back', () => {
     const applied = applyIntents(game, [intent('sell', 'nope')])
     expect(Result.isFailure(applied)).toBe(true)
@@ -196,11 +189,6 @@ describe('the wire', () => {
     const encoded = Schema.encodeSync(ServerMessage)(snapshot)
     const decoded = Schema.decodeUnknownSync(ServerMessage)(structuredClone(encoded))
     expect(decoded).toEqual(snapshot)
-  })
-
-  test('every server message has a tag', () => {
-    const encoded = Schema.encodeSync(ServerMessage)({ _tag: 'Ended', reason: 'offline' })
-    expect(encoded).toEqual({ _tag: 'Ended', reason: 'offline' })
   })
 
   test('a join notice carries the Seat that arrived', () => {

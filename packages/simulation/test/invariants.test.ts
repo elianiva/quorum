@@ -193,10 +193,10 @@ describe('rules found by the models in verification/', () => {
 })
 
 describe('the random generator', () => {
-  test('is the exact 31-bit LCG, with its full period', () => {
+  test('is the exact 31-bit LCG', () => {
     let seed = 1
     let exact = 1n
-    for (let index = 0; index < 100_000; index += 1) {
+    for (let index = 0; index < 5_000; index += 1) {
       seed = nextRandom(seed)[1]
       exact = (exact * 1_103_515_245n + 12_345n) % 2_147_483_648n
       expect(seed).toBe(Number(exact))

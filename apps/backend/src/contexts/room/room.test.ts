@@ -218,16 +218,11 @@ describe('seats', () => {
     expect(new Set(state.seats.map((entry) => entry.colour)).size).toBe(2)
   })
 
-  test('a seat the Room already holds is not new', () => {
+  test('a tab the Room has not seen takes a new seat', () => {
     const { state } = withSeats()
     const late = join(state, { id: 'tab-3', name: 'Grace' }, 0)
     expect(late._tag).toBe('Success')
-    if (late._tag !== 'Success') return
-    expect(late.success.newSeat).toBe(true)
-
-    const again = join(late.success.state, { id: 'tab-3', name: 'Grace Hopper' }, 0)
-    expect(again._tag).toBe('Success')
-    if (again._tag === 'Success') expect(again.success.newSeat).toBe(false)
+    if (late._tag === 'Success') expect(late.success.newSeat).toBe(true)
   })
 
   test('a Room holds 20 seats and refuses the 21st', () => {

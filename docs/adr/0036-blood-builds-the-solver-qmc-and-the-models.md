@@ -56,7 +56,11 @@ Considered options:
 - The step rules, the induction check, and the trace check are this repo's code
   (`rules.blood`, `trace.blood`), not part of `verify`.
 - A cold model check compiles for over a minute, so `.github/actions/blood` caches Blood's objects.
-  Blood's dev build writes a WebAssembly module that V8 refuses, so both modules are release builds.
+  Both WebAssembly modules are release builds. A dev build of the trace checker compiles 3 s sooner
+  after an edit, but the conformance tests of the Simulation then take 4 s longer on every run.
+- The Solver builds with full LTO, which makes a solve 11 to 14% faster than ThinLTO and the
+  Bottleneck search about 19% faster. The module grows by 1%, and a build after an edit takes 2.8 s
+  in place of 1.5 s.
 - Every contributor and CI job needs Blood, clang, and lld. `.agents/setup` installs them in an orb,
   and `.github/actions/blood` in CI. Blood has no formatter yet.
 - `pnpm test` checks the models first and then runs Vitest, so CI has no separate job for them. The

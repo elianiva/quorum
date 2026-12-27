@@ -3,9 +3,9 @@
 # run it. Blood needs Clang 16 or newer, and lld to link WebAssembly.
 set -euo pipefail
 
-VERSION=0.0.19
+VERSION=0.0.24
 # The installer checks the toolchain against the release's checksums. This checks the installer.
-INSTALLER_SHA256=2e2c0e901fda87443130bc45e69678974c581a466e645b441b3dc0d0dfe44ab8
+INSTALLER_SHA256=274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
 
 # Debian 12 names Clang 14 `clang`, so the versioned packages are linked ahead of it on PATH.
 LLVM=19

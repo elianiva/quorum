@@ -213,6 +213,10 @@ const loadHistoryOf = (
   return loads
 }
 
+/** The Dashboard and Research fill the page, so the board under them stops drawing. */
+export const boardCovered = (model: Model): boolean =>
+  model.panel === 'research' || model.panel === 'dashboard'
+
 export const sync = (model: Model, fit: boolean, focus: string | null = null): AnyCommand =>
   SyncBoard.make({
     fit,
@@ -227,7 +231,7 @@ export const sync = (model: Model, fit: boolean, focus: string | null = null): A
     region: model.board.region,
     paused: clockPaused(model),
     speed: model.board.clock.speed,
-    suspended: model.panel === 'research',
+    suspended: boardCovered(model),
     cue: cueNode(model),
   })
 

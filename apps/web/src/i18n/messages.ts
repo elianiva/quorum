@@ -46,6 +46,12 @@ export const speak = <H extends object>(locale: Locale, h: H): H => {
 
 export const localeOf = (h: object): Locale => languageOf.get(h) ?? 'en'
 
+/** The copy a helper reads, or undefined for a value that `speak` never saw. */
+export const spokenBy = (value: unknown): Messages | undefined => {
+  const locale = typeof value === 'object' && value !== null ? languageOf.get(value) : undefined
+  return locale === undefined ? undefined : copyIn(locale)
+}
+
 export const copyIn = (locale: Locale): Messages => messages[locale] ?? en
 
 export const copy = (h: object): Messages => copyIn(languageOf.get(h) ?? 'en')

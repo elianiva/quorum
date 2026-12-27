@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EMPTY_SAVE_INDEX } from '../../game/saves.ts'
-import { LoadFounder, LoadPrefs, LoadSandbox, LoadSaves } from './commands.ts'
+import { SAVE_INDEX_KEY } from '../../game/storage.ts'
+import { LoadCompany, LoadFounder, LoadPrefs, LoadSandbox, LoadSaves } from './commands.ts'
 import { loadPrefs } from '../../game/prefs-store.ts'
 import { loadFounder, loadPassed, loadSaves } from './data.ts'
 
@@ -32,5 +33,37 @@ describe('title data', () => {
       prefs: { locale: 'en' },
     })
     expect(await run(LoadSandbox.make())).toMatchObject({ _tag: 'SandboxLoaded', passed: [] })
+  })
+})
+
+describe('a Company the database will not read', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('opens through a full page load, and only when the player asked to open it', async () => {
+    const stored = new Map<string, string>()
+    const assign = vi.fn()
+    vi.stubGlobal('window', {
+      location: { assign },
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => void stored.set(key, value),
+      },
+    })
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const request = { error: new Error('Connection lost'), onerror: () => undefined }
+        queueMicrotask(() => request.onerror())
+        return request
+      },
+    })
+    const load = (open: boolean) =>
+      run(LoadCompany.make({ id: 'c-a', open, index: EMPTY_SAVE_INDEX }))
+
+    expect(await load(false)).toMatchObject({ _tag: 'CompanyUnread' })
+    expect(assign).not.toHaveBeenCalled()
+
+    await load(true)
+    expect(assign).toHaveBeenCalledWith('/company')
+    expect(JSON.parse(stored.get(SAVE_INDEX_KEY) ?? '')).toMatchObject({ lastPlayed: 'c-a' })
   })
 })

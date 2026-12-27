@@ -23,6 +23,7 @@ import {
   SaveIndex,
   withFile,
 } from '../../game/saves.ts'
+import { AppRoute, urlOf } from '../../game/route.ts'
 import { FOUNDER_KEY, PREFS_KEY, SAVE_INDEX_KEY, writeStored } from '../../game/storage.ts'
 import { PRIVACY_URL, forward, trackInstallPrompt } from '../../platform/analytics.ts'
 import { appendLog, LogEntry } from '../../game/playlog.ts'
@@ -68,10 +69,16 @@ export const LoadCompany = Command.make(
   ({ id, open, index }) =>
     Effect.promise(async () => {
       const read = await readCompany(companyDb(), id)
+      const next: SaveIndex = open ? { ...index, lastPlayed: id } : index
+      /* iOS can end the process behind IndexedDB while the app sleeps, and no read works again
+         until the page loads anew. The game page opens `lastPlayed`, so load that page. */
+      if (read.unread && open && writeStored(SAVE_INDEX_KEY, JSON.stringify(next))) {
+        window.location.assign(urlOf(AppRoute.Company()))
+        return TitleMessage.Synced()
+      }
       if (read.json === null) return TitleMessage.CompanyUnread({ id, open })
       const parsed = readSaveFile(read.json)
       if (Result.isFailure(parsed)) return TitleMessage.CompanyUnread({ id, open })
-      const next: SaveIndex = open ? { ...index, lastPlayed: id } : index
       if (open) writeStored(SAVE_INDEX_KEY, JSON.stringify(next))
       return TitleMessage.CompanyLoaded({ id, open, game: parsed.success.game, index: next })
     }),

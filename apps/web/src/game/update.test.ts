@@ -1236,6 +1236,34 @@ describe('URL routing', () => {
     expect(hasCompany(open.model)).toBe(true)
   })
 
+  test('a saved Company fits the camera when it lands on screen, and not behind another board', () => {
+    const game = preseedGame()
+    const { index } = storedWith(game)
+    const commandsAt = (path: string) => {
+      const opened = update(
+        init(at(path)).model,
+        Message.SandboxStoreLoaded({ json: JSON.stringify({ passed: [], free: null }) }),
+      ).model
+      const waiting = update(opened, Message.SavesLoaded({ index, now: 2_000 })).model
+      const loaded = update(
+        waiting,
+        Message.CompanyLoaded({ id: 'c-one', open: path === '/company', json: saveOf(game) }),
+      )
+      expect(loaded.model.companyPhase).toEqual({ _tag: 'Open', id: 'c-one' })
+      return loaded.commands ?? []
+    }
+    const fitAfterSync = expect.objectContaining({
+      name: 'SyncBoard',
+      args: expect.objectContaining({ fit: true }),
+    })
+    expect(commandsAt('/company')).toContainEqual(fitAfterSync)
+    for (const path of ['/sandbox/free', '/room/ABCDEF']) {
+      const commands = commandsAt(path)
+      expect(commands).not.toContainEqual(fitAfterSync)
+      expect(commands.map((command) => command.name)).not.toContain('FitBoard')
+    }
+  })
+
   test('a Company URL with nothing to open goes back to the title', () => {
     const fresh = init(at('/company'))
     const none = update(fresh.model, Message.SavesLoaded({ index: null, now: 0 }))

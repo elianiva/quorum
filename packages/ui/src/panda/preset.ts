@@ -428,11 +428,12 @@ const motion = {
   '.stagger > :nth-child(3)': { animationDelay: '100ms' },
   '.stagger > :nth-child(4)': { animationDelay: '150ms' },
 
-  /* A control that just appeared (GDD 15 "Progressive disclosure"): a ring that breathes until
-     the player uses it. With reduced motion the ring holds still. */
+  /* A control that just appeared (GDD 15 "Progressive disclosure"): a ring that breathes
+     five times, then holds until the player uses it, because an endless animation makes the browser
+     draw every frame. With reduced motion the ring holds still. */
   '.cue-glow': {
     boxShadow: '0 0 0 2px var(--ok)',
-    animation: 'cue-breathe 1.3s ease-in-out infinite alternate',
+    animation: 'cue-breathe 1.3s ease-in-out 5 alternate forwards',
     /* An animation outranks every layer, but a still ring must beat the button's own shadow. */
     '@media (prefers-reduced-motion: reduce)': {
       animation: 'none',

@@ -1,5 +1,5 @@
 import { AppRoute } from '../route.ts'
-import { record } from '../history.ts'
+import { newSamples, record } from '../history.ts'
 import { EMPTY_INBOX } from '../inbox.ts'
 import {
   currentFile,
@@ -91,7 +91,12 @@ const painted = (
   }>,
   whole: boolean,
 ): Model => {
-  const history = record(model.board.dashboard.history, frame.samples, frame.time)
+  // The Welcome after a reconnect repeats Samples that this tab has already folded into its history.
+  const fresh =
+    whole && RoomPhase.guards.Reconnecting(model.room.phase)
+      ? newSamples(frame.samples, model.board.game.time, frame.time)
+      : frame.samples
+  const history = record(model.board.dashboard.history, fresh, frame.time)
   const samples = (whole ? frame.samples : [...model.board.game.history, ...frame.samples]).slice(
     -ROOM_MAX_SAMPLES,
   )

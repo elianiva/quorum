@@ -1,5 +1,8 @@
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { newGame } from '@quorum/simulation/company'
+import { ROOM_MAX_SAMPLES } from '@quorum/simulation/room'
+import type { Sample } from '@quorum/simulation/state'
+import { step } from '@quorum/simulation/step'
 
 vi.mock('cloudflare:workers', () => ({
   DurableObject: class {
@@ -38,14 +41,16 @@ type TestRoom = {
   publish(input: object): Promise<unknown>
   webSocketMessage(ws: FakeSocket, text: string): Promise<void>
   webSocketClose(ws: FakeSocket): Promise<void>
+  alarm(): Promise<void>
   state: {
+    samples: ReadonlyArray<Sample>
     seats: ReadonlyArray<{ id: string }>
     ownerSeat: string
     speed: number
   }
 }
 
-const roomWith = async () => {
+const roomWith = async (samples: ReadonlyArray<Sample> = []) => {
   const sockets: Array<FakeSocket> = []
   const ctx = {
     blockConcurrencyWhile: (run: () => Promise<void>) => run(),
@@ -63,13 +68,13 @@ const roomWith = async () => {
   await room.publish({
     name: 'Acme',
     game: newGame(),
-    samples: [],
+    samples,
     token: 'secret',
     simVersion: 'test',
   })
   const connect = (): FakeSocket => {
     const ws = new FakeSocket()
-    ws.serializeAttachment({ seat: '', sampleAt: 0 })
+    ws.serializeAttachment({ seat: '' })
     sockets.push(ws)
     return ws
   }
@@ -83,6 +88,10 @@ const hello = (seat: string, token?: string) => ({
   seat,
   name: seat,
   ...(token === undefined ? {} : { token }),
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
 })
 
 describe('RoomObject', () => {
@@ -116,5 +125,32 @@ describe('RoomObject', () => {
     expect(room.state.speed).toBe(1)
     expect(room.state).not.toBeNull()
     expect(sockets.every((ws) => ws.closed === null)).toBe(true)
+  })
+
+  test('a Room with a full list of samples sends each Seat every new one once', async () => {
+    let now = 1_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const first = step(newGame(), 1).game.history[0]!
+    const full = Array.from({ length: ROOM_MAX_SAMPLES }, (_, users) => ({ ...first, users }))
+    const { room, connect, say } = await roomWith(full)
+    const owner = connect()
+    await say(owner, hello('owner', 'secret'))
+    now += 2_000
+    // A refused Intent moves the Room on without a Snapshot, so the guest joins two samples ahead.
+    await say(owner, {
+      _tag: 'Intents',
+      id: 1,
+      intents: [{ ns: 'actions', name: 'sell', args: ['nope'] }],
+    })
+    const guest = connect()
+    await say(guest, hello('guest'))
+    for (let wake = 0; wake < 10; wake += 1) {
+      now += 500
+      await room.alarm()
+    }
+    const received = (ws: FakeSocket) => ws.sent.flatMap((frame) => frame['samples'] ?? [])
+    const added = room.state.samples.slice(-7)
+    expect(received(owner)).toEqual([...full, ...added])
+    expect(received(guest)).toEqual([...full.slice(2), ...added])
   })
 })

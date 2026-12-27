@@ -462,6 +462,16 @@ test('a format 2 Company save opens with an explicit incident state', () => {
   })
 })
 
+test('a save whose story holds an infinite load opens without that load', () => {
+  const game = preseedGame()
+  const era = { stage: 2, from: 0, incidents: 0, heat: { search: Infinity, server: 12 } }
+  const read = readSaveFile(
+    JSON.stringify({ format: SAVE_FORMAT, ...game, story: { ...game.story, eras: [era] } }),
+  )
+  if (read._tag === 'Failure') throw new Error(read.failure)
+  expect(read.success.game.story.eras).toEqual([{ ...era, heat: { server: 12 } }])
+})
+
 test('a file without a format is not a Company file, and one from a newer build says so', () => {
   expect(readSaveFile(JSON.stringify({ hello: 'world' }))).toMatchObject({
     failure: 'The save is not a Company file.',

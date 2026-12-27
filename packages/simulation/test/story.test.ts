@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, test } from 'vitest'
 import { clockOf } from '../src/calendar.ts'
 import { preseedGame } from '../src/company.ts'
 import { HistoryRow, ipoExit } from '../src/exit.ts'
+import { designGame } from '../src/sandbox.ts'
 import { acceptBridge } from '../src/runway.ts'
 import { solveFlow } from '../src/solve.ts'
 import { step } from '../src/step.ts'
@@ -81,6 +82,24 @@ describe('the Company story', () => {
     const after = step(taken, 1).game
     expect(ranOutOfCash(taken, after)).toBe(false)
     expect(storyOf(after).bridge).toBe('taken')
+  })
+
+  test('a Search Engine that restarts under load leaves a save that opens', () => {
+    const design = designGame('delivery')
+    const restarted: Game = {
+      ...design,
+      sandbox: false,
+      nodes: design.nodes.map((node) =>
+        node.type === 'search' ? { ...node, life: { _tag: 'Warming', warm: 0 } } : node,
+      ),
+    }
+    const search = restarted.nodes.find((node) => node.type === 'search')
+    const entry = solveFlow(restarted).nodes[search?.id ?? '']
+    expect(entry?.inbound).toBeGreaterThan(0)
+    expect(entry?.capacity).toBe(0)
+
+    const saved = JSON.stringify(step(restarted, 1).game)
+    expect(storyOf(Schema.decodeUnknownSync(Game)(JSON.parse(saved))).eras).toHaveLength(1)
   })
 
   test('an Exit keeps the story, and older saves still load', () => {

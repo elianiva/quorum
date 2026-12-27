@@ -66,7 +66,11 @@ open Company and decode the player's text, and an import is stored by the save t
   Company file carries. The key wins a tie, because it outlives a commit only when the page closed
   on the write that put it there.
 - A database that refuses a read is not a missing file. With no copy under the key, the Company
-  keeps its row and its file, and the player is told to try again.
+  keeps its row and its file. iOS can end the process behind IndexedDB while the app sleeps, and then
+  every read fails until the page loads anew. So the title page opens that Company with a full page
+  load of `/company`. If the read fails there too, the player is told to try again.
+- JSON writes an infinite number as `null`, and no build reads that. `save-file.ts` drops such a load
+  from the Company story, which a restarted Search Engine wrote before the Solver was fixed.
 - A Company file must carry `format`. `SAVE_FORMAT` is 3, and a file with another format is kept
   aside with a warning. The format is not the build's git hash.
 - A Company that cannot open leaves the list, and its file is removed. An unreadable file is copied

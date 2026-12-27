@@ -178,6 +178,9 @@ const applyCompany = (
   }
   return {
     model: { ...next, saves: withSaves(next.saves, refreshedIndex(savesOf(next.saves), played)) },
+    /* The board may have mounted before the save arrived, with its camera on the default
+       Company. A Company that loads behind a Sandbox or a Room leaves their camera alone. */
+    commands: !aside && next.route._tag === 'Company' ? [FitBoard.make({})] : [],
   }
 }
 

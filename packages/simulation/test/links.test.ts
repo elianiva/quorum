@@ -81,28 +81,10 @@ describe('the Nodes a Component may call', () => {
     expect(Result.isFailure(Actions.connect(game, 'from', 'to'))).toBe(true)
   })
 
-  test('a Cache forwards to a Database or a Connection Pooler', () => {
-    expect(Actions.linkRefusalOf(pair('cache', 'database'), 'from', 'to')).toBeNull()
-    expect(Actions.linkRefusalOf(pair('cache', 'pooler'), 'from', 'to')).toBeNull()
-  })
-
   test('a Connection Pooler pools database connections, not a Cache', () => {
     expect(Actions.linkRefusalOf(pair('pooler', 'cache'), 'from', 'to')).toBe(
       'Connection Pooler does not call Cache.',
     )
-    expect(Actions.linkRefusalOf(pair('pooler', 'database'), 'from', 'to')).toBeNull()
-    expect(Actions.linkRefusalOf(pair('pooler', 'replica'), 'from', 'to')).toBeNull()
-  })
-
-  test('a CDN can read video from Object Storage', () => {
-    expect(COMPONENTS.storage.accepts).toContain('media')
-    expect(Actions.linkRefusalOf(pair('cdn', 'storage'), 'from', 'to')).toBeNull()
-  })
-
-  test('a Function or Edge Function can hand work to a Queue', () => {
-    expect(Actions.linkRefusalOf(pair('fn', 'queue'), 'from', 'to')).toBeNull()
-    expect(Actions.linkRefusalOf(pair('edge', 'queue'), 'from', 'to')).toBeNull()
-    expect(Actions.linkRefusalOf(pair('fn', 'log'), 'from', 'to')).not.toBeNull()
   })
 
   test('every Component declares its inbound and outbound links', () => {

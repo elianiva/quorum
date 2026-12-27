@@ -77,19 +77,6 @@ test('wire: linking the Load Balancers in a circle shows the loop refusal and fi
   expect(complete(p)).toBe(true)
 })
 
-test('a Link that closes a circle is refused as a loop', () => {
-  let p = start('place')
-  p = { ...p, game: { ...p.game, researched: ['load-balancing'] } }
-  p = run(p, PracticeEvent.Arm({ type: 'lb' }), PracticeEvent.Place({ x: 400, y: 100 }))
-  p = run(p, PracticeEvent.Arm({ type: 'lb' }), PracticeEvent.Place({ x: 400, y: 500 }))
-  const [first, second] = p.game.nodes.filter((node) => node.type === 'lb').map((node) => node.id)
-  expect(first && second).toBeTruthy()
-  p = run(p, PracticeEvent.Link({ from: first as string, to: second as string }))
-  expect(p.note).toBeNull()
-  p = run(p, PracticeEvent.Link({ from: second as string, to: first as string }))
-  expect(p.note?.text).toBe('That link would make a loop.')
-})
-
 test('rearrange: box select, move the group, cut a Link', () => {
   let p = start('rearrange')
   expect(goals(p).map((goal) => goal.done)).toEqual([false, false, false])

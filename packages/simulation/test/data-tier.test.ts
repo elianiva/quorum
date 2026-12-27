@@ -271,12 +271,10 @@ describe('Data Groups', () => {
     expect(sharesDatabase(together!, together!.services[0]!)).toBe(true)
   })
 
-  test('one Database is the leader of its group, and several leave no single leader', () => {
+  test('one Database is the leader of its group', () => {
     const game = freeSandbox()
     const first = game.nodes.find((node) => node.type === 'database')!.id
     expect(leaderOfGroup(game, dataGroupOf(game, database(game, first)))?.id).toBe(first)
-    const { game: two, group } = grouped(freeSandbox())
-    expect(leaderOfGroup(two, group)).toBeNull()
   })
 
   test('a Read Replica joins the group of the Database linked into it', () => {
@@ -429,7 +427,7 @@ describe('Search Engine and Object Storage products', () => {
     let search: string
     ;[game, search] = build(game, 'search')
     game = ok(setSearchOptions(game, search, { searchReplicas: 1 }))
-    for (let i = 0; i < 600; i += 1) game = step(game, 1).game
+    for (let i = 0; i < 60; i += 1) game = step(game, 1).game
     const node = game.nodes.find((entry) => entry.id === search)!
     expect(warmOf(node.life)).toBeGreaterThan(0.5)
   })

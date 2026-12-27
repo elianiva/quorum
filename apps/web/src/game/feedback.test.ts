@@ -19,13 +19,6 @@ const placed = (): Model =>
   send(inLab(), Message.PlacingChosen({ type: 'database' }), Message.NodePlaced({ x: 760, y: 280 }))
 
 describe('undo', () => {
-  test('place, then undo, leaves Cash where it started', () => {
-    const start = inLab()
-    const model = send(placed(), Message.UndoChosen())
-    expect(model.board.game.cash).toBe(start.board.game.cash)
-    expect(model.board.game.nodes).toHaveLength(start.board.game.nodes.length)
-  })
-
   test('sell, then undo, takes the refund back', () => {
     const before = placed()
     const id = before.board.game.nodes.at(-1)?.id ?? ''

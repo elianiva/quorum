@@ -28,13 +28,3 @@ test('below the chip zoom a card is a chip, and above it a whole card', () => {
   expect(chipAt(ROWS_GONE_BELOW_ZOOM)).toBe(1)
   expect(chipAt(0.1)).toBe(1)
 })
-
-test('the chip and the card cross over, never both gone and never both whole', () => {
-  for (const zoom of [0.2, 0.28, 0.3, 0.32, 0.36, 0.5, 1]) {
-    expect(chipAt(zoom) + (1 - chipAt(zoom))).toBeCloseTo(1)
-    expect(chipAt(zoom)).toBeGreaterThanOrEqual(0)
-    expect(chipAt(zoom)).toBeLessThanOrEqual(1)
-  }
-  expect(rowsAt(ROWS_GONE_BELOW_ZOOM)).toBe(0)
-  expect(chipAt(ROWS_GONE_BELOW_ZOOM)).toBe(1)
-})

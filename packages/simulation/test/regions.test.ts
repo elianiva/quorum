@@ -25,8 +25,6 @@ describe('moving Nodes between regions', () => {
 
     expect(game.nodes.find((node) => node.id === cluster.id)?.region).toBe('eu')
     expect(game.nodes.find((node) => node.id === storage.id)?.region).toBe('apac')
-    expect(game.nodes.find((node) => node.id === cluster.id)?.region).not.toBe('apac')
-    expect(game.nodes.find((node) => node.id === storage.id)?.region).not.toBe('eu')
   })
 
   test('each region tab shows only its own moved Node when nothing links them', () => {

@@ -318,33 +318,36 @@ test('a board that cannot start is unavailable, and a failed Room shows why', ()
   expect(ticked.board.game.time).toBeGreaterThan(closed.board.game.time)
 })
 
-test('Research suspends board rendering without holding the clock, and closing it resumes rendering', () => {
-  const opened = update(inLab(), Message.PanelOpened({ panel: 'research' }))
-  expect(opened.commands).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        name: 'SyncBoard',
-        args: expect.objectContaining({ suspended: true, paused: false }),
-      }),
-    ]),
-  )
-  const advanced = tick(opened.model)
-  expect(advanced.board.game.time).toBeGreaterThan(opened.model.board.game.time)
-  expect(advanced.panel).toBe('research')
-  for (const message of [Message.PanelClosed(), Message.KeyPressed({ key: 'Escape' })]) {
-    const closed = update(advanced, message)
-    expect(closed.model.panel).toBe('none')
-    expect(closed.model.board.game).toBe(advanced.board.game)
-    expect(closed.commands).toEqual(
+test.each(['research', 'dashboard'] as const)(
+  'the %s panel suspends board rendering without holding the clock, and closing it resumes rendering',
+  (panel) => {
+    const opened = update(inLab(), Message.PanelOpened({ panel }))
+    expect(opened.commands).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           name: 'SyncBoard',
-          args: expect.objectContaining({ suspended: false, paused: false }),
+          args: expect.objectContaining({ suspended: true, paused: false }),
         }),
       ]),
     )
-  }
-})
+    const advanced = tick(opened.model)
+    expect(advanced.board.game.time).toBeGreaterThan(opened.model.board.game.time)
+    expect(advanced.panel).toBe(panel)
+    for (const message of [Message.PanelClosed(), Message.KeyPressed({ key: 'Escape' })]) {
+      const closed = update(advanced, message)
+      expect(closed.model.panel).toBe('none')
+      expect(closed.model.board.game).toBe(advanced.board.game)
+      expect(closed.commands).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: 'SyncBoard',
+            args: expect.objectContaining({ suspended: false, paused: false }),
+          }),
+        ]),
+      )
+    }
+  },
+)
 
 describe('copy, cut, paste, and select all', () => {
   const key = (value: string) => Message.KeyPressed({ key: value })

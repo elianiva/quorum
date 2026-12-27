@@ -20,7 +20,14 @@ import { contextOf, diffOf, line } from './telemetry.ts'
 import { cueNode, noticed } from './reveal.ts'
 import { cueOf } from './cues.ts'
 import { emptyFounder } from '@quorum/simulation/founder'
-import { freshBoard, milestones, sync, withOverlay, type UpdateResult } from './update/shared.ts'
+import {
+  boardCovered,
+  freshBoard,
+  milestones,
+  sync,
+  withOverlay,
+  type UpdateResult,
+} from './update/shared.ts'
 import { isExited } from './company-machine.ts'
 import { isSending, isSent } from './survey-machine.ts'
 import { ledgerOf, Model, clockPaused, EMPTY_PALETTE, EMPTY_ROOM, EMPTY_SURVEY } from './model.ts'
@@ -235,7 +242,7 @@ const boardChanged = (before: Model, after: Model): boolean =>
   before.board.clipboard !== after.board.clipboard ||
   before.board.nodeHistory !== after.board.nodeHistory ||
   clockPaused(before) !== clockPaused(after) ||
-  (before.panel === 'research') !== (after.panel === 'research') ||
+  boardCovered(before) !== boardCovered(after) ||
   cueNode(before) !== cueNode(after) ||
   (onBoard(after.route) && !onBoard(before.route))
 

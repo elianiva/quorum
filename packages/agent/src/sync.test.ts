@@ -1,7 +1,8 @@
 import { newGame } from '@quorum/simulation/company'
 import { describe, expect, test } from 'vitest'
 import { mail, nodeSample, sample } from './fixtures.ts'
-import type { AgentSnapshot } from './snapshot.ts'
+import { UPLOAD_MAX_BYTES, type AgentSnapshot } from './snapshot.ts'
+import { applyUpload, emptyStore } from './store.ts'
 import { uploadOf, type SyncState } from './sync.ts'
 
 const snap = (overrides: Partial<AgentSnapshot> = {}): AgentSnapshot => {
@@ -100,5 +101,51 @@ describe('what the browser uploads', () => {
       state,
     )
     expect(next?.nodes.items['database']?.map((entry) => entry.time)).toEqual([6])
+  })
+
+  test('a large board stays within the byte limit, and the Room holds no gap or duplicate', () => {
+    const sources = Array.from({ length: 20 }, (_, index) => ({
+      id: `server-${index}`,
+      name: 'ロードバランサー',
+      ordinal: index,
+      rate: 1,
+    }))
+    const at = (ticks: number): AgentSnapshot => {
+      const history = Array.from({ length: ticks }, (_, index) => ({
+        ...nodeSample((index + 1) * 10),
+        sources,
+      }))
+      return snap({
+        game: { ...newGame(), time: ticks * 10, history: [] },
+        nodeSamples: Object.fromEntries(
+          Array.from({ length: 100 }, (_, index) => [`node-${index}`, history]),
+        ),
+      })
+    }
+
+    let state = fresh
+    let store = emptyStore()
+    const send = (ticks: number) => {
+      const upload = uploadOf(at(ticks), state)!
+      const body = new TextEncoder().encode(JSON.stringify(upload))
+      expect(body.length).toBeLessThanOrEqual(UPLOAD_MAX_BYTES)
+      const applied = applyUpload(store, upload, ticks)
+      store = applied.store
+      state = {
+        epoch: 'e',
+        rev: applied.ack.rev,
+        acked: applied.ack,
+        headJson: JSON.stringify(upload.head),
+      }
+      const times = store.nodes['node-0']!.map((entry) => entry.time)
+      expect(times).toEqual(times.map((_, index) => (ticks - times.length + 1 + index) * 10))
+      return upload
+    }
+
+    expect(send(30).reset).toBe(true)
+    expect(send(31).reset).toBe(false)
+    // Too many samples for one upload after an outage: the streams start over.
+    expect(send(60).reset).toBe(true)
+    expect(uploadOf(at(60), state)).toBeNull()
   })
 })

@@ -3,11 +3,9 @@ import { AGENT_ROOM_PATH, MCP_PATH } from '@quorum/rpc'
 import { handleMcp, SUPPORTED } from '@quorum/agent/mcp'
 import { isAllowedOrigin } from '@quorum/agent/origin'
 import { isWriteKey, roomIdOf } from '@quorum/agent/room-id'
-import { Upload } from '@quorum/agent/snapshot'
+import { Upload, UPLOAD_MAX_BYTES } from '@quorum/agent/snapshot'
 import type { AgentRooms } from '../contexts/agent/room.ts'
 import { WIKI_PAGES } from './wiki-pages.ts'
-
-const MAX_BODY = 2 * 1024 * 1024
 
 const decodeUpload = Schema.decodeUnknownOption(Upload)
 
@@ -47,7 +45,7 @@ const mcp = async (
     return new Response(null, { status: 405, headers: { Allow: 'POST, OPTIONS' } })
 
   const length = Number(request.headers.get('Content-Length') ?? 0)
-  if (length > MAX_BODY) return tooLarge(origin)
+  if (length > UPLOAD_MAX_BYTES) return tooLarge(origin)
 
   const version = request.headers.get('MCP-Protocol-Version')
   if (version !== null && !(SUPPORTED as ReadonlyArray<string>).includes(version))
@@ -62,7 +60,7 @@ const mcp = async (
     )
 
   const text = await request.text()
-  if (text.length > MAX_BODY) return tooLarge(origin)
+  if (text.length > UPLOAD_MAX_BYTES) return tooLarge(origin)
 
   let body: unknown
   try {
@@ -115,10 +113,10 @@ const room = async (
     if (!type.startsWith('application/json'))
       return json({ error: 'Send the upload as JSON.' }, 415, origin)
     const length = Number(request.headers.get('Content-Length') ?? 0)
-    if (length > MAX_BODY) return tooLarge(origin)
+    if (length > UPLOAD_MAX_BYTES) return tooLarge(origin)
 
     const text = await request.text()
-    if (text.length > MAX_BODY) return tooLarge(origin)
+    if (text.length > UPLOAD_MAX_BYTES) return tooLarge(origin)
 
     let body: unknown
     try {

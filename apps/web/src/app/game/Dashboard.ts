@@ -82,7 +82,7 @@ import { icon } from '../ui/icon.ts'
 import { packetColor } from '@quorum/ui/game/packets'
 import { hitGroups } from '@quorum/ui/primitives/hit-groups'
 import { button } from './inspector/shared.ts'
-import { keyedLazy, type LazyView } from './lazy.ts'
+import { keyedLazy } from './lazy.ts'
 import { perMinute, serviceName, teamName } from './names.ts'
 
 /* The view content and children these helpers pass around. */
@@ -1553,24 +1553,6 @@ let lastAnnotations: Readonly<{
   marks: ReadonlyArray<Annotation>
 }> | null = null
 
-const lazy = (): (<A extends ReadonlyArray<unknown>>(
-  view: (...args: A) => Content,
-  args: A,
-) => Content) => {
-  let kept: LazyView | null = null
-  return (view, args) => {
-    if (
-      kept !== null &&
-      kept.args.length === args.length &&
-      kept.args.every((value, index) => value === args[index])
-    )
-      return kept.view
-    const built = view(...args)
-    kept = { args, view: built }
-    return built
-  }
-}
-
 type Exemplar = Readonly<{ t: string; p99: number; kind: RequestKind }>
 
 const NO_EXEMPLARS: ReadonlyArray<Exemplar> = []
@@ -2064,13 +2046,14 @@ const timeSeries = (
 const lazyChart = keyedLazy()
 
 const keptSpec = (spec: SeriesSpec, h: H<Message>): SeriesSpec => {
+  const t = copy(h)
   const said = JSON.stringify(spec)
   const last = specs.get(spec.key)
-  if (last !== undefined && last.said === said && last.h === h) return last.spec
-  specs.set(spec.key, { said, h, spec })
+  if (last !== undefined && last.said === said && last.t === t) return last.spec
+  specs.set(spec.key, { said, t, spec })
   return spec
 }
-const specs = new Map<string, Readonly<{ said: string; h: H<Message>; spec: SeriesSpec }>>()
+const specs = new Map<string, Readonly<{ said: string; t: Messages; spec: SeriesSpec }>>()
 
 const timeSeriesView = (...input: ChartInput): Content => {
   const [rows, marks, exemplars, spec, width, hover, compared, table, blocks, tier, scale, h] =
@@ -2230,7 +2213,19 @@ const stat = (
   background = false,
   signed = false,
 ): Content =>
-  lazyStat(key, statView, [key, title, value, level, rows, dataKey, color, h, background, signed])
+  lazyStat(key, statView, [
+    key,
+    title,
+    value,
+    level,
+    rows,
+    dataKey,
+    color,
+    panelWidthOf(4, 12) - PANEL_PADDING,
+    h,
+    background,
+    signed,
+  ])
 
 const lazyStat = keyedLazy()
 
@@ -2242,6 +2237,7 @@ const statView = (
   rows: ReadonlyArray<Row>,
   dataKey: string,
   color: string,
+  width: number,
   h: H<Message>,
   background: boolean,
   signed: boolean,
@@ -2289,7 +2285,7 @@ const statView = (
                 title,
                 data: rows,
                 responsive: true,
-                width: panelWidthOf(4, 12) - PANEL_PADDING,
+                width,
                 height: 46,
                 margin: { top: 0, right: 0, bottom: 0, left: 0 },
                 defs: [gradient(`stat-${key}`, color, h)],
@@ -2771,15 +2767,13 @@ const stateTimeline = (
   span: string,
   h: H<Message>,
 ): Content =>
-  lazyStateTimeline(stateTimelineView, [
+  lazyPanel('state-timeline', stateTimelineView, [
     tracks,
     Math.floor(model.board.game.time / NODE_HISTORY_EVERY_SIM_SECONDS) *
       NODE_HISTORY_EVERY_SIM_SECONDS,
     span,
     h,
   ])
-
-const lazyStateTimeline = lazy()
 
 const stateTimelineView = (
   tracks: ReadonlyArray<NodeTrack>,
@@ -4705,15 +4699,13 @@ const LIMIT_COLOR: Record<Limit, string> = {
 }
 
 const resourceTimeline = (model: Model, tracks: ReadonlyArray<NodeTrack>, h: H<Message>): Content =>
-  lazyResourceTimeline(resourceTimelineView, [
+  lazyPanel('resources', resourceTimelineView, [
     model.board.nodeHistory,
     tracks,
     Math.floor(model.board.game.time / NODE_HISTORY_EVERY_SIM_SECONDS) *
       NODE_HISTORY_EVERY_SIM_SECONDS,
     h,
   ])
-
-const lazyResourceTimeline = lazy()
 
 const resourceTimelineView = (
   history: Model['board']['nodeHistory'],

@@ -795,7 +795,6 @@ let keptMarks: Readonly<{
   layout: Areas
   key: string
   focus: ResearchId
-  h: H<Message>
   view: Content
 }> | null = null
 
@@ -1160,17 +1159,11 @@ const tree = (
   for (const { entry } of layout.spots.values()) states.set(entry.id, stateOf(game, entry))
   const searching = found.size > 0
   const key = `${[...states.values()].join()}:${open}`
-  if (
-    keptMarks?.layout !== layout ||
-    keptMarks.key !== key ||
-    keptMarks.focus !== focus.id ||
-    keptMarks.h !== h
-  )
+  if (keptMarks?.layout !== layout || keptMarks.key !== key || keptMarks.focus !== focus.id)
     keptMarks = {
       layout,
       key,
       focus: focus.id,
-      h,
       view: marks(
         layout,
         researchLinks(input, focus.id),

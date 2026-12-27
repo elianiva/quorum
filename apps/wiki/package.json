@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/measure.ts --if-stale && vite build --config vite.site.config.ts && node scripts/site-artifacts.ts",
+    "build": "vite build --config vite.site.config.ts && node scripts/site-artifacts.ts",
+    "build:release": "node scripts/measure.ts --if-stale && pnpm build",
     "measurements": "node scripts/measure.ts",
     "changelog:render": "node scripts/changelog.ts render",
     "changelog:write": "node scripts/changelog.ts write",

@@ -9,8 +9,11 @@ const CACHE = 'quorum-' + BUILD
 const SERVER = /^\/(?:api|q|mcp)(?:\/|$)/
 /* Hashed code and the art load on first use and stay for the next visit. */
 const RUNTIME = /^\/(?:assets|art)\//
-/* The page marks the reload as an update before the worker navigates it. */
-const UPDATE_SETTLE_MS = 500
+/* A page reloads itself after an update and keeps its address (UPDATE_RELOAD_MS in pwa.ts). The
+   worker knows only the address a window first loaded, so it moves the windows that are left. */
+const UPDATE_SETTLE_MS = 4000
+/* A failed install leaves its cache behind, so only a worker that ran before makes this an update. */
+let replaces = false
 
 /* A redirected response cannot answer a navigation: the browser fails the load with ERR_FAILED.
    Rebuild it from its body so the cache never holds the flag. */
@@ -26,6 +29,7 @@ function clean(response) {
 }
 
 self.addEventListener('install', function (event) {
+  replaces = self.registration.active !== null
   event.waitUntil(
     caches
       .open(CACHE)
@@ -59,30 +63,29 @@ self.addEventListener('activate', function (event) {
           stale.map(function (key) {
             return caches.delete(key)
           }),
-        ).then(function () {
-          return stale.length > 0
-        })
+        )
       })
-      .then(function (replaced) {
-        return self.clients.claim().then(function () {
-          if (!replaced) return
-          return new Promise(function (resolve) {
-            setTimeout(resolve, UPDATE_SETTLE_MS)
-          }).then(function () {
-            return self.clients.matchAll({ type: 'window' }).then(function (windows) {
-              return Promise.all(
-                windows.map(function (client) {
-                  return client.navigate(client.url).catch(function () {
-                    return null
-                  })
-                }),
-              )
+      .then(function () {
+        return self.clients.claim()
+      })
+      .then(function () {
+        if (!replaces) return
+        return self.clients.matchAll({ type: 'window' }).then(function (windows) {
+          /* Activation must not wait for this: a navigation waits for the worker to activate. */
+          setTimeout(function () {
+            windows.forEach(function (client) {
+              client.navigate(client.url).catch(function () {})
             })
-          })
+          }, UPDATE_SETTLE_MS)
         })
       }),
   )
 })
+
+/* A browser that refuses its storage still has the network. */
+function stored(request) {
+  return caches.match(request, { ignoreVary: true }).catch(function () {})
+}
 
 function bypass(request, url) {
   if (request.method !== 'GET') return true
@@ -98,8 +101,8 @@ function refreshShell(request) {
     caches
       .open(CACHE)
       .then(function (cache) {
-        return clean(copy).then(function (stored) {
-          return cache.put('/', stored)
+        return clean(copy).then(function (shell) {
+          return cache.put('/', shell)
         })
       })
       .catch(function () {})
@@ -114,7 +117,7 @@ self.addEventListener('fetch', function (event) {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      caches.match('/', { ignoreVary: true }).then(function (shell) {
+      stored('/').then(function (shell) {
         /* The stored shell paints at once; the refresh lands for the next visit. */
         if (shell) {
           refreshShell(request).catch(function () {})
@@ -129,7 +132,7 @@ self.addEventListener('fetch', function (event) {
   }
 
   event.respondWith(
-    caches.match(request, { ignoreVary: true }).then(function (cached) {
+    stored(request).then(function (cached) {
       if (cached) return cached
       return fetch(request).then(function (response) {
         if (response.ok && RUNTIME.test(url.pathname)) {

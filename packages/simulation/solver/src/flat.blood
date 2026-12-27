@@ -6,7 +6,8 @@ const WIDE_REPLICA_MS: f64 = 2.0
 
 /// A Component with one capacity for every kind.
 pub fn flat_model(capacity: f64, arriving: [f64; 33], order: Order, fixed_ms: f64, variable_ms: f64, boost: f64, mut out: Model) {
-    let utilization: f64 = if capacity == std.f64.INFINITY { 0.0 } else { order.sum(arriving) / (capacity * boost) }
+    let rate = order.sum(arriving)
+    let utilization: f64 = if capacity == std.f64.INFINITY { 0.0 } else if capacity > 0.0 { rate / (capacity * boost) } else if rate > 0.0 { NO_CAPACITY_UTILIZATION } else { 0.0 }
     let slow = variable_ms + wait_for(variable_ms, utilization, 1.0)
     out.clear()
     out.utilization = utilization

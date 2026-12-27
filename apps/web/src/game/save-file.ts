@@ -217,12 +217,37 @@ const migrateV2 = (file: Record<string, unknown>): Record<string, unknown> => ({
   format: SAVE_FORMAT,
 })
 
+/* A Search Engine that had just restarted once put an infinite load in the Company story. JSON
+   writes that as null, which no build can read, so the entry goes and the Company opens. */
+const repairStory = (file: Record<string, unknown>): Record<string, unknown> => {
+  const story = objectOf(file['story'])
+  const eras = story?.['eras']
+  if (!Array.isArray(eras)) return file
+  return {
+    ...file,
+    story: {
+      ...story,
+      eras: eras.map((entry) => {
+        const era = objectOf(entry)
+        const heat = objectOf(era?.['heat'])
+        if (heat === null) return entry
+        return {
+          ...era,
+          heat: Object.fromEntries(Object.entries(heat).filter(([, load]) => load !== null)),
+        }
+      }),
+    },
+  }
+}
+
 const migrateFrom = (version: number, file: Record<string, unknown>): Record<string, unknown> =>
-  version === FIRST_FORMAT
-    ? migrateV2(migrateV1(file))
-    : version === SECOND_FORMAT
-      ? migrateV2(file)
-      : file
+  repairStory(
+    version === FIRST_FORMAT
+      ? migrateV2(migrateV1(file))
+      : version === SECOND_FORMAT
+        ? migrateV2(file)
+        : file,
+  )
 
 export const readSaveFile = (json: string): Result.Result<ReadSave, string> => {
   let parsed: unknown

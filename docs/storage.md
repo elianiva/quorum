@@ -22,7 +22,7 @@ files.
 | `quorum.agent.rooms`    | A write key and Room id per Company, with Agent access on     | `agent-room.ts`               | Written when a Room is first needed               |
 | `quorum.room.name`      | The display name other Seats see                              | `room-socket.ts`              | Written when the player sets it                   |
 | `quorum.analytics.v1`   | The monthly and session event budget                          | `analytics-budget.ts`         | Written per captured event                        |
-| `quorum.playlog.v1`     | The last 2,000 support log lines                              | `playlog.ts`, developer panel | Capped, written after a batch                     |
+| `quorum.playlog.v1`     | The newest support log lines, 2,000 lines or 1M characters    | `playlog.ts`, developer panel | Capped, rewritten whole after a batch             |
 | `quorum.save.held.v1`   | Ids of Companies the list named but this build could not read | `PruneSaves`                  | Appended on boot; `PruneSaves` spares their files |
 | `quorum.save.broken.v1` | The last Company file this build could not read               | Nothing; a support copy       | Replaced by a failure, cleared by an import       |
 
@@ -77,8 +77,11 @@ open Company and decode the player's text, and an import is stored by the save t
   to `quorum.save.broken.v1` first, so the warning shows once instead of on every load.
 - Settings, the Founder, Sandbox progress, the agent Rooms, and the analytics budget
   decode with their schemas or guards. A bad value falls back to the default rather than throwing.
-- The support log is filtered to well-formed lines and capped at 2,000. It shares the quota with
-  the saves, so it does not grow without bound.
+- The support log is filtered to well-formed lines, and it keeps the newest 2,000 lines or 1,000,000
+  characters, whichever ends first. Every write rewrites it whole on the main thread, and it shares
+  the quota of 5,242,880 characters with the closing save, so the character cap bounds both costs. A
+  `Sample` line lists only the busy Nodes, those at half their Capacity or more or in trouble, and
+  counts the rest under `quietNodes`.
 
 ## Save format
 

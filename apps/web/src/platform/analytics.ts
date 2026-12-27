@@ -4,7 +4,7 @@ import { eraOf } from '@quorum/simulation/lookups'
 import { bottleneckOf } from '@quorum/simulation/solve'
 import type { Game } from '@quorum/simulation/state'
 import { SIM_VERSION } from '@quorum/simulation/version'
-import { eventsOf } from '../game/analytics-bridge.ts'
+import { eventsOf, type AnalyticsEvent } from '../game/analytics-bridge.ts'
 import { allow } from '../game/analytics-budget.ts'
 import { clockPaused, ledgerOf, type Model } from '../game/model.ts'
 import { loadPrefs } from '../game/prefs-store.ts'
@@ -40,6 +40,8 @@ export const componentUrl = (id: string, locale: Locale = 'en'): string =>
 let client: Client | null = null
 let starting = false
 let latest: Model | null = null
+/* What the player did while PostHog was still downloading. */
+let early: Array<AnalyticsEvent & Readonly<{ timestamp: Date }>> = []
 let enabled = typeof window === 'undefined' ? true : loadPrefs().analytics
 let ended = false
 let startedAt = Date.now()
@@ -182,11 +184,15 @@ const start = async (model: Entry): Promise<void> => {
     if (!enabled) posthog.opt_out_capturing()
     posthog.register({ app_surface: 'game', sim_version: SIM_VERSION })
     posthog.capture('app:session_start', sessionStart(model))
+    if (latest !== null) observe(latest)
+    for (const { event, properties, timestamp } of early)
+      posthog.capture(event, properties, { timestamp })
     setInterval(heartbeat, HEARTBEAT_MS)
     window.addEventListener('pagehide', end)
   } catch (error) {
     if (import.meta.env.DEV) console.error('Analytics did not start', error)
   } finally {
+    early = []
     starting = false
   }
 }
@@ -223,13 +229,16 @@ export const forward = (
   entries: ReadonlyArray<LogEntry>,
   game: Game | undefined = latest?.board.game,
 ): void => {
-  if (client === null || game === undefined || entries.length === 0) return
+  if (game === undefined || entries.length === 0) return
+  if (client === null && !(starting && enabled)) return
   for (const event of eventsOf(entries, { game, seenComponents }))
-    client.capture(event.event, event.properties)
+    if (client === null) early.push({ ...event, timestamp: new Date() })
+    else client.capture(event.event, event.properties)
 }
 
 export const setAnalyticsEnabled = (next: boolean): void => {
   enabled = next
+  if (!next) early = []
   if (client === null) return
   if (next) client.opt_in_capturing()
   else client.opt_out_capturing()

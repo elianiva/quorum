@@ -24,6 +24,7 @@ import {
   openRoom,
   resting,
   restoreRoom,
+  sampledTo,
   setSpeed,
   snapshotOf,
   startVote,
@@ -38,9 +39,11 @@ import { SIM_VERSION } from '@quorum/simulation/version'
 
 export type RoomEnv = Readonly<{ SENTRY_DSN?: string }>
 
-type Attachment = Readonly<{ seat: string; sampleAt: number }>
+// `sentTo` is the `sampledTo` of the last Samples the socket got. A socket that hibernated through a
+// deploy can still hold an attachment from before `sentTo`.
+type Attachment = Readonly<{ seat: string; sentTo?: number }>
 
-const NO_SEAT: Attachment = { seat: '', sampleAt: 0 }
+const NO_SEAT: Attachment = { seat: '' }
 
 const MAX_SOCKETS_PER_ROOM = ROOM_MAX_SEATS * 3
 
@@ -212,7 +215,10 @@ class RoomObjectBase extends DurableObject<RoomEnv> implements RoomStub {
       other.serializeAttachment(NO_SEAT)
       other.close(4000, 'Seat moved')
     }
-    ws.serializeAttachment({ seat: seat.id, sampleAt: 0 } satisfies Attachment)
+    ws.serializeAttachment({
+      seat: seat.id,
+      sentTo: sampledTo(next.state),
+    } satisfies Attachment)
     await this.save()
     this.send(ws, {
       _tag: 'Welcome',
@@ -226,10 +232,6 @@ class RoomObjectBase extends DurableObject<RoomEnv> implements RoomStub {
       speed: next.state.speed,
       vote: openVoteOf(next.state.vote),
     })
-    ws.serializeAttachment({
-      seat: seat.id,
-      sampleAt: next.state.samples.length,
-    } satisfies Attachment)
     this.seats()
     if (next.newSeat) this.everyone({ _tag: 'Joined', seat }, ws)
     await this.schedule()
@@ -392,7 +394,7 @@ class RoomObjectBase extends DurableObject<RoomEnv> implements RoomStub {
     this.send(ws, { _tag: 'Snapshot', ...snapshotOf(current) })
     ws.serializeAttachment({
       seat: this.seatOf(ws),
-      sampleAt: current.samples.length,
+      sentTo: sampledTo(current),
     } satisfies Attachment)
   }
 
@@ -518,16 +520,22 @@ class RoomObjectBase extends DurableObject<RoomEnv> implements RoomStub {
     if (current === null) return
     const texts = new Map<number, string>()
     for (const ws of this.ctx.getWebSockets()) {
-      const attachment = (ws.deserializeAttachment() as Attachment | null) ?? NO_SEAT
-      if (attachment.seat === '') continue
+      const { seat, sentTo } = (ws.deserializeAttachment() as Attachment | null) ?? NO_SEAT
+      if (seat === '') continue
+      if (sentTo === undefined) {
+        // Nothing says which Samples this Seat holds, so it reconnects for a full Welcome.
+        ws.close(4000, 'Reconnect')
+        continue
+      }
       const text =
-        texts.get(attachment.sampleAt) ??
-        JSON.stringify(encode({ _tag: 'Snapshot', ...snapshotOf(current, attachment.sampleAt) }))
-      texts.set(attachment.sampleAt, text)
+        texts.get(sentTo) ??
+        JSON.stringify(encode({ _tag: 'Snapshot', ...snapshotOf(current, sentTo) }))
+      texts.set(sentTo, text)
       this.sendText(ws, text)
+      // A Room that restarts can wake up to one save behind what it already sent.
       ws.serializeAttachment({
-        seat: attachment.seat,
-        sampleAt: current.samples.length,
+        seat,
+        sentTo: Math.max(sentTo, sampledTo(current)),
       } satisfies Attachment)
     }
   }

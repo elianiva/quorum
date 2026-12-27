@@ -26,6 +26,7 @@ import { researchReady, resizePrice } from '@quorum/simulation/lookups'
 import { solveFlow } from '@quorum/simulation/solve'
 import { NEW_ENGINEER, type Postmortem, type WorkItem } from '@quorum/simulation/state'
 import { moraleSeconds, offsiteCost, offsiteSeconds, teamOutputs } from '@quorum/simulation/team'
+import { step } from '@quorum/simulation/step'
 import * as Work from '@quorum/simulation/work'
 import { SHARED } from '@quorum/simulation/clipboard'
 import { presetPlan } from '@quorum/simulation/parts'
@@ -3141,6 +3142,35 @@ test('a Seat that joins is announced to the others', () => {
   ).model
   expect(joined.toast?.message).toBe('Ada joined the Room.')
   expect(joined.toast?.tone).toBe('plain')
+})
+
+test('a dropped Seat that comes back folds each Sample into the Dashboard once', () => {
+  const base = inLab()
+  const sample = step(base.board.game, 1).game.history[0]!
+  const frame = (time: number, count: number) => ({
+    revision: 2,
+    game: { ...base.board.game, time },
+    samples: Array.from({ length: count }, () => sample),
+    seats: [],
+    owner: 'tab-1',
+    speed: 1,
+    vote: null,
+  })
+  const online = live({ ...base, board: { ...base.board, game: frame(900, 0).game } }, false)
+  const played = update(
+    online,
+    Message.RoomReceived({ message: { _tag: 'Snapshot', time: 910, ...frame(910, 10) } }),
+  ).model
+  const dropped = update(played, Message.RoomStatusChanged({ status: 'closed' })).model
+  const back = update(
+    dropped,
+    Message.RoomReceived({
+      message: { _tag: 'Welcome', simVersion: 'test', seat: 'tab-2', ...frame(915, 600) },
+    }),
+  ).model
+  const counted = back.board.dashboard.history.hour.reduce((sum, block) => sum + block.count, 0)
+  expect(counted).toBe(15)
+  expect(back.board.game.history).toHaveLength(600)
 })
 
 describe('clock reasons', () => {

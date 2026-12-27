@@ -403,9 +403,13 @@ export const finalOf = (
   samples: state.samples,
 })
 
+// Samples carry no time. The Room records one each time the sim clock enters a new whole second, so
+// that second numbers the newest Sample, and it keeps counting after the list drops its oldest.
+export const sampledTo = (state: RoomState): number => Math.floor(state.game.time)
+
 export const snapshotOf = (
   state: RoomState,
-  from = 0,
+  sentTo = Number.NEGATIVE_INFINITY,
 ): Readonly<{
   revision: number
   time: number
@@ -419,7 +423,9 @@ export const snapshotOf = (
   revision: state.revision,
   time: state.game.time,
   game: state.game,
-  samples: state.samples.slice(from),
+  samples: state.samples.slice(
+    Math.max(0, state.samples.length - Math.max(0, sampledTo(state) - sentTo)),
+  ),
   seats: state.seats,
   owner: state.ownerSeat,
   speed: state.speed,

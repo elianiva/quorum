@@ -2,7 +2,19 @@
 set -euo pipefail
 
 step() {
-	printf '\n==> %s\n' "$1"
+	printf '\n==> %s (%ss)\n' "$1" "$SECONDS"
+}
+
+logs="$(mktemp -d)"
+trap 'rm -rf "$logs"' EXIT
+
+# Prints a background job's output in one piece, then fails if the job failed.
+finish() {
+	local status=0
+	wait "$2" || status=$?
+	step "$1"
+	cat "$logs/$3"
+	return "$status"
 }
 
 step 'Check Node.js version'
@@ -23,23 +35,33 @@ if [[ "$current_pnpm" != "$pnpm_version" ]]; then
 fi
 pnpm --version
 
+# These three share no files, so the downloads overlap.
+bash scripts/vendor-effect.sh >"$logs/effect" 2>&1 &
+effect_pid=$!
+scripts/install-blood.sh >"$logs/blood" 2>&1 &
+blood_pid=$!
+
 step 'Install workspace dependencies'
 pnpm install --frozen-lockfile
 
-step 'Vendor the Effect source for reference'
-bash scripts/vendor-effect.sh
+# The tests run headless, so Chromium needs only its shell.
+(cd packages/simulation && pnpm exec playwright install --only-shell --no-progress chromium firefox webkit) >"$logs/playwright" 2>&1 &
+playwright_pid=$!
 
-step 'Install Blood for the Solver, the content compiler, and the models'
-scripts/install-blood.sh
+finish 'Vendor the Effect source for reference' "$effect_pid" effect
+finish 'Install Blood for the Solver, the content compiler, and the models' "$blood_pid" blood
 if ! grep -Fq '.blood/bin' "$HOME/.bashrc" 2>/dev/null; then
   echo 'export PATH="$HOME/.blood/bin:$PATH"' >> "$HOME/.bashrc"
 fi
 
-step 'Build the generated catalog and solver.wasm'
-pnpm exec turbo run content
-
-step 'Install Playwright browsers for pnpm test:engines'
-(cd packages/simulation && pnpm exec playwright install chromium firefox webkit)
+# This waits for the Blood install because both use apt, which allows one install at a time.
+step 'Install system libraries for WebKit'
 if sudo -n true 2>/dev/null; then
   (cd packages/simulation && sudo -n env "PATH=$PATH" pnpm exec playwright install-deps webkit)
 fi
+
+finish 'Install Playwright browsers for pnpm test:engines' "$playwright_pid" playwright
+
+# Setup leaves out the generated catalog and solver.wasm, which take 35 s to build in a new orb.
+# The first command that needs them builds them.
+step 'Setup finished'

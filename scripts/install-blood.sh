@@ -22,7 +22,7 @@ if ! has_llvm; then
     exit 1
   fi
   sudo -n apt-get update -qq
-  sudo -n apt-get install -y -qq "clang-$LLVM" "lld-$LLVM"
+  sudo -n apt-get install -y -qq --no-install-recommends "clang-$LLVM" "lld-$LLVM"
   for tool in clang wasm-ld; do
     sudo -n ln -sf "/usr/lib/llvm-$LLVM/bin/$tool" "/usr/local/bin/$tool"
   done

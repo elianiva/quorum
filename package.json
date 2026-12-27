@@ -22,8 +22,8 @@
     "fuzz:wiki": "node bombadil/serve.ts wiki 4173 & bombadil browser test --headless --time-limit 5m http://localhost:4173/ bombadil/wiki.ts; kill $!",
     "fuzz:game": "node bombadil/serve.ts web 4174 & bombadil browser test --headless --time-limit 5m http://localhost:4174/ bombadil/game.ts; kill $!",
     "test:full": "FULL_TESTS=1 turbo run test --concurrency=50%",
-    "test:engines": "pnpm --filter @quorum/simulation test:engines",
-    "measurements": "node apps/wiki/scripts/measure.ts",
+    "test:engines": "turbo run content && pnpm --filter @quorum/simulation test:engines",
+    "measurements": "turbo run content && node apps/wiki/scripts/measure.ts",
     "deploy": "turbo run content && alchemy deploy --stage prod"
   },
   "devDependencies": {

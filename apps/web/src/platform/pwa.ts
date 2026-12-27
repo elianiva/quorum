@@ -172,9 +172,12 @@ export const startPwa = (): void => {
   window.addEventListener('online', onConnection)
   window.addEventListener('offline', onConnection)
   if ('serviceWorker' in navigator) {
-    const controlled = navigator.serviceWorker.controller !== null
+    let controlled = navigator.serviceWorker.controller !== null
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!controlled) return
+      if (!controlled) {
+        controlled = true
+        return
+      }
       markUpdated()
       window.setTimeout(() => window.location.reload(), UPDATE_RELOAD_MS)
     })

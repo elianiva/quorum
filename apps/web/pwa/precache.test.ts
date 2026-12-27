@@ -75,6 +75,15 @@ describe('the service worker install list', () => {
     ])
   })
 
+  test('leaves out the source maps, which the deploy deletes', () => {
+    const maps: ReadonlyArray<OutputEntry> = [
+      { fileName: 'assets/index-abc.js.map', kind: 'asset' },
+      { fileName: 'assets/compute.worker-ghi.js.map', kind: 'asset' },
+      { fileName: 'assets/foley.worker-jkl.js.map', kind: 'asset' },
+    ]
+    expect(precacheOf([...outputs, ...maps], publicFiles)).toEqual(precacheOf(outputs, publicFiles))
+  })
+
   test('the art, og.png, and the worker itself are never precached', () => {
     expect(excludedFromCache('index.html')).toBe(false)
     expect(excludedFromCache('og.png')).toBe(true)
@@ -106,6 +115,7 @@ test('install fetches every file past the HTTP cache and takes over at once', as
     addEventListener: (type: string, listener: (event: unknown) => void) => {
       listeners[type] = listener
     },
+    registration: { active: null },
     skipWaiting: async () => {
       skipped += 1
     },
@@ -131,16 +141,23 @@ test('install fetches every file past the HTTP cache and takes over at once', as
   expect(await stored.get('/')?.text()).toBe('<html>/</html>')
 })
 
-const activate = async (stale: ReadonlyArray<string>) => {
+const activate = async (stale: ReadonlyArray<string>, active: object | null) => {
   const source = serviceWorkerSource('new', ['/'])
   const listeners: Record<string, (event: unknown) => void> = {}
   const deleted: Array<string> = []
   const navigated: Array<string> = []
+  /* The browser holds a navigation until the worker is active, so this one never ends. */
+  const navigate = (url: string) => {
+    navigated.push(url)
+    return new Promise<null>(() => undefined)
+  }
   let claimed = 0
   const scope = {
     addEventListener: (type: string, listener: (event: unknown) => void) => {
       listeners[type] = listener
     },
+    registration: { active },
+    skipWaiting: async () => undefined,
     clients: {
       claim: async () => {
         claimed += 1
@@ -148,31 +165,29 @@ const activate = async (stale: ReadonlyArray<string>) => {
       matchAll: async () => [
         {
           url: 'https://play.example/company',
-          navigate: async (url: string) => {
-            navigated.push(url)
-            return null
-          },
+          navigate,
         },
         {
           url: 'https://play.example/',
-          navigate: async (url: string) => {
-            navigated.push(url)
-            return null
-          },
+          navigate,
         },
       ],
     },
   }
   const cachesStub = {
+    open: async () => ({ put: async () => undefined }),
     keys: async () => stale,
     delete: async (key: string) => {
       deleted.push(key)
       return true
     },
   }
-  new Function('self', 'caches', source)(scope, cachesStub)
+  new Function('self', 'caches', 'fetch', source)(scope, cachesStub, async () => new Response(''))
   let done: Promise<unknown> = Promise.resolve()
-  listeners.activate({ waitUntil: (promise: Promise<unknown>) => (done = promise) })
+  const event = { waitUntil: (promise: Promise<unknown>) => (done = promise) }
+  listeners.install(event)
+  await done
+  listeners.activate(event)
   await vi.runAllTimersAsync()
   await done
   return { deleted, claimed, navigated }
@@ -181,7 +196,7 @@ const activate = async (stale: ReadonlyArray<string>) => {
 test('activate deletes the old cache and navigates the windows that still run it', async () => {
   vi.useFakeTimers()
   try {
-    const result = await activate(['quorum-old', 'quorum-new', 'other'])
+    const result = await activate(['quorum-old', 'quorum-new', 'other'], {})
     expect(result.deleted).toEqual(['quorum-old'])
     expect(result.claimed).toBe(1)
     expect(result.navigated).toEqual(['https://play.example/company', 'https://play.example/'])
@@ -190,11 +205,11 @@ test('activate deletes the old cache and navigates the windows that still run it
   }
 })
 
-test('a first install claims the page without navigating it', async () => {
+test('a first install clears what failed installs left and does not navigate the page', async () => {
   vi.useFakeTimers()
   try {
-    const result = await activate(['other'])
-    expect(result.deleted).toEqual([])
+    const result = await activate(['quorum-failed', 'other'], null)
+    expect(result.deleted).toEqual(['quorum-failed'])
     expect(result.claimed).toBe(1)
     expect(result.navigated).toEqual([])
   } finally {
@@ -288,6 +303,37 @@ test('a navigation with no stored shell reads the network and stores it', async 
   expect(await stored.get('/')?.text()).toBe('<html>first</html>')
 })
 
+test('a refused cache falls back to the network', async () => {
+  const source = serviceWorkerSource('abc123', ['/'])
+  const listeners: Record<string, (event: unknown) => void> = {}
+  const refused = async () => {
+    throw new DOMException('refused', 'UnknownError')
+  }
+  const scope = {
+    addEventListener: (type: string, listener: (event: unknown) => void) => {
+      listeners[type] = listener
+    },
+    location: { origin: 'https://play.example' },
+  }
+  const fetchStub = async () => new Response('from the network')
+  new Function('self', 'caches', 'fetch', source)(
+    scope,
+    { match: refused, open: refused },
+    fetchStub,
+  )
+  for (const request of [
+    { method: 'GET', mode: 'navigate', url: 'https://play.example/company' },
+    { method: 'GET', mode: 'no-cors', url: 'https://play.example/assets/index-abc.js' },
+  ]) {
+    let answered: Promise<Response> = Promise.resolve(new Response())
+    listeners.fetch({
+      request,
+      respondWith: (promise: Promise<Response>) => (answered = promise),
+    })
+    expect(await (await answered).text()).toBe('from the network')
+  }
+})
+
 test('the worker caches the shell at / and strips redirects from what it stores', async () => {
   const source = serviceWorkerSource('abc123', ['/'])
   expect(source).not.toContain('/index.html')
@@ -300,6 +346,7 @@ test('the worker caches the shell at / and strips redirects from what it stores'
     addEventListener: (type: string, listener: (event: unknown) => void) => {
       listeners[type] = listener
     },
+    registration: { active: null },
     skipWaiting: async () => undefined,
   }
   const cachesStub = {

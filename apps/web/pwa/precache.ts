@@ -23,7 +23,10 @@ const PUBLIC = new Set([
 
 export const excludedFromCache = (path: string): boolean => {
   const clean = path.replace(/^\/+/, '')
-  return clean === 'og.png' || clean === 'sw.js' || clean.startsWith('art/')
+  /* The Sentry plugin deletes the source maps after the upload, and one missing file fails the install. */
+  return (
+    clean === 'og.png' || clean === 'sw.js' || clean.startsWith('art/') || clean.endsWith('.map')
+  )
 }
 
 export const precacheOf = (

@@ -12,7 +12,7 @@ import {
 import { activeIncident, Game } from '@quorum/simulation/state'
 import { IPO_BURN_SECONDS, PRE_IPO_STAGE } from '@quorum/simulation/ipo'
 import { Message } from '../message.ts'
-import { Model, currentFile, hasCompany, offCompany, playingId } from '../model.ts'
+import { Model, currentFile, hasCompany, offCompany, playingId, roomLive } from '../model.ts'
 import { Result } from 'effect'
 import { cheatCash, cheatInsight } from '../cheats.ts'
 import { decodeSave, encodeSave, readSaveFile, saveFileName } from '../save-file.ts'
@@ -32,6 +32,7 @@ import {
   toasted,
   withToast,
   act,
+  type AnyCommand,
   type Dispatch,
   type MessageCases,
   type UpdateResult,
@@ -85,6 +86,18 @@ const adopt = (model: Model, json: string): Model => {
   }
 }
 
+const importRefusal = (model: Model): string | null =>
+  offCompany(model)
+    ? say(model).toasts.noSaveHere
+    : roomLive(model)
+      ? say(model).room.notAvailable
+      : null
+
+const askImport = (model: Model, ask: AnyCommand): UpdateResult => {
+  const refused = importRefusal(model)
+  return refused === null ? { model, commands: [ask] } : withToast(model, refused, 'warn')
+}
+
 const applyImport = (
   model: Model,
   route: Dispatch,
@@ -92,13 +105,18 @@ const applyImport = (
   asNew: boolean,
 ): UpdateResult => {
   if (text === null) return { model }
-  if (offCompany(model)) return withToast(model, say(model).toasts.noSaveHere, 'warn')
+  const refused = importRefusal(model)
+  if (refused !== null) return withToast(model, refused, 'warn')
   const decoded = decodeSave(text)
   if (Result.isFailure(decoded))
     return withToast(model, reasonIn(say(model), decoded.failure), 'warn')
-  const fresh = asNew || playingId(model) === null
-  const started = fresh ? adopt(model, decoded.success) : model
-  const id = fresh ? savesOf(started.saves).lastPlayed : playingId(model)
+  const playing = asNew ? null : playingId(model)
+  const fresh = playing === null
+  // Only an Opening Company takes a save, so an import over the Open Company opens it again.
+  const started = fresh
+    ? adopt(model, decoded.success)
+    : { ...model, companyPhase: step(model.companyPhase, { _tag: 'Open', id: playing }) }
+  const id = fresh ? savesOf(started.saves).lastPlayed : playing
   if (id === null) return { model: started }
   const loaded = route(started, Message.CompanyLoaded({ id, open: fresh, json: decoded.success }))
   const board = loaded.model.board
@@ -156,22 +174,13 @@ export const saveHandlers = (
     }
   },
 
-  SaveImportAsked: () =>
-    offCompany(model)
-      ? withToast(model, say(model).toasts.noSaveHere, 'warn')
-      : { model, commands: [AskSaveImport.make({})] },
+  SaveImportAsked: () => askImport(model, AskSaveImport.make({})),
 
-  SaveFileAsked: () =>
-    offCompany(model)
-      ? withToast(model, say(model).toasts.noSaveHere, 'warn')
-      : { model, commands: [PickSaveFile.make({ as: 'save' })] },
+  SaveFileAsked: () => askImport(model, PickSaveFile.make({ as: 'save' })),
 
   SaveImported: ({ text }) => applyImport(model, route, text, false),
 
-  CompanyFileAsked: () =>
-    offCompany(model)
-      ? withToast(model, say(model).toasts.noSaveHere, 'warn')
-      : { model, commands: [PickSaveFile.make({ as: 'company' })] },
+  CompanyFileAsked: () => askImport(model, PickSaveFile.make({ as: 'company' })),
 
   CompanyImported: ({ text }) => applyImport(model, route, text, true),
 

@@ -15,5 +15,7 @@ export default defineConfig({
     ],
     testTimeout: 20_000,
     maxWorkers: availableParallelism(),
+    // The Simulation is pure and no test mocks a module, so files share one load of it.
+    isolate: false,
   },
 })

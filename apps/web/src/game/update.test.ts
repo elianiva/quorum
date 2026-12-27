@@ -2079,6 +2079,25 @@ test('a save travels as one line of text, and only a save of this format opens i
   expect(update(initialModel(), Message.SaveDownloaded()).model.toast?.tone).toBe('warn')
 })
 
+test('a live Room refuses an import, because the board belongs to every Seat', () => {
+  const model = live(inLab(), true)
+  const text = JSON.stringify({ format: SAVE_FORMAT, ...model.board.game, cash: 555 })
+  for (const message of [
+    Message.SaveImportAsked(),
+    Message.SaveFileAsked(),
+    Message.CompanyFileAsked(),
+    Message.SaveImported({ text }),
+    Message.CompanyImported({ text }),
+  ]) {
+    const refused = update(model, message)
+    expect(refused.model.board).toBe(model.board)
+    expect(refused.model.toast?.message).toBe('That is not available in a Room yet.')
+    expect((refused.commands ?? []).map((command) => command.name)).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/AskSaveImport|PickSaveFile|WriteCompany/)]),
+    )
+  }
+})
+
 test('a save imported with no Company open becomes a new Company', () => {
   const game = { ...preseedGame(), cash: 777 }
   const text = JSON.stringify({ format: SAVE_FORMAT, ...game })
@@ -3007,25 +3026,6 @@ test('a board action in a live Room goes out as the Intent it stands for', () =>
     id: model.room.seq,
     intents: [{ ns: 'actions', name: 'move', args: [node.id, 45, 60] }],
   })
-})
-
-test('a live Room refuses an import, because the board belongs to every Seat', () => {
-  const model = live(inLab(), true)
-  const text = JSON.stringify({ format: SAVE_FORMAT, ...model.board.game, cash: 555 })
-  for (const message of [
-    Message.SaveImportAsked(),
-    Message.SaveFileAsked(),
-    Message.CompanyFileAsked(),
-    Message.SaveImported({ text }),
-    Message.CompanyImported({ text }),
-  ]) {
-    const refused = update(model, message)
-    expect(refused.model.board).toBe(model.board)
-    expect(refused.model.toast?.message).toBe('That is not available in a Room yet.')
-    expect((refused.commands ?? []).map((command) => command.name)).not.toEqual(
-      expect.arrayContaining([expect.stringMatching(/AskSaveImport|PickSaveFile|WriteCompany/)]),
-    )
-  }
 })
 
 test('a team rename in a live Room goes out as the intent it stands for', () => {

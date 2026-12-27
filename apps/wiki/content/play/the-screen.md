@@ -102,7 +102,7 @@ The Inspector is the panel on the right. It opens when you select a Node, and it
 
 ## The Inbox button
 
-The round button at the bottom right is the **Inbox** (`I`). A number badge counts unread Mail. The badge turns red, and the button pulses, when a message waits for your action. [Mail, Dashboard, Glossary](/play/mail-dashboard-glossary) explains the folders.
+The round button at the bottom right is the **Inbox** (`I`). A number badge counts unread Mail. When a message waits for your action, the badge turns red until you read the message, and the button pulses three times. [Mail, Dashboard, Glossary](/play/mail-dashboard-glossary) explains the folders.
 
 ## The top lane and toasts
 

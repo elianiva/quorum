@@ -390,12 +390,11 @@ export const canvasHandlers = (
       .map(boxOf)
     const moved = moving.map((node) => ({ ...boxOf(node), x: node.x + dx, y: node.y + dy }))
     if (moved.some((box) => still.some((other) => crowds(box, other)))) return { model }
-    const game = moving.reduce(
-      (current, node) => Actions.move(current, node.id, node.x + dx, node.y + dy),
-      model.board.game,
+    return act(
+      model,
+      `Moved ${countNodes(moving.length)}`,
+      moving.map((node) => Actions.move(model.board.game, node.id, node.x + dx, node.y + dy)),
     )
-    const next: Model = { ...model, board: { ...model.board, game } }
-    return { model: next }
   },
 
   SellAsked: () => {

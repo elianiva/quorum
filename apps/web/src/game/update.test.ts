@@ -2989,6 +2989,29 @@ test('a board action in a live Room goes out as the Intent it stands for', () =>
   })
 })
 
+test('a nudge in a live Room goes out as one move for each selected Node', () => {
+  const start = live(inLab(), false)
+  const chosen = start.board.game.nodes
+  const model: Model = {
+    ...start,
+    board: { ...start.board, selection: chosen.map((node) => node.id) },
+  }
+  const nudged = update(model, Message.NodesNudged({ dx: 24, dy: -48 }))
+  const sent = (nudged.commands ?? []).find((command) => command.name === 'SendRoom')
+  expect((sent?.args as Record<string, unknown> | undefined)?.['message']).toEqual({
+    _tag: 'Intents',
+    id: model.room.seq,
+    intents: chosen.map((node) => ({
+      ns: 'actions',
+      name: 'move',
+      args: [node.id, node.x + 24, node.y - 48],
+    })),
+  })
+  expect(nudged.model.board.game.nodes.map((node) => [node.x, node.y])).toEqual(
+    chosen.map((node) => [node.x + 24, node.y - 48]),
+  )
+})
+
 test('a team rename in a live Room goes out as the intent it stands for', () => {
   const model = live(inLab(), false)
   const team = model.board.game.teams[0]!

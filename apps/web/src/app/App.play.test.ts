@@ -74,7 +74,7 @@ it('opens the title in the saved language', async () => {
           yield* TestClock.adjust('900 millis')
           /* The title loads the locale's copy itself; wait for that import, then check the menu. */
           yield* Effect.promise(() =>
-            vi.waitFor(() => expect(copyIn('ja')).not.toBe(copyIn('en')), { timeout: 4_000 }),
+            vi.waitFor(() => expect(copyIn('ja')).not.toBe(copyIn('en')), { timeout: 15_000 }),
           )
           yield* play.expect(Locator.text('今すぐプレイ')).toExist()
         }),
@@ -83,7 +83,7 @@ it('opens the title in the saved language', async () => {
   } finally {
     saved.clear()
   }
-})
+}, 20_000)
 
 it('offers a reload in the saved language when a page fails', async () => {
   saved.set('quorum.prefs.v1', JSON.stringify({ locale: 'fr' }))

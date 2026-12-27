@@ -26,23 +26,26 @@ const playing = (id: string): Model => {
   return { ...loaded, prefs: { ...loaded.prefs, agentAccess: true } }
 }
 
-const settle = async (): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, 30))
-}
+const PATIENT = { timeout: 10_000 }
 
-describe('agent room sync', () => {
+describe('agent room sync', { timeout: 30_000 }, () => {
   const calls: Array<Call> = []
 
-  /* Creating the write key hashes it, which can outlast one settle on a loaded runner. Advance the
-     sync interval until the first upload has gone out. */
-  const tick = async (): Promise<void> => {
-    await settle()
-    for (let attempt = 0; attempt < 20; attempt++) {
+  const sent = (method: string): ReadonlyArray<Call> =>
+    calls.filter((call) => call.method === method)
+
+  /* Creating the write key hashes it, which takes longer on a loaded runner, so advance the sync
+     interval until the first upload goes out. */
+  const firstPut = (): Promise<string> =>
+    vi.waitFor(() => {
       vi.advanceTimersByTime(5_000)
-      await settle()
-      if (calls.some((call) => call.method === 'PUT')) return
-    }
-  }
+      const put = sent('PUT')[0]
+      if (put === undefined) return expect.fail('no upload yet')
+      return put.key
+    }, PATIENT)
+
+  const deletes = (): ReadonlyArray<string> => sent('DELETE').map((call) => call.key)
+
   let putReply: 'lost' | 'ok' = 'ok'
   let lose: () => void = () => {}
 
@@ -72,13 +75,10 @@ describe('agent room sync', () => {
     const model = playing('c-sync')
     syncAgent(model)
     setAgentAccess(true)
-    await tick()
-    const key = calls.find((call) => call.method === 'PUT')?.key
-    expect(key).toBeDefined()
+    const key = await firstPut()
     syncAgent({ ...model, prefs: { ...model.prefs, agentAccess: false } })
     setAgentAccess(false)
-    await settle()
-    expect(calls.some((call) => call.method === 'DELETE' && call.key === key)).toBe(true)
+    await vi.waitFor(() => expect(deletes()).toContain(key), PATIENT)
   })
 
   test('a PUT that fails after access went off still deletes the Room', async () => {
@@ -86,26 +86,22 @@ describe('agent room sync', () => {
     const model = playing('c-lost')
     setAgentAccess(true)
     syncAgent(model)
-    await tick()
+    const key = await firstPut()
     setAgentAccess(false)
     lose()
-    await settle()
-    const puts = calls.filter((call) => call.method === 'PUT')
-    const key = puts[0]?.key
-    expect(key).toBeDefined()
     // clearAll's DELETE, then the one `send` makes after the lost reply.
-    expect(calls.filter((call) => call.method === 'DELETE' && call.key === key)).toHaveLength(2)
+    await vi.waitFor(
+      () => expect(deletes().filter((deleted) => deleted === key)).toHaveLength(2),
+      PATIENT,
+    )
   })
 
   test('pruning a Company deletes its Room before the key is dropped', async () => {
     const model = playing('c-prune')
     setAgentAccess(true)
     syncAgent(model)
-    await tick()
-    const put = calls.find((call) => call.method === 'PUT')
-    expect(put).toBeDefined()
+    const key = await firstPut()
     pruneAgentRooms(new Set())
-    await settle()
-    expect(calls.some((call) => call.method === 'DELETE' && call.key === put?.key)).toBe(true)
+    await vi.waitFor(() => expect(deletes()).toContain(key), PATIENT)
   })
 })

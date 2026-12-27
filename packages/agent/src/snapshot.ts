@@ -60,6 +60,8 @@ export const AgentHead = Schema.Struct({
 })
 export type AgentHead = typeof AgentHead.Type
 
+export const UPLOAD_MAX_BYTES = 2 * 1024 * 1024
+
 export const Upload = Schema.Struct({
   v: Schema.Literal(1),
   epoch: Schema.String,

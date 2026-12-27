@@ -7,9 +7,15 @@ snapshot every few seconds, and the server answers the tools from the last uploa
 The Company stays in the browser. A remote endpoint needs the data on the server, so the browser
 sends it. One upload carries a head and three append-only streams. The head is the Game without
 `history`, the screen, the Bottleneck, and the what-if rows. The streams are the company samples, the
-per-Node samples, and the Inbox. The first upload after a page load is a baseline: 600 company
-samples, 24 Node samples per Node, and the Inbox. Every later upload carries only the samples after
-the server's cursor, and the Inbox only when it changes.
+per-Node samples, and the Inbox. The first upload after a page load is a baseline: up to 600
+company samples, up to 24 Node samples per Node, and the Inbox. Every later upload carries only the
+samples after the server's cursor, and the Inbox only when it changes.
+
+One upload holds at most 2 MB, and the browser cuts it to fit. The head goes first, then the newest
+mail, the newest company samples, and the newest Node samples, with equally many for each Node. When
+the samples after the server's cursor do not fit, the browser sends a new baseline, so a Room never
+holds a gap. A Node history that does not fit at all waits for a later upload. The browser sends
+nothing when the head alone exceeds the limit.
 
 An Agent room is a Durable Object named by a hash of the browser's write key. The id is public and
 the key stays in local storage. Reads need no key. Writes need the key, so a leaked id cannot

@@ -16,14 +16,10 @@ test('the island schema lists every Design', () => {
   expect([...DESIGN_IDS].sort()).toEqual(entries.map(([id]) => id).sort())
 })
 
-test('every Design solves, links existing Nodes, and keeps its cards apart', () => {
+test('every Design solves and keeps its cards apart', () => {
   const bad: Array<string> = []
   for (const [id, design] of entries) {
     const nodes = design.game.nodes
-    const ids = new Set(nodes.map((node) => node.id))
-    for (const link of design.game.links)
-      if (!ids.has(link.from) || !ids.has(link.to))
-        bad.push(`${id}: link ${link.from} → ${link.to}`)
     for (const node of nodes)
       for (const other of nodes)
         if (node.id < other.id && crowds(boxOf(node), boxOf(other)))

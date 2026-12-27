@@ -134,8 +134,19 @@ export const eraReachedOf = (model: Model, ledger: Ledger): Record<string, unkno
   }
 }
 
+type NodeBrief = ReturnType<typeof nodeBrief>
+
+const BUSY_UTIL = 0.5
+
+const busy = ({ util, status }: NodeBrief): boolean =>
+  util >= BUSY_UTIL || (status !== 'ok' && status !== 'idle')
+
 export const sampleOf = (model: Model, ledger: Ledger): Record<string, unknown> => {
   const time = model.board.game.time
+  const nodes = model.board.game.nodes
+    .filter((node) => !COMPONENTS[node.type].fixed)
+    .map((node) => nodeBrief(node, ledger))
+  const busyNodes = nodes.filter(busy)
   return {
     clock: `${clockOf(time).day} ${hhmm(time)}`,
     stage: model.board.game.stage,
@@ -162,9 +173,8 @@ export const sampleOf = (model: Model, ledger: Ledger): Record<string, unknown> 
     insightRate: round(insightTotal(ledger.insight), 2),
     bottleneck: bottleneckOf(model.board.game),
     incident: activeIncident(model.board.game)?.kind ?? null,
-    nodes: model.board.game.nodes
-      .filter((node) => !COMPONENTS[node.type].fixed)
-      .map((node) => nodeBrief(node, ledger)),
+    nodes: busyNodes,
+    quietNodes: nodes.length - busyNodes.length,
     speed: model.board.clock.speed,
     paused: clockPaused(model),
     panel: model.panel,

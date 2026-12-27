@@ -3,6 +3,8 @@ import { LOG_KEY, readStored, writeStored } from './storage.ts'
 import { download } from '../platform/files.ts'
 
 const LOG_LINE_LIMIT = 2_000
+/** One write rewrites the whole log on the main thread, and the closing save needs the rest of the quota. */
+const LOG_CHAR_LIMIT = 1_000_000
 
 export const LogEntry = Schema.Struct({
   t: Schema.Finite,
@@ -20,7 +22,7 @@ type Stored = Readonly<{
   data: unknown
 }>
 
-let cache: Array<Stored> | null = null
+let cache: Array<string> | null = null
 let seq = 0
 const session = `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`
 
@@ -38,28 +40,39 @@ const isStored = (value: unknown): value is Stored => {
   )
 }
 
-const load = (): Array<Stored> => {
+const newest = (lines: Array<string>): Array<string> => {
+  let chars = 0
+  const over = lines.findLastIndex((line, at) => {
+    chars += line.length + 1
+    return chars > LOG_CHAR_LIMIT || lines.length - at > LOG_LINE_LIMIT
+  })
+  return over === -1 ? lines : lines.slice(over + 1)
+}
+
+const load = (): Array<string> => {
   if (cache) return cache
   const raw = readStored(LOG_KEY)
+  let entries: Array<Stored> = []
   try {
     const parsed: unknown = raw ? JSON.parse(raw) : []
-    cache = Array.isArray(parsed) ? parsed.filter(isStored).slice(-LOG_LINE_LIMIT) : []
+    if (Array.isArray(parsed)) entries = parsed.filter(isStored).slice(-LOG_LINE_LIMIT)
   } catch {
-    cache = []
+    entries = []
   }
-  seq = cache.reduce((highest, entry) => Math.max(highest, entry.seq), 0)
+  seq = entries.reduce((highest, entry) => Math.max(highest, entry.seq), 0)
+  cache = newest(entries.map((entry) => JSON.stringify(entry)))
   return cache
 }
 
-const persist = (entries: Array<Stored>): void => {
-  if (writeStored(LOG_KEY, JSON.stringify(entries))) return
-  entries.splice(0, Math.floor(entries.length / 2))
-  writeStored(LOG_KEY, JSON.stringify(entries))
+const persist = (lines: Array<string>): void => {
+  if (writeStored(LOG_KEY, `[${lines.join()}]`)) return
+  lines.splice(0, Math.floor(lines.length / 2))
+  writeStored(LOG_KEY, `[${lines.join()}]`)
 }
 
 export const appendLog = (lines: ReadonlyArray<LogEntry>): void => {
   if (lines.length === 0) return
-  const entries = load()
+  const kept = load()
   const wall = Date.now()
   for (const line of lines) {
     seq += 1
@@ -69,9 +82,11 @@ export const appendLog = (lines: ReadonlyArray<LogEntry>): void => {
     } catch {
       data = line.data
     }
-    entries.push({ session, seq, wall, t: Math.round(line.t * 100) / 100, type: line.type, data })
+    const t = Math.round(line.t * 100) / 100
+    const entry: Stored = { session, seq, wall, t, type: line.type, data }
+    kept.push(JSON.stringify(entry))
   }
-  if (entries.length > LOG_LINE_LIMIT) entries.splice(0, entries.length - LOG_LINE_LIMIT)
+  cache = newest(kept)
   schedulePersist()
 }
 
@@ -89,11 +104,8 @@ const schedulePersist = (): void => {
 }
 
 export const downloadLog = (): void => {
-  const body = load()
-    .map((entry) => JSON.stringify(entry))
-    .join('\n')
   download(
-    body,
+    load().join('\n'),
     `quorum-log-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`,
     'application/x-ndjson',
   )
@@ -112,7 +124,7 @@ declare global {
 }
 
 if (typeof window !== 'undefined') {
-  window.quorumLog = () => load()
+  window.quorumLog = () => load().map((entry) => JSON.parse(entry))
   window.addEventListener('pagehide', flush)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flush()

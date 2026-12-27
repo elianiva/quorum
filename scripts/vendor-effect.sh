@@ -6,7 +6,8 @@ set -euo pipefail
 version="$(node -p "require('./package.json').devDependencies.effect")"
 target=.repos/effect
 
-if [[ -d "$target/.git" ]] && [[ "$(git -C "$target" describe --tags --exact-match 2>/dev/null)" == "effect@$version" ]]; then
+# Every package in the Effect release tags the same commit, so --match picks the effect tag.
+if [[ -d "$target/.git" ]] && [[ "$(git -C "$target" describe --tags --exact-match --match "effect@$version" 2>/dev/null)" == "effect@$version" ]]; then
   echo "Effect $version is already in $target."
   exit 0
 fi

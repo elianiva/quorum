@@ -113,6 +113,20 @@ export const brokenRestore = (game: Game): boolean =>
       node.restore === 'failed',
   )
 
+/** The items that need no Ledger, so `ipoReady` can refuse before it asks for a solve. */
+const MET_WITHOUT_LEDGER: Readonly<
+  Record<Exclude<ChecklistItem['id'], 'rule40'>, (game: Game) => boolean>
+> = {
+  users: (game) => game.users >= (ERAS[PRE_IPO_STAGE]?.raiseAt ?? 50_000_000),
+  reliability: (game) => {
+    const budget = budgetOf(game)
+    return budget.requests > 0 && budget.availability >= (ERAS[PRE_IPO_STAGE]?.slo ?? 0.999)
+  },
+  soc2: (game) => has(game, 'soc2') && securityStaffed(game),
+  drill: (game) => drillPassed(game.drill),
+  residency: residencyMet,
+}
+
 export const checklistOf = (game: Game, ledger: Ledger): ReadonlyArray<ChecklistItem> => {
   const era = ERAS[PRE_IPO_STAGE]
   const target = era?.raiseAt ?? 50_000_000
@@ -124,25 +138,25 @@ export const checklistOf = (game: Game, ledger: Ledger): ReadonlyArray<Checklist
     {
       id: 'users',
       label: 'Users',
-      met: game.users >= target,
+      met: MET_WITHOUT_LEDGER.users(game),
       value: `${Math.round(game.users).toLocaleString('en-US')} / ${target.toLocaleString('en-US')}`,
     },
     {
       id: 'reliability',
       label: 'Reliability',
-      met: budget.requests > 0 && budget.availability >= slo,
+      met: MET_WITHOUT_LEDGER.reliability(game),
       value: `${(budget.availability * 100).toFixed(3)}% / ${(slo * 100).toFixed(2)}%`,
     },
     {
       id: 'soc2',
       label: 'SOC 2',
-      met: has(game, 'soc2') && securityStaffed(game),
+      met: MET_WITHOUT_LEDGER.soc2(game),
       value: has(game, 'soc2') ? (securityStaffed(game) ? 'Done' : 'Security team') : 'SOC 2',
     },
     {
       id: 'drill',
       label: 'DR drill',
-      met: drillPassed(drill),
+      met: MET_WITHOUT_LEDGER.drill(game),
       value: DrillState.match(drill, {
         Idle: () => 'Not run',
         Running: () => 'Running',
@@ -160,7 +174,7 @@ export const checklistOf = (game: Game, ledger: Ledger): ReadonlyArray<Checklist
     {
       id: 'residency',
       label: 'Data residency',
-      met: residencyMet(game),
+      met: MET_WITHOUT_LEDGER.residency(game),
       value: residencyMet(game) ? 'EU' : 'Not yet',
     },
     {
@@ -172,5 +186,7 @@ export const checklistOf = (game: Game, ledger: Ledger): ReadonlyArray<Checklist
   ]
 }
 
-export const ipoReady = (game: Game, ledger: Ledger): boolean =>
-  game.stage === PRE_IPO_STAGE && checklistOf(game, ledger).every((item) => item.met)
+export const ipoReady = (game: Game, ledgerOf: (game: Game) => Ledger): boolean =>
+  game.stage === PRE_IPO_STAGE &&
+  Object.values(MET_WITHOUT_LEDGER).every((met) => met(game)) &&
+  checklistOf(game, ledgerOf(game)).every((item) => item.met)

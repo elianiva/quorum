@@ -1628,7 +1628,7 @@ export const canRaise = (game: Game): boolean =>
   !game.sandbox &&
   !isFinalEra(game) &&
   game.users >= eraOf(game).raiseAt &&
-  (game.stage !== PRE_IPO_STAGE || ipoReady(game, solveFlow(game)))
+  (game.stage !== PRE_IPO_STAGE || ipoReady(game, solveFlow))
 
 const advanceEra = (game: Game, raised: boolean, firstIncidentAfter: number): Action => {
   if (!canRaise(game)) {

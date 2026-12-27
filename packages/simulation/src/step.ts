@@ -695,7 +695,7 @@ export const step = (game: Game, seconds: number, tuning: Tuning = LIVE_TUNING):
   events.push(...running.events)
   next = advanceStudies(next, ledger, seconds, events)
   next = advanceMirrors(next)
-  if (canRaise(next) && next.round._tag !== 'Offered')
+  if (next.round._tag !== 'Offered' && canRaise(next))
     next = { ...next, round: roundStep(next.round, { _tag: 'Offered' }) }
   const team = advanceTeam(next, ledger, seconds, tuning)
   next = team.game

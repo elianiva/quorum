@@ -92,12 +92,32 @@ export const autoscalerFor = (game: Game, node: GameNode): GameNode | undefined 
   return scalerMap(game).get(node.id)
 }
 
+const feeders = new WeakMap<Game, ReadonlyMap<string, ReadonlyArray<GameNode>>>()
+
+/** The queues that feed each Node, in Link order, so a sum over their depths keeps its order. */
+const feederMap = (game: Game): ReadonlyMap<string, ReadonlyArray<GameNode>> => {
+  let found = feeders.get(game)
+  if (found === undefined) {
+    const queues = new Map(
+      game.nodes.filter((entry) => entry.type === 'queue').map((entry) => [entry.id, entry]),
+    )
+    const fed = new Map<string, Array<GameNode>>()
+    if (queues.size > 0)
+      for (const link of game.links) {
+        const queue = queues.get(link.from)
+        if (queue === undefined) continue
+        const known = fed.get(link.to)
+        if (known === undefined) fed.set(link.to, [queue])
+        else known.push(queue)
+      }
+    found = fed
+    feeders.set(game, found)
+  }
+  return found
+}
+
 const feedingQueues = (game: Game, node: GameNode): ReadonlyArray<GameNode> =>
-  game.links.flatMap((link) => {
-    if (link.to !== node.id) return []
-    const queue = game.nodes.find((entry) => entry.id === link.from)
-    return queue?.type === 'queue' ? [queue] : []
-  })
+  feederMap(game).get(node.id) ?? []
 
 export const scaleLoadOf = (
   game: Game,

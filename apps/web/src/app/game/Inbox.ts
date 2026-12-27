@@ -364,11 +364,29 @@ export const unreadCount = (model: Model): number =>
 export const waitingMail = (model: Model): boolean =>
   model.board.inbox.mail.some((mail) => folderHolds(mail, 'action') && !mail.read)
 
-export const inboxButton = (h: H<Message>, model: Model): Content =>
-  inboxToggle(h, model, unreadCount(model), waitingMail(model))
+/* The Inbox keeps its newest thread last. Read threads count, so that reading the newest decision
+   does not sweep the ring for an older one. */
+const newestDecision = (model: Model): Mail | undefined =>
+  model.board.inbox.mail.findLast((mail) => folderHolds(mail, 'action'))
 
-const inboxToggle = (h: H<Message>, model: Model, unread: number, waiting: boolean): Content => {
+/* A decision starts to wait in the Inbox: a ring sweeps out of the button three times and ends,
+   because an endless animation makes the browser draw every frame. The red unread count stays until
+   the player reads the mail. */
+const RING = css({
+  position: 'absolute',
+  inset: '0',
+  borderRadius: 'inherit',
+  boxShadow: '0 0 0 2px var(--danger)',
+  opacity: '0',
+  animation: 'mail-ping 1.8s var(--ease-out) 3',
+  pointerEvents: 'none',
+  '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+})
+
+export const inboxButton = (h: H<Message>, model: Model): Content => {
   const t = copy(h)
+  const unread = unreadCount(model)
+  const waiting = waitingMail(model)
 
   return h.button
     .key('inbox')
@@ -377,21 +395,7 @@ const inboxToggle = (h: H<Message>, model: Model, unread: number, waiting: boole
     .attr('aria-label', unread > 0 ? t.inbox.inboxUnread(unread) : t.inbox.inbox)
     .on('click', () => Message.PanelOpened({ panel: 'inbox' }))
     .class(
-      waiting
-        ? css({
-            color: 'foreground',
-            /* A decision waits in the Inbox: a ring sweeps out of the button until it is read. */
-            '&::after': {
-              content: '""',
-              position: 'absolute',
-              inset: '0',
-              borderRadius: 'inherit',
-              boxShadow: '0 0 0 0 var(--danger)',
-              animation: 'mail-ping 1.8s var(--ease-out) infinite',
-              pointerEvents: 'none',
-            },
-          })
-        : css({ color: 'mutedForeground' }),
+      css({ color: waiting ? 'foreground' : 'mutedForeground' }),
       css({
         position: 'absolute',
         right: '3',
@@ -421,6 +425,13 @@ const inboxToggle = (h: H<Message>, model: Model, unread: number, waiting: boole
           height: '18px',
         }),
       ),
+      /* A new key plays the sweeps again. The page moves the button's spans, so this one is an i. */
+      waiting
+        ? h.i
+            .key(`ring-${newestDecision(model)?.id}`)
+            .class(RING)
+            .children()
+        : undefined,
       unread > 0
         ? h.span
             .key(`unread-${unread}`)

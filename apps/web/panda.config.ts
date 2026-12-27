@@ -19,8 +19,8 @@ const keyframes = {
   'reader-hide': { to: { visibility: 'hidden' } },
   'reader-show': { to: { visibility: 'visible' } },
   'mail-ping': {
-    from: { boxShadow: '0 0 0 0 color-mix(in oklab, var(--danger) 55%, transparent)' },
-    to: { boxShadow: '0 0 0 12px transparent' },
+    from: { opacity: '0.6', transform: 'scale(1)' },
+    to: { opacity: '0', transform: 'scale(1.5)' },
   },
 }
 

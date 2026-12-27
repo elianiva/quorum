@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Effect } from 'effect'
 import { preseedGame } from '@quorum/simulation/company'
 import { LoadCompany } from './commands.ts'
@@ -300,6 +300,44 @@ describe('a browser without the database', () => {
     expect(await Effect.runPromise(LoadCompany.make({ id: 'c-q', open: true }).effect)).toEqual(
       Message.CompanyLoaded({ id: 'c-q', open: true, json: fileAt(10) }),
     )
+  })
+})
+
+describe('a database that opens slowly', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.resetModules()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  const opening = async () => {
+    const found = { result: fileAt(10) }
+    const transaction = {
+      objectStore: () => ({ get: () => found }),
+      set oncomplete(done: () => void) {
+        queueMicrotask(done)
+      },
+    }
+    const request = { result: { transaction: () => transaction }, onsuccess: () => undefined }
+    vi.stubGlobal('indexedDB', { open: () => request })
+    const files = await import('./company-files.ts')
+    return { request, reading: files.readCompany(files.companyDb(), 'c-slow') }
+  }
+
+  test('a busy page that runs a late timer before the open event still reads the Company', async () => {
+    const { request, reading } = await opening()
+    vi.advanceTimersToNextTimer()
+    request.onsuccess()
+    expect(await reading).toEqual({ json: fileAt(10), unread: false })
+  })
+
+  test('an open that never answers leaves the file unread after 3 seconds', async () => {
+    const { reading } = await opening()
+    vi.advanceTimersByTime(3000)
+    expect(await reading).toEqual({ json: null, unread: true })
   })
 })
 

@@ -11,7 +11,8 @@ import {
 const COMPANY_DB = 'quorum'
 const COMPANY_STORE = 'companies'
 const COMPANY_DB_VERSION = 1
-const OPEN_TIMEOUT_MS = 3000
+const OPEN_CHECK_MS = 100
+const OPEN_CHECKS = 30
 
 export type Durability = 'strict' | 'relaxed'
 
@@ -25,23 +26,27 @@ export type CompanyDb = Readonly<{
 const openDatabase = (factory: IDBFactory): Promise<IDBDatabase> =>
   new Promise((resolve, reject) => {
     let settled = false
+    let checks = 0
     const fail = (reason: unknown): void => {
+      clearInterval(timer)
       settled = true
       reject(reason instanceof Error ? reason : new Error('The Company database did not open.'))
     }
     const request = factory.open(COMPANY_DB, COMPANY_DB_VERSION)
-    const timer = setTimeout(() => fail(null), OPEN_TIMEOUT_MS)
+    /* A busy page can run a late timer before the open event that already waits. Late ticks count
+       once, so the event gets its turn and an open that never answers still fails. */
+    const timer = setInterval(() => {
+      checks += 1
+      if (checks === OPEN_CHECKS) fail(null)
+    }, OPEN_CHECK_MS)
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(COMPANY_STORE))
         request.result.createObjectStore(COMPANY_STORE)
     }
     request.onblocked = () => fail(null)
-    request.onerror = () => {
-      clearTimeout(timer)
-      fail(request.error)
-    }
+    request.onerror = () => fail(request.error)
     request.onsuccess = () => {
-      clearTimeout(timer)
+      clearInterval(timer)
       if (settled) return request.result.close()
       settled = true
       resolve(request.result)

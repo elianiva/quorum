@@ -9,6 +9,12 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Saturday, 26 December 2026
+
+### Changed
+
+- Add the changelog entry for 2026-12-25 ([8f59dc0](https://github.com/elianiva/quorum/commit/8f59dc06fcb119bd9cf264d6745a12e21ae842d0))
+
 ## Friday, 25 December 2026
 
 ### Changed
@@ -75,9 +81,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 
 - Attach the Inbox and Inspector panels to the board frame ([344677b](https://github.com/elianiva/quorum/commit/344677b9f6cc0405357a599a9ea386373f082c26))
 - Add the changelog entry for 2026-12-19 ([05550c5](https://github.com/elianiva/quorum/commit/05550c5d519bc59fbfc32e28ebf1d2d9bbfb40b3))
-
-## Saturday, 19 December 2026
-
-### Changed
-
-- Add the changelog entry for 2026-12-18 ([9e8e704](https://github.com/elianiva/quorum/commit/9e8e7041908e8bd0b890c1f44081d12511eb7c43))

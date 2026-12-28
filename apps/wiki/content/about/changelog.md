@@ -9,6 +9,25 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Sunday, 27 December 2026
+
+### Changed
+
+- Let the service worker install, and update without a deadlock (#107) ([16db715](https://github.com/elianiva/quorum/commit/16db7157113972faacd1df005072337ac25448cb))
+- Replace the open Company when the player imports a save over it (#111) ([fcde2ee](https://github.com/elianiva/quorum/commit/fcde2ee9b43148bb7acfd73eaab8c436c01347c5))
+- Send a keyboard nudge to an online Room (#109) ([7a219c6](https://github.com/elianiva/quorum/commit/7a219c6a808a4fbe5dc7ef3d94983b3f5c3bf320))
+- Open the Company when a busy page delays the save database (#110) ([b9dc802](https://github.com/elianiva/quorum/commit/b9dc8026cc06541debbc28c7ed36731e605c8695))
+- Fit the camera to a saved Company when it loads onto the board (#104) ([b711da5](https://github.com/elianiva/quorum/commit/b711da559f956a5a72357b3d59b1f574b282d071))
+- Keep sending Dashboard samples after a Room holds 600 (#103) ([ef8fc76](https://github.com/elianiva/quorum/commit/ef8fc76a687638302aed6a9cea0189432ecf075c))
+- Stop the Inbox and cue rings from animating forever (#105) ([47dd4bb](https://github.com/elianiva/quorum/commit/47dd4bbe2d2f158a51cda320be66be440603b2a2))
+- Keep the catalog and PostHog out of the splash's download (#108) ([f4cdc2a](https://github.com/elianiva/quorum/commit/f4cdc2ae7022e11eb10302a73d90066d2ab04213))
+- Make an open Dashboard cheaper to keep up to date (#106) ([e29b158](https://github.com/elianiva/quorum/commit/e29b15848384f4edb89173d30b9b1814b14710de))
+- Cap the support log at 1M characters so a write no longer stalls play (#99) ([fedda02](https://github.com/elianiva/quorum/commit/fedda023250c82624d567c869981d2e1a2faca99))
+- Stop solving twice per Step in Pre-IPO and scanning Links per autoscaled Node (#101) ([8cc4e78](https://github.com/elianiva/quorum/commit/8cc4e785ca8d5d75838a49ef89bbdf3253a2f641))
+- Stop checking the whole Game after every board action (#100) ([bd4fc6c](https://github.com/elianiva/quorum/commit/bd4fc6c2c1dfae2b1ab973ed649c94639c2ba2e0))
+- Open Companies that the title page could not read (#97) ([059d40d](https://github.com/elianiva/quorum/commit/059d40de52c6cd7dc24a1698b083229f2c96d03a))
+- Add the changelog entry for 2026-12-26 ([876a058](https://github.com/elianiva/quorum/commit/876a05819c29dbeeda97cb8ccf8622a7ab15ebf3))
+
 ## Saturday, 26 December 2026
 
 ### Changed
@@ -74,10 +93,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 ### Changed
 
 - Add the changelog entry for 2026-12-20 ([f9fa592](https://github.com/elianiva/quorum/commit/f9fa59258d68dbee19a192a9b3b5bc32edf8d3b6))
-
-## Sunday, 20 December 2026
-
-### Changed
-
-- Attach the Inbox and Inspector panels to the board frame ([344677b](https://github.com/elianiva/quorum/commit/344677b9f6cc0405357a599a9ea386373f082c26))
-- Add the changelog entry for 2026-12-19 ([05550c5](https://github.com/elianiva/quorum/commit/05550c5d519bc59fbfc32e28ebf1d2d9bbfb40b3))

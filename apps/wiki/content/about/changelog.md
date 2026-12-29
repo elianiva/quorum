@@ -9,6 +9,12 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Monday, 28 December 2026
+
+### Changed
+
+- Add the changelog entry for 2026-12-27 ([d4abdf0](https://github.com/elianiva/quorum/commit/d4abdf04b3046daa9b5cf9c11341ba5985b31f14))
+
 ## Sunday, 27 December 2026
 
 ### Changed
@@ -87,9 +93,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 - Copy the card atlas with one GPU copy ([2188000](https://github.com/elianiva/quorum/commit/2188000c98e049aad393700d4a4077659036a100))
 - Skip repeated work in the Simulation Step ([82d4958](https://github.com/elianiva/quorum/commit/82d4958f045eaa06e61c6f34b8cbd70279478a3d))
 - Add the changelog entry for 2026-12-21 ([fbca2f9](https://github.com/elianiva/quorum/commit/fbca2f93310f7db7e41c4512ca1d4b04273f83d9))
-
-## Monday, 21 December 2026
-
-### Changed
-
-- Add the changelog entry for 2026-12-20 ([f9fa592](https://github.com/elianiva/quorum/commit/f9fa59258d68dbee19a192a9b3b5bc32edf8d3b6))

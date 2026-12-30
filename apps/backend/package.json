@@ -10,10 +10,10 @@
     "@quorum/agent": "workspace:*",
     "@quorum/rpc": "workspace:*",
     "@quorum/simulation": "workspace:*",
-    "@sentry/cloudflare": "11.23.0",
-    "@sentry/effect": "11.23.0",
+    "@sentry/cloudflare": "11.30.0",
+    "@sentry/effect": "11.30.0",
     "@typeonce/effect-machine": "0.48.0",
-    "effect": "4.2.0"
+    "effect": "4.2.3"
   },
   "devDependencies": {
     "@quorum/verification": "workspace:*"

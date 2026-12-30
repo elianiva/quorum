@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MarkdownParser } from 'effect/ui/html'
-import { Option, Schema } from 'effect'
+import { Option, Result } from 'effect'
 import type { Plugin } from 'vite'
 import { Frontmatter } from './frontmatter.ts'
 import { linksIn } from './links.ts'
@@ -56,8 +56,6 @@ const buildImages = async (): Promise<string> => {
   return `export const IMAGE_SIZES = ${JSON.stringify(sizes)}\n`
 }
 
-const decodeFrontmatter = Schema.decodeUnknownSync(Frontmatter)
-
 export const pathOf = (file: string): string => {
   const path = `/${file}`.replace(/\.md$/, '').replace(/\/index$/, '')
   return path === '' ? '/' : path
@@ -74,16 +72,17 @@ const build = async (): Promise<Readonly<Record<Locale, string>>> => {
     const root = ROOTS[locale]
     for (const file of await filesIn(root)) {
       const source = await readFile(join(root, file), 'utf8')
-      const parsed = MarkdownParser.parseMarkdownWithFrontmatter(source, {
-        frontmatter: Frontmatter,
-        islands: islandAttributes,
-      })
+      const parsed = Result.getOrThrow(
+        MarkdownParser.parseMarkdownWithFrontmatter(source, {
+          frontmatter: Frontmatter,
+          islands: islandAttributes,
+        }),
+      )
       const path = pathOf(file)
-      const raw = Option.getOrNull(parsed.frontmatter)
       content[locale][path] = {
         file,
         source: `apps/wiki/${locale === 'en' ? 'content' : `content-${locale}`}/${file}`,
-        frontmatter: raw === null ? null : decodeFrontmatter(raw),
+        frontmatter: Option.getOrNull(parsed.frontmatter),
       }
       if (locale === 'en') {
         const found = linksIn(parsed.document)

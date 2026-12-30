@@ -19,7 +19,7 @@
 
 Use `pnpm check` for the Vite+ checks, and `pnpm verify` to check the models in `packages/verification`, which `pnpm test` also runs. `scripts/install-blood.sh` pins the Blood version for orbs and CI. Blood has no formatter yet, so nothing checks the layout of `.blood` files. Use `pnpm typecheck`, `pnpm test`, and `pnpm build` for Turbo tasks. Do not add standalone Prettier or ESLint configurations alongside Vite+.
 
-Dependencies are pinned to exact versions in workspace manifests and `pnpm-lock.yaml`. Keep Effect on one version across the workspace. `effect/ui` ships inside `effect` and is unstable, so review its release notes when upgrading Effect.
+Dependencies are pinned to exact versions in workspace manifests and `pnpm-lock.yaml`. Keep Effect on one version across the workspace. `effect/ui` ships inside `effect` and is experimental: a patch release can break it, so review its release notes when upgrading Effect.
 
 ## TypeScript and unstable Effect APIs
 
@@ -29,7 +29,7 @@ Dependencies are pinned to exact versions in workspace manifests and `pnpm-lock.
 
 `vp lint` runs Oxlint's type-aware rules through the `tsrs` that Vite+ bundles. `effect-tsgo` checks the Effect rules in `pnpm typecheck`. Its Oxlint integration replaces the `oxlint-tsgolint` backend, which Vite+ no longer uses, so the Effect rules do not run in `vp lint`.
 
-Unstable Effect APIs fail typecheck unless a tsconfig override allows them for named files. Each override lives beside the code that needs it, for example in `apps/backend/tsconfig.json`. See [Guardrails](guardrails.md) for the rule and the current exceptions.
+Unstable and experimental Effect APIs fail typecheck unless a tsconfig override allows them for named files. Each override lives beside the code that needs it, for example in `apps/backend/tsconfig.json`. See [Guardrails](guardrails.md) for the rule and the current exceptions.
 
 ## Common commands
 

@@ -48,6 +48,8 @@ const inlines = (content: ReadonlyArray<Inline>): string =>
           return `[${inlines(node.content)}](${target(node.url)})`
         case 'Image':
           return `![${node.alt}](${node.url.startsWith('/') && !node.url.startsWith('//') ? `${WIKI_ORIGIN}${node.url}` : node.url})`
+        case 'InlineIsland':
+          return inlines(node.content)
       }
     })
     .join('')

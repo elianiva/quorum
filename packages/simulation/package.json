@@ -19,15 +19,15 @@
   },
   "dependencies": {
     "@typeonce/effect-machine": "0.48.0",
-    "effect": "4.2.0"
+    "effect": "4.2.3"
   },
   "devDependencies": {
     "@quorum/verification": "workspace:*",
     "@vitest/browser-playwright": "5.1.2",
     "esbuild": "0.28.2",
-    "fast-check": "4.11.0",
-    "playwright": "1.65.2",
+    "fast-check": "5.0.1",
+    "playwright": "1.66.1",
     "vitest": "5.1.2",
-    "workerd": "1.20261201.1"
+    "workerd": "1.20261227.1"
   }
 }

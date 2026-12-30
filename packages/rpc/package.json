@@ -9,6 +9,6 @@
     "typecheck": "tsrs --noEmit -p tsconfig.json && effect-tsgo diagnostics --strict --project tsconfig.json"
   },
   "dependencies": {
-    "effect": "4.2.0"
+    "effect": "4.2.3"
   }
 }

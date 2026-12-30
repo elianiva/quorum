@@ -1,4 +1,4 @@
-% `effect/ui` is unstable and belongs to the code that renders: `apps/web`, `apps/wiki`, and `packages/ui`.
+% `effect/ui` is experimental and belongs to the code that renders: `apps/web`, `apps/wiki`, and `packages/ui`.
 %
 % A backend, contract, Simulation, or agent module that needs UI types is crossing a boundary.
 ref(_, Target, _, File, Line), startsWith(Target, "effect/ui"),

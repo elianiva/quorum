@@ -8,7 +8,7 @@
     "measurements": "node scripts/measure.ts",
     "changelog:render": "node scripts/changelog.ts render",
     "changelog:write": "node scripts/changelog.ts write",
-    "typecheck": "tsrs --noEmit -p tsconfig.json && effect-tsgo diagnostics --strict --project tsconfig.json --lspconfig '{\"allowedUnstableApis\":[\"effect/ui\",\"effect/ui/html\",\"effect/ui/kit\",\"effect/ui/testing\"]}'",
+    "typecheck": "tsrs --noEmit -p tsconfig.json && effect-tsgo diagnostics --strict --project tsconfig.json --lspconfig '{\"allowedExperimentalApis\":[\"effect/ui\"]}'",
     "test": "vitest run",
     "dev": "vite --config vite.site.config.ts"
   },
@@ -16,21 +16,21 @@
     "@quorum/simulation": "workspace:*",
     "@quorum/styled-system": "workspace:*",
     "@quorum/ui": "workspace:*",
-    "effect": "4.2.0",
-    "katex": "0.19.1",
-    "lucide": "1.86.0",
-    "minisearch": "7.2.0",
+    "effect": "4.2.3",
+    "katex": "0.19.5",
+    "lucide": "1.97.0",
+    "minisearch": "7.3.0",
     "pele": "1.13.0",
-    "posthog-js": "1.456.7",
-    "simple-icons": "16.39.0",
-    "takumi-js": "^2.22.1",
-    "vite": "8.4.1"
+    "posthog-js": "1.467.18",
+    "simple-icons": "16.42.0",
+    "takumi-js": "^2.24.2",
+    "vite": "8.4.6"
   },
   "devDependencies": {
     "@pandacss/preset-base": "catalog:",
     "@pandacss/preset-panda": "catalog:",
     "@pandacss/vite": "catalog:",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "vitest": "5.1.2"
   }
 }

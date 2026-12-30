@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
 import { runDrill, setGuidance } from '../src/actions.ts'
 import {
@@ -103,8 +103,8 @@ const BRIDGE_ORDER = { None: 0, Offered: 1, Taken: 2 } as const
 const plays = fc.array(move, { minLength: 1, maxLength: 12 })
 
 describe('random plays', () => {
-  test('keep every figure finite and the bridge and Nodes consistent', () => {
-    fc.assert(
+  test('keep every figure finite and the bridge and Nodes consistent', async () => {
+    await fc.assert(
       fc.property(plays, (moves) => {
         play(moves, (before, game) => {
           for (const figure of [game.cash, game.users, game.equity, game.time])
@@ -122,8 +122,8 @@ describe('random plays', () => {
     )
   })
 
-  test('run twice end on the same hash', () => {
-    fc.assert(
+  test('run twice end on the same hash', async () => {
+    await fc.assert(
       fc.property(plays, (moves) => {
         expect(hashGame(play(moves, () => {}))).toBe(hashGame(play(moves, () => {})))
       }),
@@ -131,8 +131,8 @@ describe('random plays', () => {
     )
   })
 
-  test('never end a restart early', () => {
-    fc.assert(
+  test('never end a restart early', async () => {
+    await fc.assert(
       fc.property(plays, (moves) => {
         play(moves, (before, game) => {
           if (game.time !== before.time) return

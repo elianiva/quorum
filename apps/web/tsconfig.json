@@ -12,12 +12,7 @@
           {
             "include": ["src/**/*.ts"],
             "options": {
-              "allowedUnstableApis": [
-                "effect/ui",
-                "effect/ui/html",
-                "effect/ui/kit",
-                "effect/ui/testing"
-              ]
+              "allowedExperimentalApis": ["effect/ui"]
             }
           },
           {

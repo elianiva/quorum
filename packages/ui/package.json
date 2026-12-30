@@ -17,17 +17,17 @@
     "@quorum/simulation": "workspace:*",
     "@quorum/styled-system": "workspace:*",
     "@typeonce/effect-machine": "0.48.0",
-    "effect": "4.2.0",
-    "lucide": "1.86.0",
-    "pixi.js": "8.23.0",
-    "simple-icons": "16.39.0"
+    "effect": "4.2.3",
+    "lucide": "1.97.0",
+    "pixi.js": "8.24.0",
+    "simple-icons": "16.42.0"
   },
   "devDependencies": {
     "@pandacss/dev": "catalog:",
     "@pandacss/preset-base": "catalog:",
     "@pandacss/preset-panda": "catalog:",
     "@quorum/verification": "workspace:*",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "vitest": "5.1.2"
   }
 }

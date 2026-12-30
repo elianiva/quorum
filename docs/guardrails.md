@@ -38,8 +38,8 @@ rule and its check in the same commit.
 ## Unstable API allowances
 
 `effect-tsgo` fails typecheck when code calls an Effect API marked
-`@stability unstable`. A tsconfig override grants the exception per file. The
-backend allows `effect/rpc` and `effect/http` in its Worker entry and Worker test, and
+`@stability unstable` or `@stability experimental`. A tsconfig override grants the exception per
+file. The backend allows `effect/rpc` and `effect/http` in its Worker entry and Worker test, and
 `effect/ErrorReporter` there and in each context's `handlers.ts`, where a store failure reaches the
 error reporters:
 
@@ -53,8 +53,8 @@ error reporters:
 Add an allowance only when the unstable call is the point of the file, and keep
 the pattern narrow. Contexts and the game views in `packages/ui` have no
 allowance, so unstable Effect APIs cannot reach them by accident. The two apps
-allow the unstable `effect/ui` modules they render with. `apps/web` allows
-`effect/rpc` in `src/platform/**` only, where its RPC client lives.
+allow the experimental `effect/ui` modules they render with, through
+`allowedExperimentalApis`. `apps/web` allows `effect/rpc` in `src/platform/**` only, where its RPC client lives.
 
 ## Review checklist
 

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { MarkdownParser, type Markdown } from 'effect/ui/html'
-import { Option, Schema } from 'effect'
+import { Option, Result } from 'effect'
 import { filesIn, pathOf, ROOTS } from '../content-index.ts'
 import { Frontmatter } from '../frontmatter.ts'
 import { islandAttributes } from '../islands.ts'
@@ -9,22 +9,18 @@ import { loadLocale } from '../i18n/load.ts'
 import { LOCALES, withLocale, type Locale } from '../i18n/locale.ts'
 import { indexJson } from '../search.ts'
 
-const decodeFrontmatter = Schema.decodeUnknownSync(Frontmatter)
-
 const parsed = async (
   root: string,
   file: string,
 ): Promise<Readonly<{ frontmatter: Frontmatter | null; document: Markdown.Document }>> => {
   const source = await readFile(join(root, file), 'utf8')
-  const result = MarkdownParser.parseMarkdownWithFrontmatter(source, {
-    frontmatter: Frontmatter,
-    islands: islandAttributes,
-  })
-  const raw = Option.getOrNull(result.frontmatter)
-  return {
-    frontmatter: raw === null ? null : decodeFrontmatter(raw),
-    document: result.document,
-  }
+  const { frontmatter, document } = Result.getOrThrow(
+    MarkdownParser.parseMarkdownWithFrontmatter(source, {
+      frontmatter: Frontmatter,
+      islands: islandAttributes,
+    }),
+  )
+  return { frontmatter: Option.getOrNull(frontmatter), document }
 }
 
 const cache = new Map<Locale, string>()

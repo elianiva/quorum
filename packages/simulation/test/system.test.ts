@@ -1,5 +1,5 @@
 import { Arbitrary, Effect, Result, Schema } from 'effect'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
 import * as Actions from '../src/actions.ts'
 import {
@@ -245,8 +245,8 @@ describe('every Component in every combination', () => {
     expect(game.nodes.length).toBeGreaterThan(COMPONENT_IDS.length / 2)
   })
 
-  test('random Designs of all Components keep the Game valid and every machine on its edges', () => {
-    fc.assert(
+  test('random Designs of all Components keep the Game valid and every machine on its edges', async () => {
+    await fc.assert(
       fc.property(fc.array(move, { minLength: 10, maxLength: 60 }), (moves) => {
         let game = start()
         for (const m of moves) {
@@ -507,8 +507,8 @@ describe('the Team, the Studies and the Mirrors', () => {
     expect(Result.isSuccess(Actions.sell(sandbox, auth.id))).toBe(true)
   })
 
-  test('random moves keep every engineer, item and Study single, and every machine on its edges', () => {
-    fc.assert(
+  test('random moves keep every engineer, item and Study single, and every machine on its edges', async () => {
+    await fc.assert(
       fc.property(fc.array(teamMove, { minLength: 10, maxLength: 60 }), (moves) => {
         let game = teamStart()
         for (const m of moves) {

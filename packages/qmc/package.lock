@@ -4,9 +4,9 @@ Lock {
       name: "uint"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      ref: "refs/tags/v0.0.24"
-      commit: "41b020de0f8213cccfbd1d538d937ca0eb4b9c1a"
-      hash: "blake3:bfec1faba1bcb0555cf9de673648b1575f482385773149d498d47e2320af821c"
+      ref: "refs/tags/v0.0.28"
+      commit: "c3b7430d145ebedb7248e0b92a86780d14c8c211"
+      hash: "blake3:7e427a655118085198682a0b67a27ba5e3d167bf8d13ba95a38f94f113ab126e"
       path: "pkg/uint"
     }
   ]

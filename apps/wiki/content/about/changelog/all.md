@@ -9,6 +9,13 @@ toc: top
 
 Every day that changed Quorum, newest first. The [changelog](/about/changelog) shows only the latest days.
 
+## Wednesday, 30 December 2026
+
+### Changed
+
+- Bump every npm dependency and adapt the wiki, tests, and deploy job ([cb7267e](https://github.com/elianiva/quorum/commit/cb7267ef82ed878e34a3a29d9cae7ebef2ff8a0e))
+- Add the changelog entry for 2026-12-29 ([96735b5](https://github.com/elianiva/quorum/commit/96735b546140458a8a8db68fa4e557cf38f05ac6))
+
 ## Tuesday, 29 December 2026
 
 ### Changed

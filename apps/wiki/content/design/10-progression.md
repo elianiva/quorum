@@ -160,7 +160,7 @@ opens the [guided Sandbox](/design/14-challenges#the-guided-sandbox-list) for it
 - **The lesson.** Vertical scaling first, then the first horizontal step. Measure income per second.
 - **New levers.** None. `page` and `read` are the whole mix, so a lever would only move share between
   them.
-- **Unlocks available.** Stack: PHP-FPM, OPcache, Laravel, Ruby with Rails, Node.js with Express.
+- **Unlocks available.** Stack: PHP with PHP-FPM, OPcache, and Laravel, Ruby with Rails, Node.js with Express.
   Components: DNS, Load Balancer.
 
 ### Era 1: Pre-seed
@@ -652,12 +652,14 @@ views halve a report's scan, and Binary RPC halves the CPU a Node spends seriali
 ### Track: Runtimes
 
 The founding language is the starting language, and its research comes with the Company. PHP is
-the default. Each other language needs its research, and each variant needs its language
+the default. Every other language needs its research, PHP included when the founder picks another,
+and each variant needs its language
 ([Runtimes](/design/06-runtimes#variants-by-language)).
 
 | ID                   | Name                   | Era      | ◇      | Requires      |
 | -------------------- | ---------------------- | -------- | ------ | ------------- |
-| `php-fpm`            | PHP-FPM                | Garage   | 25     | None          |
+| `lang-php`           | PHP                    | Garage   | 30     | None          |
+| `php-fpm`            | PHP-FPM                | Garage   | 25     | `lang-php`    |
 | `opcache`            | OPcache                | Garage   | 45     | `php-fpm`     |
 | `lang-ruby`          | Ruby                   | Garage   | 30     | None          |
 | `lang-node`          | Node.js                | Garage   | 40     | None          |
@@ -699,12 +701,12 @@ the default. Each other language needs its research, and each variant needs its 
 
 | Framework    | Era      | ◇      | Requires       |
 | ------------ | -------- | ------ | -------------- |
-| Laravel      | Garage   | 20     | None           |
+| Laravel      | Garage   | 20     | `lang-php`     |
 | Rails        | Garage   | 30     | `lang-ruby`    |
 | Express      | Garage   | 30     | `lang-node`    |
-| Symfony      | Pre-seed | 80     | None           |
+| Symfony      | Pre-seed | 80     | `lang-php`     |
 | Sinatra      | Pre-seed | 60     | `lang-ruby`    |
-| CodeIgniter  | Pre-seed | 60     | None           |
+| CodeIgniter  | Pre-seed | 60     | `lang-php`     |
 | Django       | Pre-seed | 150    | `lang-python`  |
 | Flask        | Pre-seed | 100    | `lang-python`  |
 | Sanic        | Seed     | 500    | `lang-python`  |

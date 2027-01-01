@@ -108,6 +108,7 @@ export const LOOKS: Record<ResearchId, Look> = {
   funnels: { group: 'ops', glyph: Funnel, hue: 135 },
   'php-fpm': { group: 'compute', glyph: Boxes, hue: 290 },
   opcache: { group: 'compute', glyph: Rocket, hue: 325 },
+  'lang-php': { group: 'compute', logo: 'php' },
   'lang-ruby': { group: 'compute', logo: 'ruby' },
   'lang-node': { group: 'compute', logo: 'node' },
   'lang-python': { group: 'compute', logo: 'python' },

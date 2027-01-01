@@ -94,6 +94,7 @@ export const designGame = (id: DesignId): Game => {
 
 export const sandboxOf = (game: Game): Game => ({
   ...freeSandbox(),
+  founding: game.founding,
   stage: game.stage,
   users: Math.round(game.users),
   nodes: game.nodes.map((entry) => ({ ...entry, down: 0, warm: 1, leak: 0 })),

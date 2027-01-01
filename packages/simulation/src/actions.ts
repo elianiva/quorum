@@ -102,6 +102,7 @@ import {
   placedLife,
   retryRefusal,
   runtimeRefusal,
+  startRuntimeOf,
   ventureOf,
 } from './founding.ts'
 import { crashCharged, restoreSeconds, startIncident, zoned } from './director.ts'
@@ -217,7 +218,7 @@ export const blankNode = (
     size: 1,
     family: 'general',
     parts: { ...FULL_PARTS },
-    runtime: stack?.runtime ?? 'mod_php',
+    runtime: stack?.runtime ?? startRuntimeOf(game.founding.language),
     framework: stack?.framework ?? 'none',
     workers: stack?.workers ?? DEFAULT_FPM_WORKERS,
     localDb: false,

@@ -9,7 +9,9 @@ Twitter and Discord did.
 The player now picks a founding language when founding the Company, after the Venture. `Founding`
 stores it. The first Service, the first App Server, and any Worker start on that language's first
 runtime, its `lang-*` research comes with the Company, and Alumni network hires know it. PHP is the
-default and the title screen preselects it. A Venture with a language rule offers only its
+default and the title screen preselects it. PHP has its own `lang-php` research like every other
+language, so a Company founded on Go starts with no PHP runtime, framework, or research, and studies
+`lang-php` to get them. A Venture with a language rule offers only its
 languages, so Government contract offers Java and C#. The Single language and Legacy monolith
 Mutators read the founding language instead of PHP. The founder knows only the founding language
 and works at 70% output, the same as any engineer, once no Service runs it.
@@ -53,6 +55,8 @@ Considered options:
 
 Consequences:
 
+- A Company file from before `lang-php` gets it at load when PHP is its founding language, or when
+  it runs PHP or studied PHP research.
 - A Company file without a founding language loads as PHP. Its server bill falls at the next load,
   because the lower cost index applies at once.
 - Server cost matters less from Seed to Series B, so Design work there pays off as latency, Apdex,

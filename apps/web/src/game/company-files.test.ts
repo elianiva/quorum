@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { Effect } from 'effect'
+import { Effect, Result } from 'effect'
 import { preseedGame } from '@quorum/simulation/company'
 import { LoadCompany } from './commands.ts'
 import {
@@ -464,6 +464,32 @@ test('a format 1 Company save from the previous shape upgrades every phase', () 
   expect(read.success.game.backlog[0]?.block).toEqual({ _tag: 'Held', since: game.time })
   expect(read.success.game.incident).toEqual({ _tag: 'Quiet' })
   expect(read.success.file['format']).toBe(SAVE_FORMAT)
+})
+
+test('a save from before PHP had its own research keeps PHP only where the Company uses it', () => {
+  const game = preseedGame()
+  const php = game.researched.filter((id) => id !== 'lang-php')
+  const neutral = php.filter((id) => id !== 'php-fpm')
+  const read = (
+    language: 'php' | 'go',
+    runtime: 'php_fpm' | 'go',
+    researched: typeof game.researched,
+  ) =>
+    Result.getOrThrow(
+      readSaveFile(
+        JSON.stringify({
+          format: SAVE_FORMAT,
+          ...game,
+          researched,
+          founding: { ...game.founding, language },
+          nodes: game.nodes.map((node) => (node.type === 'server' ? { ...node, runtime } : node)),
+        }),
+      ),
+    ).game.researched.includes('lang-php')
+  expect(read('php', 'go', neutral)).toBe(true)
+  expect(read('go', 'php_fpm', neutral)).toBe(true)
+  expect(read('go', 'go', php)).toBe(true)
+  expect(read('go', 'go', neutral)).toBe(false)
 })
 
 test('a format 2 Company save opens with an explicit incident state', () => {

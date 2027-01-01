@@ -367,7 +367,8 @@ export const nextAdvice = (game: Game, ledger: Ledger): Advice => {
         { id: 'decline', label: 'Decline' },
       ],
     )
-  if (researchAffordable(game) && studyCount(game.studies) === 0 && game.researched.length < 3)
+  const studied = game.researched.filter((id) => id !== `lang-${game.founding.language}`)
+  if (researchAffordable(game) && studyCount(game.studies) === 0 && studied.length < 3)
     return advice(
       'mentor:research',
       'mentor',

@@ -2,9 +2,18 @@ import { Result, Schema } from 'effect'
 import { describe, expect, test } from 'vitest'
 import { preseedGame } from '../src/company.ts'
 import { solveFlow } from '../src/solve.ts'
-import { devHoursPerk, devHoursRate, founderFluency } from '../src/team.ts'
-import { foundCompany } from '../src/founding.ts'
-import { ACHIEVEMENT_GROUPS, ACHIEVEMENT_IDS, MUTATOR_IDS, VENTURE_IDS } from '../src/catalog.ts'
+import { devHoursPerk, devHoursRate, founderFluency, languageOfService } from '../src/team.ts'
+import { blankNode } from '../src/actions.ts'
+import { foundCompany, startRuntimeOf, withFounding } from '../src/founding.ts'
+import { frameworkReady, languageOf, needs, runtimeReady } from '../src/lookups.ts'
+import {
+  ACHIEVEMENT_GROUPS,
+  ACHIEVEMENT_IDS,
+  LANGUAGE_IDS,
+  MUTATOR_IDS,
+  RUNTIMES,
+  VENTURE_IDS,
+} from '../src/catalog.ts'
 import {
   buyPerk,
   chooseVenture,
@@ -132,6 +141,50 @@ describe('the founding language', () => {
     expect(game.researched).toContain('lang-go')
     expect(game.founding.language).toBe('go')
     expect(founderFluency(game)).toBe(1)
+  })
+
+  test.each(LANGUAGE_IDS.filter((id) => id !== 'php'))(
+    'a %s founder starts with nothing of PHP, in the Garage and after a head start',
+    (language) => {
+      const founding = { venture: 'b2b-saas' as const, mutators: [], perks: {}, language }
+      const games = [
+        foundCompany(1, founding),
+        foundCompany(1, { ...founding, perks: { 'head-start': 3 } }),
+        withFounding(preseedGame(1), founding),
+      ]
+      for (const game of games) {
+        expect(game.researched).toContain(`lang-${language}`)
+        expect(game.researched.filter((id) => id === 'lang-php' || needs(id, 'lang-php'))).toEqual(
+          [],
+        )
+        expect(new Set(game.nodes.map(languageOf))).toEqual(new Set([language]))
+        expect(runtimeReady(game, 'mod_php')).toBe(false)
+        expect(frameworkReady(game, 'laravel')).toBe(false)
+      }
+    },
+  )
+
+  test('a PHP founder keeps PHP-FPM after a head start', () => {
+    const game = foundCompany(1, {
+      venture: 'b2b-saas',
+      mutators: [],
+      perks: { 'head-start': 1 },
+      language: 'php',
+    })
+    expect(game.researched).toEqual(expect.arrayContaining(['lang-php', 'php-fpm']))
+    expect(game.nodes.find((node) => node.type === 'server')?.runtime).toBe('php_fpm')
+  })
+
+  test('a Company with no App Server left still writes and places the founding language', () => {
+    const game = found('b2b-saas', 'go')
+    const sold = { ...game, nodes: game.nodes.filter((node) => node.type !== 'server') }
+    expect(languageOfService(sold)).toBe('go')
+    expect(founderFluency(sold)).toBe(1)
+    expect(blankNode(sold, 'n1', 'server', 0, 0).runtime).toBe('go')
+  })
+
+  test('every language starts on a runtime of its own', () => {
+    for (const id of LANGUAGE_IDS) expect(RUNTIMES[startRuntimeOf(id)].language).toBe(id)
   })
 
   test('the founder works at the foreign rate once no Service runs the founding language', () => {

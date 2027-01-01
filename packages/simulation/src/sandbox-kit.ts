@@ -350,7 +350,7 @@ export const board = (
     cash: 0,
     stage,
     users,
-    researched: ['stripe', 'logs', 'metrics', ...researched],
+    researched: ['stripe', 'logs', 'metrics', 'lang-php', ...researched],
     nodes: [node('users', 'users', 120, 280), ...nodes],
     links: links.map(([from, to]): GameLink => link(from, to)),
     nextId: 1,

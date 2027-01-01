@@ -158,7 +158,7 @@ const board = (
     cash: 0,
     stage: era,
     users,
-    researched: ['stripe', 'logs', 'metrics', 'percentiles', ...palette],
+    researched: ['stripe', 'logs', 'metrics', 'percentiles', 'lang-php', ...palette],
     nodes: [node('users', 'users', 120, 280), ...nodes],
     links: links.map(([from, to]): GameLink => link(from, to)),
     nextId: 1,

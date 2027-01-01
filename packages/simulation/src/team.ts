@@ -79,6 +79,7 @@ import {
   staffed,
   topologyOfGroup,
 } from './lookups.ts'
+import { startRuntimeOf } from './founding.ts'
 import { liveFeatures, rolloutOf, shippingFeatures } from './features.ts'
 import { budgetVelocity } from './slo.ts'
 import {
@@ -206,9 +207,10 @@ const stackNodes = (game: Game, service: Service = serviceOf(game)): ReadonlyArr
 
 export type Stack = Readonly<{ runtime: RuntimeId; framework: FrameworkId }>
 
-type Stacks = Readonly<{ services: Game['services']; known: Map<Service, Stack> }>
+type Stacks = Readonly<{ services: Game['services']; known: Map<Service, Stack | null> }>
 
-/* A Step makes many Games that share their Nodes and services, and a stack depends on nothing else. */
+/* A Step makes many Games that share their Nodes and services. A stack depends on nothing else, except
+   that a Service nothing runs is still in the founding language, so the cache keeps no stack for it. */
 const stacks = new WeakMap<Game['nodes'], Stacks>()
 
 export const stackOf = (game: Game, service: Service = serviceOf(game)): Stack => {
@@ -217,11 +219,11 @@ export const stackOf = (game: Game, service: Service = serviceOf(game)): Stack =
   if (entry?.services !== game.services)
     stacks.set(game.nodes, (entry = { services: game.services, known: new Map() }))
   let stack = entry.known.get(service)
-  if (!stack) entry.known.set(service, (stack = commonStackOf(game, service)))
-  return stack
+  if (stack === undefined) entry.known.set(service, (stack = commonStackOf(game, service)))
+  return stack ?? { runtime: startRuntimeOf(game.founding.language), framework: 'none' }
 }
 
-const commonStackOf = (game: Game, service: Service): Stack => {
+const commonStackOf = (game: Game, service: Service): Stack | null => {
   const counts = new Map<string, number>()
   const nodes = stackNodes(game, service)
   for (const node of nodes) {
@@ -231,7 +233,7 @@ const commonStackOf = (game: Game, service: Service): Stack => {
   let best: string | null = null
   for (const [key, count] of counts)
     if (best === null || count > (counts.get(best) ?? 0)) best = key
-  if (best === null || !nodes[0]) return { runtime: 'mod_php', framework: 'none' }
+  if (best === null) return null
   const [runtime, framework] = best.split('/') as [RuntimeId, FrameworkId]
   return { runtime, framework }
 }

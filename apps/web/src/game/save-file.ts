@@ -1,5 +1,7 @@
 import { Option, Result, Schema } from 'effect'
 import { decodeText, encodeText } from '@quorum/simulation/codec'
+import { RUNTIMES } from '@quorum/simulation/catalog'
+import { has, needs } from '@quorum/simulation/lookups'
 import { Game, NO_ENGINE_CHANGE, NO_RESHARD } from '@quorum/simulation/state'
 import type { History } from './history.ts'
 import type { SavedInbox } from './inbox.ts'
@@ -249,6 +251,23 @@ const migrateFrom = (version: number, file: Record<string, unknown>): Record<str
         : file,
   )
 
+/* PHP needed no research before `lang-php`, so a Company that was founded on it, studied it, or runs it
+   already knows it. */
+const withPhpResearch = (game: Game): Game =>
+  !has(game, 'lang-php') &&
+  (game.founding.language === 'php' ||
+    game.researched.some((id) => needs(id, 'lang-php')) ||
+    game.services.some(
+      (service) => service.stack && RUNTIMES[service.stack.runtime].language === 'php',
+    ) ||
+    game.nodes.some(
+      (node) =>
+        (node.type === 'server' || node.type === 'worker' || node.type === 'ws') &&
+        RUNTIMES[node.runtime].language === 'php',
+    ))
+    ? { ...game, researched: ['lang-php', ...game.researched] }
+    : game
+
 export const readSaveFile = (json: string): Result.Result<ReadSave, string> => {
   let parsed: unknown
   try {
@@ -267,7 +286,7 @@ export const readSaveFile = (json: string): Result.Result<ReadSave, string> => {
   const migrated = migrateFrom(version, file)
   const game = decodeGame(migrated)
   if (Option.isNone(game)) return Result.fail('The save could not be read.')
-  return Result.succeed({ game: game.value, file: migrated })
+  return Result.succeed({ game: withPhpResearch(game.value), file: migrated })
 }
 
 export const encodeSave = (save: SaveFile): string =>

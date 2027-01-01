@@ -32,7 +32,7 @@ import {
 import { nextRandom } from './random.ts'
 import { headStartGame, newGame } from './company.ts'
 import { restarting, type Life } from './life.ts'
-import { grown, perkLevel, sreStaffed } from './lookups.ts'
+import { grown, needs, perkLevel, sreStaffed } from './lookups.ts'
 import { NEW_ENGINEER } from './state.ts'
 import type { Founding, Game, GameNode, RegionId, Retries } from './state.ts'
 
@@ -82,13 +82,9 @@ export const mutatorWeight = (game: Game, kind: IncidentId): number =>
 
 export const FOUNDING_LANGUAGE: LanguageId = 'php'
 
-/** The runtime a language starts on: the one its own research, or no research, unlocks. */
+/** The runtime a language starts on: the first one its own research unlocks. */
 export const startRuntimeOf = (language: LanguageId): RuntimeId =>
-  RUNTIME_IDS.find(
-    (id) =>
-      RUNTIMES[id].language === language &&
-      (RUNTIMES[id].research === null || RUNTIMES[id].research === `lang-${language}`),
-  ) ?? 'mod_php'
+  RUNTIME_IDS.find((id) => RUNTIMES[id].research === `lang-${language}`) ?? 'mod_php'
 
 /** The founding languages a Venture allows: its constraint, or every language. */
 export const foundingLanguagesOf = (venture: VentureDef): ReadonlyArray<LanguageId> =>
@@ -197,29 +193,31 @@ const ventureStart = (game: Game, venture: VentureDef, language: LanguageId): Ga
   const runtime =
     start !== null && RUNTIMES[start].language === language ? start : startRuntimeOf(language)
   const unlock = RUNTIMES[runtime].research
+  const left: ResearchId = `lang-${game.founding.language}`
+  const researched =
+    game.founding.language === language
+      ? game.researched
+      : game.researched.filter((id) => id !== left && !needs(id, left))
   const known = [
     ...new Set([...venture.start.researched, ...(unlock !== null ? [unlock as ResearchId] : [])]),
-  ].filter((id) => RESEARCH[id] && !game.researched.includes(id))
+  ].filter((id) => RESEARCH[id] && !researched.includes(id))
   return {
     ...game,
-    researched: [...game.researched, ...known],
+    researched: [...researched, ...known],
     nodes: game.nodes.map((node) =>
-      (node.type === 'server' || node.type === 'worker') &&
-      RUNTIMES[node.runtime].language !== language
-        ? { ...node, runtime, framework: 'none' }
-        : node,
+      RUNTIMES[node.runtime].language === language ? node : { ...node, runtime, framework: 'none' },
     ),
   }
 }
 
-/** Gives a starting board its Founding: the Venture's start and the founding language's Stack. */
+/** Gives a starting board its Founding: the Venture's start, and the founding language's Stack and
+    research in place of the board's own. */
 export const withFounding = (game: Game, founding: Founding): Game => {
   const language = foundingLanguageOf(founding)
-  return ventureStart(
-    { ...game, founding: { ...founding, language } },
-    VENTURES[founding.venture],
-    language,
-  )
+  return {
+    ...ventureStart(game, VENTURES[founding.venture], language),
+    founding: { ...founding, language },
+  }
 }
 
 export const foundCompany = (

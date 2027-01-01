@@ -1397,12 +1397,12 @@ export const catalog: Catalog = {
     'hn-front-page': { name: '登上 Hacker News 首页', rule: '流量突增频率变为三倍' },
     'legacy-monolith': {
       name: '遗留单体应用',
-      rule: '庞大的 PHP 代码库：迁移成本 ×3，初始技术债为 40%',
+      rule: '使用创始语言的庞大代码库：迁移成本 ×3，初始技术债为 40%',
     },
     'one-region': { name: '永远单区域', rule: '禁止在主区域以外放置节点' },
     'no-caches': { name: '禁用缓存', rule: '禁用缓存和 CDN' },
     'tight-budget': { name: '预算紧张', rule: '融资金额减半' },
-    'single-language': { name: '单一语言', rule: '所有应用服务器都运行 PHP' },
+    'single-language': { name: '单一语言', rule: '所有应用服务器都运行创始语言' },
     postgres: { name: '一切交给 Postgres', rule: '禁用缓存、宽列存储、共识存储和数据仓库' },
     'strict-slo': { name: '严格 SLO', rule: 'SLO 要求提高一级' },
     'shared-tenancy': { name: '共享租户', rule: '吵闹的邻居会抢占每个实例的 CPU' },
@@ -1540,6 +1540,12 @@ export const catalog: Catalog = {
       advice: '当 PHP 的 CPU 是瓶颈、每次请求都重复编译同一批脚本造成浪费时研究它。',
       blurb: 'PHP 不再为每次请求编译脚本：CPU 处理速度提升至 2.5 倍。',
       name: 'OPcache',
+    },
+    'lang-php': {
+      advice: '当你想要 PHP Stack 时研究它：开发快，招人也便宜。',
+      name: 'PHP',
+      blurb:
+        'Apache 为每个进行中的请求运行一个进程，最多 150 个，每个 60 MB。在游戏里它的速度和 PHP-FPM 相同：升级买到的是内存和连接池控制，而不是吞吐。',
     },
     'lang-ruby': {
       advice: '当你想要 Ruby Stack 时研究它：开发快，但很吃内存。',
@@ -2528,7 +2534,7 @@ export const catalog: Catalog = {
   runtimes: {
     mod_php: {
       blurb:
-        '开局免费。Apache 为每个进行中的请求运行一个进程，最多 150 个，每个 60 MB。在游戏里它的速度和 PHP-FPM 相同：升级买到的是内存和连接池控制，而不是吞吐。',
+        'Apache 为每个进行中的请求运行一个进程，最多 150 个，每个 60 MB。在游戏里它的速度和 PHP-FPM 相同：升级买到的是内存和连接池控制，而不是吞吐。',
       name: 'Apache mod_php',
     },
     php_fpm: {

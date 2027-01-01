@@ -239,6 +239,7 @@ export const company = (seed: number): Omit<Game, 'nodes' | 'links'> => ({
 export const newGame = (seed = 20_261_031): Game =>
   normalizeOrdinals({
     ...company(seed),
+    researched: ['lang-php'],
     nodes: [
       node('users', 'users', 120, 280),
       node('server', 'server', 440, 280, { localDb: true }),
@@ -266,7 +267,7 @@ export const preseedGame = (seed = 20_261_031): Game => {
     stage: 1,
     stageAt: 12 * 60,
     equity: 1 - (garage?.dilution ?? 0),
-    researched: ['stripe', 'php-fpm', 'logs', 'metrics', 'load-balancing'],
+    researched: ['stripe', 'lang-php', 'php-fpm', 'logs', 'metrics', 'load-balancing'],
     time: 12 * 60,
     nextIncidentAt: 12 * 60 + FIRST_INCIDENT_AFTER_SECONDS,
   })

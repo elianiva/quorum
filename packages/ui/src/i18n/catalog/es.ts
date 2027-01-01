@@ -1023,7 +1023,7 @@ export const catalog: Catalog = {
     },
     'legacy-monolith': {
       name: 'Monolito legacy',
-      rule: 'Una base de código PHP enorme: migraciones ×3, la deuda empieza al 40%',
+      rule: 'Una base de código enorme en el lenguaje fundador: migraciones ×3, la deuda empieza al 40%',
     },
     'one-region': {
       name: 'Una sola región para siempre',
@@ -1036,7 +1036,7 @@ export const catalog: Catalog = {
     },
     'single-language': {
       name: 'Un solo lenguaje',
-      rule: 'Todos los servidores de aplicaciones ejecutan PHP',
+      rule: 'Todos los servidores de aplicaciones ejecutan el lenguaje fundador',
     },
     postgres: {
       name: 'Postgres para todo',
@@ -2418,7 +2418,7 @@ export const catalog: Catalog = {
     mod_php: {
       name: 'Apache mod_php',
       blurb:
-        'Gratis desde el principio. Apache ejecuta un proceso por petición en curso, hasta 150, de 60 MB cada uno. En el juego corre a la velocidad de PHP-FPM: la mejora compra RAM y control del pool, no rendimiento.',
+        'Apache ejecuta un proceso por petición en curso, hasta 150, de 60 MB cada uno. En el juego corre a la velocidad de PHP-FPM: la mejora compra RAM y control del pool, no rendimiento.',
     },
     php_fpm: {
       name: 'PHP-FPM',
@@ -3262,7 +3262,7 @@ export const catalog: Catalog = {
       definition:
         'Un modelo de servidor en el que cada petición en curso ocupa un proceso worker completo hasta que termina, como en Apache prefork con mod_php, PHP-FPM y los workers síncronos de Gunicorn. Aísla bien las peticiones, pero cada petición en espera retiene un proceso y su memoria, así que el tamaño del pool y la RAM limitan cuántas peticiones se ejecutan a la vez.',
       inGame:
-        'Apache mod_php, el runtime inicial, ejecuta un proceso por petición en curso, hasta 150. Cada proceso ocupa 60 MB porque incorpora PHP, así que la RAM se agota pronto. PHP-FPM y Gunicorn ejecutan un pool fijo cuyo tamaño fijas, y PHP-FPM empieza con 5 workers. Una petición retiene su worker mientras espera a la Base de datos, y un pool demasiado grande para la máquina hace swap hasta que el kernel lo mata. Cada proceso también retiene su propia conexión a la base de datos, así que un pool grande puede alcanzar el límite de 100 conexiones de Postgres.',
+        'Apache mod_php, el primer runtime de PHP, ejecuta un proceso por petición en curso, hasta 150. Cada proceso ocupa 60 MB porque incorpora PHP, así que la RAM se agota pronto. PHP-FPM y Gunicorn ejecutan un pool fijo cuyo tamaño fijas, y PHP-FPM empieza con 5 workers. Una petición retiene su worker mientras espera a la Base de datos, y un pool demasiado grande para la máquina hace swap hasta que el kernel lo mata. Cada proceso también retiene su propia conexión a la base de datos, así que un pool grande puede alcanzar el límite de 100 conexiones de Postgres.',
     },
     quantization: {
       term: 'Cuantización',
@@ -3614,6 +3614,12 @@ export const catalog: Catalog = {
         'Tómala cuando la CPU de PHP es tu límite y compilar los mismos scripts en cada petición la desperdicia.',
       name: 'OPcache',
       blurb: 'PHP deja de compilar scripts en cada petición: 2.5× de velocidad de CPU.',
+    },
+    'lang-php': {
+      advice: 'Tómala cuando quieras un Stack de PHP: rápido de construir y barato de contratar.',
+      name: 'PHP',
+      blurb:
+        'Apache ejecuta un proceso por petición en curso, hasta 150, de 60 MB cada uno. En el juego corre a la velocidad de PHP-FPM: la mejora compra RAM y control del pool, no rendimiento.',
     },
     'lang-ruby': {
       advice: 'Tómala cuando quieras un Stack de Ruby: rápido de construir, pesado en memoria.',

@@ -107,7 +107,7 @@ export const design = (def: DesignDef): Design => ({
     cash: 0,
     stage: def.stage,
     users: def.users,
-    researched: ['stripe', 'logs', 'metrics', ...def.researched],
+    researched: ['stripe', 'logs', 'metrics', 'lang-php', ...def.researched],
     nodes: packed([
       node('users', 'users', 0, 0),
       ...def.nodes.map((spec) =>

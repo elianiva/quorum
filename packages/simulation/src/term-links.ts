@@ -5,6 +5,7 @@ export const BY_COMPONENT: Partial<Record<ComponentId, ReadonlyArray<string>>> =
 
 export const BY_RESEARCH: Partial<Record<ResearchId, ReadonlyArray<string>>> = {
   anycast: ['anycast', 'bgp-border-gateway-protocol'],
+  'lang-php': ['process-per-request', 'shared-nothing'],
   'lang-node': ['async-io', 'blast-radius', 'event-loop'],
   'lang-csharp': ['async-io', 'jit-warmup'],
   'lang-rust': ['async-io'],

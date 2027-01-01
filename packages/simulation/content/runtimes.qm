@@ -59,8 +59,8 @@
     :warmup         15
     :connectionKB   null
     :hotReload      true
-    :research       null
-    :blurb          "Free from the start. Apache runs a process per request in flight, up to 150, at 60 MB each. In the game it runs at PHP-FPM's speed: the upgrade buys RAM and pool control, not throughput.")
+    :research       "lang-php"
+    :blurb          "Apache runs a process per request in flight, up to 150, at 60 MB each. In the game it runs at PHP-FPM's speed: the upgrade buys RAM and pool control, not throughput.")
   (php_fpm
     :axes           (:throughput 2 :tail 4 :memory 3 :velocity 4 :resilience 5 :operability 4)
     :glossary       [process-per-request shared-nothing]

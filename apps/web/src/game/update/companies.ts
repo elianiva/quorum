@@ -27,7 +27,7 @@ import {
   EMPTY_SAVE_INDEX,
 } from '../saves.ts'
 import { savesOf, savesStep, withSaves } from '../saves-machine.ts'
-import { foundCompany } from '@quorum/simulation/founding'
+import { foundCompany, withFounding } from '@quorum/simulation/founding'
 import {
   freshBoard,
   say,
@@ -439,7 +439,7 @@ export const companiesHandlers = (model: Model): MessageCases<UpdateResult, Comp
 
   PreseedStarted: () => {
     const founding = foundingOf(model.founder)
-    const game = { ...preseedGame(model.board.game.seed + 7919), founding }
+    const game = withFounding(preseedGame(model.board.game.seed + 7919), founding)
     const now = Date.now()
     const file = fileFor({
       id: newSaveId(savesOf(model.saves).companies, game.seed),

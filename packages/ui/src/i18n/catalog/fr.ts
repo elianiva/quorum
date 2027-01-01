@@ -1681,7 +1681,7 @@ export const catalog: Catalog = {
     },
     'legacy-monolith': {
       name: 'Monolithe hérité',
-      rule: 'Grande base de code PHP : migrations ×3, la dette commence à 40 %',
+      rule: 'Grande base de code dans le langage fondateur : migrations ×3, la dette commence à 40 %',
     },
     'one-region': {
       name: 'Une région pour toujours',
@@ -1689,7 +1689,10 @@ export const catalog: Catalog = {
     },
     'no-caches': { name: 'Pas de cache', rule: 'Pas de cache, pas de CDN' },
     'tight-budget': { name: 'Budget serré', rule: 'Subventions de financement réduites de moitié' },
-    'single-language': { name: 'Langue unique', rule: "Chaque serveur d'applications exécute PHP" },
+    'single-language': {
+      name: 'Langue unique',
+      rule: "Chaque serveur d'applications exécute le langage fondateur",
+    },
     postgres: {
       name: 'Postgres pour tout',
       rule: "Pas de cache, de colonnes larges, de consensus ou de magasins d'entrepôt",
@@ -1870,6 +1873,13 @@ export const catalog: Catalog = {
         'Prenez-la quand le CPU PHP est votre limite et que compiler les mêmes scripts à chaque requête le gaspille.',
       blurb: 'PHP arrête de compiler les scripts à chaque requête : vitesse de 2,5 × CPU.',
       name: 'OPcache',
+    },
+    'lang-php': {
+      advice:
+        'Prenez-la quand vous voulez un Stack PHP : rapide à construire, et des ingénieurs peu coûteux à recruter.',
+      name: 'PHP',
+      blurb:
+        "Apache lance un processus par requête en cours, jusqu'à 150, à 60 Mo chacun. Dans le jeu, il tourne à la vitesse de PHP-FPM : l'amélioration achète de la RAM et le contrôle du pool, pas du débit.",
     },
     'lang-ruby': {
       advice:
@@ -3083,7 +3093,7 @@ export const catalog: Catalog = {
   runtimes: {
     mod_php: {
       blurb:
-        "Gratuit au départ. Apache lance un processus par requête en cours, jusqu'à 150, à 60 Mo chacun. Dans le jeu, il tourne à la vitesse de PHP-FPM : l'amélioration achète de la RAM et le contrôle du pool, pas du débit.",
+        "Apache lance un processus par requête en cours, jusqu'à 150, à 60 Mo chacun. Dans le jeu, il tourne à la vitesse de PHP-FPM : l'amélioration achète de la RAM et le contrôle du pool, pas du débit.",
       name: 'Apache mod_php',
     },
     php_fpm: {

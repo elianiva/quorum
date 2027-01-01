@@ -188,12 +188,13 @@
   :advice  "Take it when sign-ups stall and you do not know where Users drop off.")
 
 (research php-fpm
-  :name   "PHP-FPM"
-  :track  runtimes
-  :cost   25
-  :era    garage
-  :blurb  "A worker pool instead of Apache processes. You set the pool size."
-  :advice "Take it when Apache runs out of RAM because every request holds a whole process.")
+  :name     "PHP-FPM"
+  :track    runtimes
+  :cost     25
+  :era      garage
+  :requires (lang-php)
+  :blurb    "A worker pool instead of Apache processes. You set the pool size."
+  :advice   "Take it when Apache runs out of RAM because every request holds a whole process.")
 
 (research opcache
   :name     "OPcache"
@@ -219,6 +220,14 @@
   :era    garage
   :blurb  (ref runtimes node blurb)
   :advice "Take it when you want one event loop that waits for the database for free.")
+
+(research lang-php
+  :name   "PHP"
+  :track  runtimes
+  :cost   30
+  :era    garage
+  :blurb  (ref runtimes mod_php blurb)
+  :advice "Take it when you want a PHP Stack: fast to build and cheap to hire for.")
 
 (research lang-python
   :name   "Python"
@@ -247,9 +256,10 @@
   :advice   "Take it when password hashing stalls the event loop and other requests wait behind logins.")
 
 (framework laravel "Laravel"
-  :cost   20
-  :era    garage
-  :advice "Take it when you want to ship PHP features fast and can pay in CPU.")
+  :cost     20
+  :era      garage
+  :requires (lang-php)
+  :advice   "Take it when you want to ship PHP features fast and can pay in CPU.")
 
 (framework rails "Rails"
   :cost     30
@@ -270,9 +280,10 @@
   :advice   "Take it when you want Python features fast and cheap internal tools through the admin site.")
 
 (framework symfony "Symfony"
-  :cost   80
-  :era    pre-seed
-  :advice "Take it when a PHP codebase needs structure and you can pay 1.5× CPU for it.")
+  :cost     80
+  :era      pre-seed
+  :requires (lang-php)
+  :advice   "Take it when a PHP codebase needs structure and you can pay 1.5× CPU for it.")
 
 (framework sinatra "Sinatra"
   :cost     60
@@ -1292,9 +1303,10 @@
   :advice   "Take it when you want Laravel-style features on Node.js.")
 
 (framework codeigniter "CodeIgniter"
-  :cost   60
-  :era    pre-seed
-  :advice "Take it when you want a small PHP framework that stays out of the way.")
+  :cost     60
+  :era      pre-seed
+  :requires (lang-php)
+  :advice   "Take it when you want a small PHP framework that stays out of the way.")
 
 (framework sanic "Sanic"
   :cost     500

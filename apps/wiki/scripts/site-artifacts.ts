@@ -87,7 +87,6 @@ try {
       .replace('</head>', `    ${assets}\n  </head>`)
 
   for (const locale of LOCALES) {
-    if (locale !== 'en') await server.ssrLoadModule(`/src/locales/${locale}.ts`)
     for (const page of pagesFor(locale)) {
       const path = withLocale(locale, page.path)
       const rendered = await Effect.runPromise(

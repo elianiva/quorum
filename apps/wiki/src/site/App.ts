@@ -1,4 +1,4 @@
-import { Command, Component, Head, Router, UiSchema } from 'effect/ui'
+import { Command, Head, Router, UiSchema } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { css, cx } from '@quorum/styled-system/css'
@@ -13,14 +13,14 @@ import {
 } from '../i18n/locale.ts'
 import { markdownPath, WIKI_ORIGIN } from '../site.ts'
 import { Article, NotFound } from './Article.ts'
-import { GetProse } from './GetProse.ts'
 import { Header } from './Header.ts'
 import { HomePage } from './HomePage.ts'
-import { isFallback, needsProse } from './content.ts'
+import { isFallback, loadProse } from './content.ts'
 import { pageAt } from './pages.ts'
 import { ogFile } from '../og-card.ts'
 import { pathOf, SiteRoute } from './routes.ts'
 import { readMissed } from './missed.ts'
+import { focusOpenedPage } from './reader.ts'
 import { Resume } from './Resume.ts'
 import { Sidebar, ALL_ERAS } from './Sidebar.ts'
 import { Toc } from './Toc.ts'
@@ -29,6 +29,7 @@ const ERA_KEY = 'quorum.wiki.era'
 
 export const SiteMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: SiteRoute },
+  OpenedRoute: { route: SiteRoute },
   ToggledMenu: {},
   ToggledNavGroup: { path: Schema.String },
   ToggledEraMenu: {},
@@ -36,6 +37,7 @@ export const SiteMessage = UiSchema.TaggedEnum({
   ChosenEra: { era: Schema.Finite },
   LoadedEra: { era: Schema.Finite },
   SavedEra: {},
+  FocusedPage: {},
   LoadedProgress: {
     visited: Schema.Array(Schema.String),
     missed: Schema.Array(Schema.Struct({ path: Schema.String, question: Schema.String })),
@@ -63,6 +65,21 @@ const LoadProgressCommand = Command.make(
       globalThis.localStorage?.setItem(PROGRESS_KEY, JSON.stringify(visited))
       return SiteMessage.LoadedProgress({ visited, missed: readMissed() })
     }),
+)
+
+/* When a page fails to load, as after a deploy removes its chunk, the browser opens the
+   prerendered page at the URL instead. */
+const LoadRoute = Command.make('LoadRoute', { args: { route: SiteRoute } }, ({ route }) =>
+  Effect.tryPromise(() => loadProse(localeOfPath(pathOf(route)), stripLocale(pathOf(route)))).pipe(
+    Effect.as(SiteMessage.OpenedRoute({ route })),
+    Effect.catch(() =>
+      Effect.sync(() => globalThis.location.reload()).pipe(Effect.andThen(Effect.never)),
+    ),
+  ),
+)
+
+const FocusPage = Command.make('FocusPage', {}, () =>
+  Effect.sync(focusOpenedPage).pipe(Effect.as(SiteMessage.FocusedPage())),
 )
 
 const LoadEra = Command.make('LoadEra', {}, () =>
@@ -201,8 +218,13 @@ const pageHead = (path: string, locale: Locale) => {
   ]
 }
 
+/* A page that opens quickly replaces this one before it dims. */
+const LEAVING = css({ opacity: '0.5', transition: 'opacity 150ms 200ms' })
+
 const AppModel = Schema.Struct({
   route: SiteRoute,
+  /* The page the reader opened, while it loads. The page before it stays on screen. */
+  next: Schema.NullOr(SiteRoute),
   menu: Schema.Boolean,
   navToggled: Schema.Array(Schema.String),
   era: Schema.Finite,
@@ -211,25 +233,16 @@ const AppModel = Schema.Struct({
   missed: Schema.Array(Schema.Struct({ path: Schema.String, question: Schema.String })),
 })
 
-const SiteAppNoDeps = Html.component({
+export const SiteApp = Html.component({
   name: 'SiteApp',
   props: Schema.Struct({ route: SiteRoute }),
   model: AppModel,
   message: SiteMessage,
-  queries: {
-    prose: {
-      query: GetProse,
-      args: ({ model }) => {
-        const path = stripLocale(pathOf(model.route))
-        const locale = localeOfPath(pathOf(model.route))
-        return needsProse(locale, path) ? { locale, path } : undefined
-      },
-    },
-  },
 }).make({
   init: ($) =>
     $.set({
       route: $.props.route,
+      next: null,
       menu: false,
       navToggled: [],
       era: ALL_ERAS,
@@ -243,14 +256,21 @@ const SiteAppNoDeps = Html.component({
 
   update: {
     ChangedRoute: ($, { route }) =>
-      $.evolve({
-        route,
-        menu: false,
-        navToggled:
-          stripLocale(pathOf(route)) === stripLocale(pathOf($.model.route))
-            ? $.model.navToggled
-            : [],
-      }).run(LoadProgressCommand.make({ path: stripLocale(pathOf(route)) })),
+      $.evolve({ next: route, menu: false }).run(LoadRoute.make({ route })),
+    OpenedRoute: ($, { route }) =>
+      $.model.next === null || pathOf($.model.next) !== pathOf(route)
+        ? $.model
+        : $.evolve({
+            route,
+            next: null,
+            navToggled:
+              stripLocale(pathOf(route)) === stripLocale(pathOf($.model.route))
+                ? $.model.navToggled
+                : [],
+          }).run(
+            LoadProgressCommand.make({ path: stripLocale(pathOf(route)) }),
+            FocusPage.make({}),
+          ),
     ToggledMenu: ($) => $.evolve({ menu: !$.model.menu, eraOpen: false }),
     ToggledNavGroup: ($, { path }) =>
       $.evolve({
@@ -263,11 +283,15 @@ const SiteAppNoDeps = Html.component({
     ClosedEraMenu: ($) => $.evolve({ eraOpen: false }),
     LoadedEra: ($, { era }) => $.evolve({ era }),
     SavedEra: ($) => $.model,
+    FocusedPage: ($) => $.model,
     LoadedProgress: ($, { visited, missed }) => $.evolve({ visited, missed }),
   },
 
   subscriptions: ({ model }) => [
-    Router.subscription(SiteRoute, model.route, (route) => SiteMessage.ChangedRoute({ route })),
+    Router.subscription(SiteRoute, model.next ?? model.route, (route) =>
+      SiteMessage.ChangedRoute({ route }),
+    ),
+    model.next !== null && Router.unsettled,
   ],
 
   head: ({ model }) => {
@@ -284,9 +308,7 @@ const SiteAppNoDeps = Html.component({
     const wide = page?.wide === true
     const railPage = isHome || wide ? null : page
     const hasSidebar = (!isHome && !wide) || model.menu
-    const ready = inner === '/' || !needsProse(locale, inner) || h.queries.prose._tag === 'Success'
-    const hasRail =
-      ready && railPage !== null && (railPage.aside !== null || railPage.headings.length >= 2)
+    const hasRail = railPage !== null && (railPage.aside !== null || railPage.headings.length >= 2)
     const rail =
       hasRail && railPage !== null
         ? h.div
@@ -309,34 +331,34 @@ const SiteAppNoDeps = Html.component({
         props: { path: inner, locale, menu: model.menu },
         onEmit: { ToggledMenu: () => SiteMessage.ToggledMenu() },
       }),
-      h.div.class(cx(FRAME, GRID, hasSidebar && GRID_WITH_SIDEBAR)).children(
-        hasSidebar
-          ? Sidebar(h, {
-              page: page ?? pageAt<SiteMessage>(path),
-              current: inner,
-              menu: model.menu,
-              toggled: model.navToggled,
-              era: model.era,
-              eraOpen: model.eraOpen,
-              onToggle: (toggledPath) => SiteMessage.ToggledNavGroup({ path: toggledPath }),
-              onEra: (era) => SiteMessage.ChosenEra({ era }),
-              onToggleEraMenu: () => SiteMessage.ToggledEraMenu(),
-              onCloseEraMenu: () => SiteMessage.ClosedEraMenu(),
-            })
-          : null,
-        isHome
-          ? h.div
-              .class(css({ minWidth: '0' }))
-              .children(
-                Resume(h, locale, model.visited, model.missed),
-                HomePage(h, { key: 'home', props: { visited: model.visited } }),
-              )
-          : page === null
-            ? NotFound(h, inner, locale)
-            : Article(h, page, rail, model.visited),
-      ),
+      h.div
+        .class(cx(FRAME, GRID, hasSidebar && GRID_WITH_SIDEBAR, model.next !== null && LEAVING))
+        .children(
+          hasSidebar
+            ? Sidebar(h, {
+                page: page ?? pageAt<SiteMessage>(path),
+                current: inner,
+                menu: model.menu,
+                toggled: model.navToggled,
+                era: model.era,
+                eraOpen: model.eraOpen,
+                onToggle: (toggledPath) => SiteMessage.ToggledNavGroup({ path: toggledPath }),
+                onEra: (era) => SiteMessage.ChosenEra({ era }),
+                onToggleEraMenu: () => SiteMessage.ToggledEraMenu(),
+                onCloseEraMenu: () => SiteMessage.ClosedEraMenu(),
+              })
+            : null,
+          isHome
+            ? h.div
+                .class(css({ minWidth: '0' }))
+                .children(
+                  Resume(h, locale, model.visited, model.missed),
+                  HomePage(h, { key: 'home', props: { visited: model.visited } }),
+                )
+            : page === null
+              ? NotFound(h, inner, locale)
+              : Article(h, page, rail, model.visited),
+        ),
     )
   },
 })
-
-export const SiteApp = SiteAppNoDeps.pipe(Component.provide(GetProse.layer))

@@ -7,13 +7,11 @@ import { startAnalytics } from '../platform/analytics.ts'
 import { startTheme } from '../theme.ts'
 import 'katex/dist/katex.min.css'
 import '../styles.css'
-import '../locales/es.ts'
-import '../locales/ja.ts'
 import { SiteApp } from './App.ts'
 import { loadProse } from './content.ts'
 import { startReader } from './reader.ts'
 import { SiteRoute } from './routes.ts'
-import { installSolver, solverReadyForBoard } from '../solver.ts'
+import { installSolver } from '../solver.ts'
 
 startTheme()
 startAnalytics()
@@ -24,7 +22,11 @@ installSolver(async () => {
   await solverReady
 })
 
-if (document.querySelector('[data-lazy-island]') !== null) await solverReadyForBoard()
+/* A first visit already shows its text, so its boards download along with the solver. */
+if (document.querySelector('[data-lazy-island] > [role="img"], [role="img"][data-lazy-island]'))
+  import('@quorum/ui/board/board').catch(() => {
+    // The board imports it again when it mounts, and handles the failure.
+  })
 await loadProse(localeOfPath(location.pathname), stripLocale(location.pathname))
 
 const state = JSON.parse(document.getElementById('state')?.textContent ?? '{}') as Renderer.State

@@ -2,18 +2,17 @@ import { Markdown } from 'effect/ui/html'
 import type { Heading, Page } from './page.ts'
 import { slug } from './page.ts'
 import { CONTENT as CONTENT_EN, LINKS } from 'virtual:content-index'
-import { CONTENT as CONTENT_ES } from 'virtual:content-index-es'
-import { CONTENT as CONTENT_JA } from 'virtual:content-index-ja'
 import type { ContentEntry } from 'virtual:content-index'
-import { type Locale } from '../i18n/locale.ts'
+import { loadLocale } from '../i18n/load.ts'
+import { LOCALES, type Locale } from '../i18n/locale.ts'
+import { solverReadyForBoard } from '../solver.ts'
 
 export type ProseModule = Readonly<{ default: Markdown.DocumentEncoded }>
 
-const CONTENT: Record<Locale, Readonly<Record<string, ContentEntry>>> = {
-  en: CONTENT_EN,
-  es: CONTENT_ES,
-  ja: CONTENT_JA,
-}
+type ContentIndex = Readonly<Record<string, ContentEntry>>
+
+/* `loadLocale` fills in a translation's index, so a reader downloads only their language. */
+const CONTENT: Record<Locale, ContentIndex> = { en: CONTENT_EN, es: {}, ja: {} }
 
 const LOADERS: Readonly<Record<Locale, Readonly<Record<string, () => Promise<ProseModule>>>>> = {
   en: import.meta.glob<ProseModule>('../../content/**/*.md'),
@@ -31,42 +30,56 @@ let version = 0
 
 export const contentVersion = (): number => version
 
+export const registerContent = (locale: Locale, index: ContentIndex): void => {
+  CONTENT[locale] = index
+  version += 1
+}
+
 const documents: Record<Locale, Map<string, Markdown.Document>> = {
   en: new Map(),
   es: new Map(),
   ja: new Map(),
 }
 
-export const needsProse = (locale: Locale, path: string): boolean =>
-  CONTENT[locale][path] !== undefined || CONTENT.en[path] !== undefined
+const hasDesign = (blocks: ReadonlyArray<Markdown.Block>): boolean =>
+  blocks.some((block) => {
+    switch (block._tag) {
+      case 'List':
+        return block.items.some((item) => hasDesign(item.blocks))
+      case 'Blockquote':
+        return hasDesign(block.blocks)
+      case 'Island':
+        return block.name === 'Design' || hasDesign(block.blocks)
+      default:
+        return false
+    }
+  })
 
 const loadOne = async (locale: Locale, path: string): Promise<void> => {
   if (documents[locale].has(path)) return
   const entry = CONTENT[locale][path]
   if (entry === undefined) return
-  const load = LOADERS[locale][`${PREFIX[locale]}${entry.file}`]
-  if (load === undefined) {
-    const english = LOADERS.en[`${PREFIX.en}${entry.file}`]
-    if (english !== undefined) {
-      const module = await english()
-      documents[locale].set(path, Markdown.decodeDocument(module.default))
-      version += 1
-    }
-    return
-  }
-  const module = await load()
-  documents[locale].set(path, Markdown.decodeDocument(module.default))
+  const load =
+    LOADERS[locale][`${PREFIX[locale]}${entry.file}`] ?? LOADERS.en[`${PREFIX.en}${entry.file}`]
+  if (load === undefined) return
+  const document = Markdown.decodeDocument((await load()).default)
+  /* A Design solves while it renders, so its page waits for the solver. */
+  if (hasDesign(document.blocks)) await solverReadyForBoard()
+  documents[locale].set(path, document)
   version += 1
 }
 
+/** Loads everything the page at `path` needs before it can render. */
 export const loadProse = async (locale: Locale, path: string): Promise<void> => {
-  if (locale !== 'en') await loadOne('en', path)
-  await loadOne(locale, path)
+  await loadLocale(locale)
+  await Promise.all([loadOne('en', path), locale === 'en' ? null : loadOne(locale, path)])
 }
 
 export const loadAllProse = async (): Promise<void> => {
-  for (const locale of Object.keys(CONTENT) as ReadonlyArray<Locale>)
+  for (const locale of LOCALES) {
+    await loadLocale(locale)
     await Promise.all(Object.keys(CONTENT[locale]).map((path) => loadOne(locale, path)))
+  }
 }
 
 export const isFallback = (locale: Locale, path: string): boolean =>

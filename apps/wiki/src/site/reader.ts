@@ -1,6 +1,7 @@
 import { langOf } from '../i18n/lang.ts'
 import { localeOfPath, stripLocale } from '../i18n/locale.ts'
 import { indexUrl } from '../search.ts'
+import { loadProse } from './content.ts'
 
 const typing = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
@@ -43,6 +44,25 @@ const progressLine = (): void => {
   addEventListener('scroll', update, { passive: true })
   addEventListener('resize', update, { passive: true })
   update()
+}
+
+/** Loads a wiki page when the reader points at, touches, or focuses a link to it. */
+const pagePrefetch = (): void => {
+  let timer = 0
+  const load = (target: EventTarget | null, delay: number): void => {
+    clearTimeout(timer)
+    const link = target instanceof Element ? target.closest('a[href]') : null
+    if (!(link instanceof HTMLAnchorElement) || link.origin !== location.origin) return
+    timer = window.setTimeout(() => {
+      loadProse(localeOfPath(link.pathname), stripLocale(link.pathname)).catch(() => {
+        // Opening the page loads it again, and handles the failure.
+      })
+    }, delay)
+  }
+  /* A pointer that only crosses a list of links loads none of them. */
+  document.addEventListener('pointerover', (event) => load(event.target, 50))
+  document.addEventListener('touchstart', (event) => load(event.target, 0), { passive: true })
+  document.addEventListener('focusin', (event) => load(event.target, 0))
 }
 
 type Preview = Readonly<{ title: string; summary: string }>
@@ -194,8 +214,13 @@ const focusMain = (): void => {
   main.focus({ preventScroll: true })
 }
 
-/** A skip link that is the first Tab stop, and focus that follows in-app navigation to the new page. */
-const focusFollowsNavigation = (skipLabel: () => string): void => {
+/** Moves focus to the page that in-app navigation just opened. */
+export const focusOpenedPage = (): void => {
+  if (location.hash === '') requestAnimationFrame(() => setTimeout(focusMain, 60))
+}
+
+/** A skip link that is the first Tab stop. */
+const skipLink = (skipLabel: () => string): void => {
   const skip = document.createElement('a')
   skip.href = '#main'
   skip.className = 'skip-link'
@@ -208,16 +233,6 @@ const focusFollowsNavigation = (skipLabel: () => string): void => {
     focusMain()
   })
   document.body.prepend(skip)
-  const arrived = (): void => {
-    if (location.hash === '') requestAnimationFrame(() => setTimeout(focusMain, 60))
-  }
-  const push = history.pushState.bind(history)
-  history.pushState = (...args) => {
-    const from = location.pathname
-    push(...args)
-    if (location.pathname !== from) arrived()
-  }
-  addEventListener('popstate', arrived)
 }
 
 const dialogCopy = () => langOf(localeOfPath(location.pathname)).t.keys
@@ -297,7 +312,7 @@ const focusRing = (): void => {
 
 export const startReader = (): void => {
   focusRing()
-  focusFollowsNavigation(() => dialogCopy().skip)
+  skipLink(() => dialogCopy().skip)
   keyHelp()
   searchEnter()
   mobileBar()
@@ -305,4 +320,5 @@ export const startReader = (): void => {
   hotkeys()
   progressLine()
   linkPreviews()
+  pagePrefetch()
 }

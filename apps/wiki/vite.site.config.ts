@@ -51,6 +51,7 @@ export default defineConfig({
   resolve: { dedupe: ['effect'] },
   build: {
     outDir: 'dist/site',
+    manifest: true,
     /* The Content Security Policy allows fonts from this origin only, and Vite would inline
        KaTeX's smallest font as a data: URL. */
     assetsInlineLimit: (file) => (/\.(?:woff2?|ttf)$/.test(file) ? false : undefined),

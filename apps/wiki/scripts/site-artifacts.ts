@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import '@quorum/simulation/host/node'
 import { Effect } from 'effect'
@@ -21,6 +21,27 @@ const lastChanged = (root: string): Map<string, string> => {
     else if (line !== '' && !dates.has(line)) dates.set(line, day)
   }
   return dates
+}
+
+type Manifest = Readonly<
+  Record<string, Readonly<{ file: string; isEntry?: boolean; imports?: ReadonlyArray<string> }>>
+>
+
+/* The browser finds the entry's imports only after it has downloaded the entry, unless the
+   page names them. The manifest is a build file, so it leaves the site once it is read. */
+const preloads = async (out: string): Promise<ReadonlyArray<string>> => {
+  const folder = resolve(out, '.vite')
+  const manifest = JSON.parse(await readFile(resolve(folder, 'manifest.json'), 'utf8')) as Manifest
+  await rm(folder, { recursive: true })
+  const entry = Object.keys(manifest).find((key) => manifest[key]?.isEntry === true)
+  if (entry === undefined) throw new Error('The manifest names no entry')
+  const found = new Set([entry])
+  for (const key of found) for (const next of manifest[key]?.imports ?? []) found.add(next)
+  found.delete(entry)
+  /* The text is in the page already, so its styles and fonts come before the scripts. */
+  return [...found].map(
+    (key) => `<link rel="modulepreload" fetchpriority="low" href="/${manifest[key]?.file}" />`,
+  )
 }
 
 const server = await createServer({
@@ -79,6 +100,7 @@ try {
     ),
   ]
     .map((match) => match[0])
+    .concat(await preloads(out))
     .join('\n    ')
   const patch = (html: string): string =>
     html

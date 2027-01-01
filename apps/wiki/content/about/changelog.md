@@ -9,6 +9,12 @@ toc: top
 
 Quorum has no versions. It changes all the time, and this page lists the latest days, newest first, so you can see what moved since you last played. A page on this wiki can lag behind the game by a few days. Older days are in the [full changelog](/about/changelog/all).
 
+## Thursday, 31 December 2026
+
+### Changed
+
+- Add the changelog entry for 2026-12-30 ([491e946](https://github.com/elianiva/quorum/commit/491e946fd779da8a550253b86ff13513d1cc8832))
+
 ## Wednesday, 30 December 2026
 
 ### Changed
@@ -77,9 +83,3 @@ Quorum has no versions. It changes all the time, and this page lists the latest 
 - Share one panel frame and one button across the game views ([a3e3d6e](https://github.com/elianiva/quorum/commit/a3e3d6ed27b5e95a0675fd9fd108f0dffe7e401b))
 - Translate seven refusals that always showed in English ([25c0d47](https://github.com/elianiva/quorum/commit/25c0d47552bc19691924a9a5c7542d8297574f18))
 - Draw the error rate chart in every language ([dbee1c3](https://github.com/elianiva/quorum/commit/dbee1c3aa6e088a8a2ef1eccad95255b7d79ccf3))
-
-## Thursday, 24 December 2026
-
-### Changed
-
-- Add the changelog entry for 2026-12-23 ([d29b518](https://github.com/elianiva/quorum/commit/d29b51837c346ed01894db74abcf579796da9721))

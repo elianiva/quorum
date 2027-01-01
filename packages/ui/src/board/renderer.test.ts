@@ -22,29 +22,39 @@ class Item {
 
 const board = (name: string) => ({ name, surface: new Spot() })
 
-test('the canvas sits in the newest board on screen and goes back to the one before it', () => {
+test('a board alone shows the renderer canvas, and boards that share the page each show their own', () => {
   const canvas = new Item()
-  const shown: Array<string> = []
-  const screen = new Screen(canvas, (holder: ReturnType<typeof board>) => shown.push(holder.name))
+  const moved: Array<string> = []
+  const screen = new Screen(
+    canvas,
+    () => new Item(),
+    (entry: ReturnType<typeof board>) => moved.push(entry.name),
+  )
   const [a, b, c] = [board('a'), board('b'), board('c')]
-  const at = () => [a, b, c].find((entry) => entry.surface === canvas.parentNode)?.name ?? null
 
   screen.enter(a)
+  expect(a.surface.children).toEqual([canvas])
+  expect(moved).toEqual([])
+
+  /* A second board takes nothing from the first: each shows one canvas of its own. */
   screen.enter(b)
   screen.enter(c)
-  expect(at()).toBe('c')
-  /* A board under the top leaves: the top keeps the canvas and draws nothing new. */
-  screen.leave(b)
-  expect(at()).toBe('c')
-  expect(shown).toEqual(['a', 'b', 'c'])
-  /* The top leaves: the canvas skips the board that already left. */
-  screen.leave(c)
-  expect(at()).toBe('a')
-  expect(screen.holder()).toBe(a)
-  expect(shown).toEqual(['a', 'b', 'c', 'a'])
-  screen.leave(c)
-  expect(shown).toHaveLength(4)
+  const shown = [a, b, c].flatMap((entry) => entry.surface.children)
+  expect([a, b, c].map((entry) => entry.surface.children.length)).toEqual([1, 1, 1])
+  expect(new Set(shown).size).toBe(3)
+  expect(shown).not.toContain(canvas)
+  /* Only the first board changed canvas after it had drawn. */
+  expect(moved).toEqual(['a'])
+
   screen.leave(a)
+  expect([a, b, c].map((entry) => entry.surface.children.length)).toEqual([0, 1, 1])
+  expect(moved).toEqual(['a'])
+  /* The last board gets the renderer canvas back. */
+  screen.leave(c)
+  expect(b.surface.children).toEqual([canvas])
+  expect(moved).toEqual(['a', 'b'])
+  screen.leave(c)
+  expect(moved).toHaveLength(2)
+  screen.leave(b)
   expect(canvas.parentNode).toBeNull()
-  expect(screen.holder()).toBeNull()
 })

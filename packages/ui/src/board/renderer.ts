@@ -1,5 +1,5 @@
 import 'pixi.js/unsafe-eval'
-import { WebGLRenderer } from 'pixi.js'
+import { WebGLRenderer, type Container } from 'pixi.js'
 import { CardArt } from './card-art.ts'
 import { palette } from './palette.ts'
 import { resetText } from './text.ts'
@@ -7,16 +7,17 @@ import type { StartPhase } from './types.ts'
 
 /* Every board on a page draws through one renderer, so a board that mounts again, a board
    that starts over, and the title's picture reuse its GPU device and its baked card art
-   instead of making their own. A WebGL context draws into one canvas, so the canvas sits in
-   the newest board on screen, and goes back to the one before it when that board leaves. */
+   instead of making their own. A WebGL context draws into one canvas. A board alone on the page,
+   as in the game, shows that canvas. Boards that share a wiki page each show a 2D canvas, and
+   the renderer copies every frame it draws for them. */
 
 /** What the page renderer asks of a board that draws through it. */
 export type Tenant = {
-  /** Where the canvas goes while this board holds it. */
+  /** Where the board's canvas goes. */
   readonly surface: HTMLElement
   /** The element whose size the canvas takes. */
   readonly host: HTMLElement
-  /** The board holds the canvas again, and draws. */
+  /** The board's canvas is empty, so the board draws at once. */
   redraw(): void
   /** The card art was baked again, so the board builds its cards again. */
   repaint(): void
@@ -26,43 +27,55 @@ export type Tenant = {
 
 export type RestartReason = 'context' | 'fonts'
 
-type Movable = { readonly parentNode: unknown; remove(): void }
+type Removable = { remove(): void }
 type Holder<C> = Readonly<{ surface: { append(child: C): void } }>
 
-/** Which board on screen holds the one canvas: the newest one that has not left. */
-export class Screen<C extends Movable, T extends Holder<C>> {
-  private readonly stack: Array<T> = []
+/** Which canvas each board on the page shows: the renderer's own while there is one board,
+    and a copy for each board while there are more. */
+export class Screen<C extends Removable, T extends Holder<C>> {
+  /* Each board's copy, or null for a board that shows the renderer's canvas. */
+  private readonly boards = new Map<T, C | null>()
 
   constructor(
     private readonly canvas: C,
-    private readonly show: (holder: T) => void,
+    private readonly makeCopy: () => C,
+    /** A board that was already on the page got another canvas, which is still empty. */
+    private readonly moved: (board: T) => void,
   ) {}
 
-  holder(): T | null {
-    return this.stack.at(-1) ?? null
+  /** The board's copy, null for the renderer's canvas, or undefined once the board has left. */
+  copyOf(board: T): C | null | undefined {
+    return this.boards.get(board)
   }
 
   enter(board: T): void {
-    this.stack.push(board)
-    this.place()
+    this.boards.set(board, null)
+    if (this.boards.size === 1) {
+      board.surface.append(this.canvas)
+      return
+    }
+    this.canvas.remove()
+    for (const [other, copy] of this.boards) {
+      if (copy !== null) continue
+      const made = this.makeCopy()
+      this.boards.set(other, made)
+      other.surface.append(made)
+      if (other !== board) this.moved(other)
+    }
   }
 
   leave(board: T): void {
-    const at = this.stack.indexOf(board)
-    if (at < 0) return
-    const held = at === this.stack.length - 1
-    this.stack.splice(at, 1)
-    if (held) this.place()
-  }
-
-  private place(): void {
-    const holder = this.holder()
-    if (holder === null) {
-      this.canvas.remove()
-      return
+    const left = this.boards.get(board)
+    if (left === undefined) return
+    this.boards.delete(board)
+    ;(left ?? this.canvas).remove()
+    if (this.boards.size !== 1) return
+    for (const [last, copy] of this.boards) {
+      copy?.remove()
+      this.boards.set(last, null)
+      last.surface.append(this.canvas)
+      this.moved(last)
     }
-    if (this.canvas.parentNode !== holder.surface) holder.surface.append(this.canvas)
-    this.show(holder)
   }
 }
 
@@ -80,10 +93,14 @@ export class PageRenderer {
     canvas: HTMLCanvasElement,
   ) {
     this.art = new CardArt(renderer)
-    this.screen = new Screen(canvas, (holder: Tenant) => {
-      this.resize(holder)
-      holder.redraw()
-    })
+    this.screen = new Screen(
+      canvas,
+      () => document.createElement('canvas'),
+      (tenant: Tenant) => {
+        this.resize(tenant)
+        tenant.redraw()
+      },
+    )
     /* After a lost WebGL context, Pixi restores the renderer, but every texture drawn on
        the GPU comes back empty: the art is baked again and every board starts over. */
     renderer.runners.contextChange.add({
@@ -91,7 +108,7 @@ export class PageRenderer {
     })
   }
 
-  /** Adds a board, which takes the canvas from the board that held it. */
+  /** Adds a board, and gives it a canvas. */
   join(tenant: Tenant): void {
     /* A palette that changed since the last board left is baked before this board builds
        a card, and the boards still drawing build theirs again. */
@@ -105,13 +122,39 @@ export class PageRenderer {
     this.screen.leave(tenant)
   }
 
-  holds(tenant: Tenant): boolean {
-    return this.screen.holder() === tenant
+  /** Draws a board's scene to the canvas it shows. */
+  draw(tenant: Tenant, stage: Container): void {
+    const copy = this.screen.copyOf(tenant)
+    if (copy === undefined) return
+    if (copy === null) {
+      this.renderer.render({ container: stage })
+      return
+    }
+    const { clientWidth: w, clientHeight: h } = tenant.host
+    const context = copy.getContext('2d')
+    if (w === 0 || h === 0 || context === null) return
+    /* The canvas only grows while boards share it: boards of two sizes would otherwise
+       allocate its buffer again on every frame. */
+    const { screen, resolution } = this.renderer
+    if (screen.width < w || screen.height < h)
+      this.renderer.resize(Math.max(screen.width, w), Math.max(screen.height, h))
+    const width = Math.round(w * resolution)
+    const height = Math.round(h * resolution)
+    if (copy.width !== width || copy.height !== height) {
+      copy.width = width
+      copy.height = height
+      copy.style.width = `${w}px`
+      copy.style.height = `${h}px`
+    }
+    this.renderer.render({ container: stage })
+    context.clearRect(0, 0, width, height)
+    context.drawImage(this.renderer.canvas, 0, 0, width, height, 0, 0, width, height)
   }
 
-  /** Sizes the canvas to the host of the board that holds it. */
+  /** Sizes the renderer's canvas to the host of the board that shows it. A copy takes its
+      size when its board draws. */
   resize(tenant: Tenant): void {
-    if (!this.holds(tenant)) return
+    if (this.screen.copyOf(tenant) !== null) return
     const { clientWidth: w, clientHeight: h } = tenant.host
     if (w > 0 && h > 0) this.renderer.resize(w, h)
   }

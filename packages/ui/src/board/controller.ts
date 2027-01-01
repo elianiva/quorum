@@ -93,7 +93,7 @@ export class BoardController implements Tenant {
   page: PageRenderer | null = null
   readonly stage = new Container()
   readonly ticker = new Ticker()
-  /** Takes the board's input, and the page's canvas while the board holds it. */
+  /** Takes the board's input, and holds its canvas. */
   readonly surface = document.createElement('div')
   readonly world = new Container()
   readonly wires = new Container()
@@ -280,14 +280,13 @@ export class BoardController implements Tenant {
     this.render()
   }
 
-  /** Draws the board to the screen, when it holds the canvas. */
   private render(): void {
-    if (this.page?.holds(this)) this.page.renderer.render({ container: this.stage })
+    this.page?.draw(this, this.stage)
   }
 
   redraw(): void {
     this.wake()
-    this.paint()
+    this.render()
   }
 
   restart(reason: RestartReason): void {

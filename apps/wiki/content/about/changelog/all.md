@@ -9,6 +9,14 @@ toc: top
 
 Every day that changed Quorum, newest first. The [changelog](/about/changelog) shows only the latest days.
 
+## Friday, 1 January 2027
+
+### Changed
+
+- Show every board on a page that has more than one ([9be1abe](https://github.com/elianiva/quorum/commit/9be1abe5ae2962baf792fc4af39adea9b46249e8))
+- Start every founding language without PHP leftovers ([64904f9](https://github.com/elianiva/quorum/commit/64904f92a1735e8f7c1973e7153ebfffed06a35e))
+- Add the changelog entry for 2026-12-31 ([d2d8328](https://github.com/elianiva/quorum/commit/d2d83285e17f3fcf56efd76c3df8cdd1d1053302))
+
 ## Thursday, 31 December 2026
 
 ### Changed
